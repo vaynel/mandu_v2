@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>칸반에서 결정 대기 업무 확인</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { min-width: 0; max-width: 1280px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">MANDU V2 · 그림 1 · KANBAN</p>
+    <h1>칸반에서 결정 대기 업무 확인</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
+      <svg viewBox="0 0 1280 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="board-review-title board-review-desc">
+        <title id="board-review-title">칸반에서 결정 대기 업무 확인</title>
+        <desc id="board-review-desc">초대 링크 만료 기준의 현재 단계와 결정 담당자를 확인하고 결정 요청을 엽니다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <rect x="0" y="0" width="1280" height="800" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="16" y="16" width="1248" height="768" rx="8" fill="#fff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="48" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#bf4520" text-anchor="start">MANDU</text>
+        <text x="200" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#2d3142" text-anchor="start">주문 서비스    /    업무</text>
+        <text x="984" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">내 결정함  2</text>
+        <text x="1104" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">알림  3</text>
+        <text x="1200" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">지민</text>
+        <line x1="16" y1="88" x2="1264" y2="88" stroke="#bfc0c0"/>
+        <text x="48" y="146" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="30" font-weight="700" fill="#2d3142" text-anchor="start">업무</text>
+        <text x="48" y="184" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#4f5d75" text-anchor="start">목록</text>
+        <text x="120" y="184" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#bf4520" text-anchor="start">칸반</text>
+        <text x="192" y="184" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#4f5d75" text-anchor="start">달력</text>
+        <line x1="117" y1="196" x2="156" y2="196" stroke="#bf4520"/>
+        <rect x="928" y="120" width="128" height="40" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="992" y="146" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">필터  2</text>
+        <rect x="1072" y="120" width="160" height="40" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="1152" y="146" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">업무 추가</text>
+        <rect x="40" y="224" width="288" height="328" rx="8" fill="#f2f4f7" stroke="none" stroke-width="1"/>
+        <text x="56" y="263" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="650" fill="#2d3142" text-anchor="start">할 일   1</text>
+        <line x1="56" y1="280" x2="312" y2="280" stroke="#bfc0c0"/>
+        <rect x="48" y="296" width="272" height="152" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="64" y="336" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="650" fill="#2d3142" text-anchor="start">가입 안내 문구</text>
+        <text x="64" y="370" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">서윤  ·  5월 9일</text>
+        <text x="64" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="start">원문 검토 예정</text>
+        <rect x="344" y="224" width="288" height="328" rx="8" fill="#f2f4f7" stroke="none" stroke-width="1"/>
+        <text x="360" y="263" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="650" fill="#2d3142" text-anchor="start">진행 중   1</text>
+        <line x1="360" y1="280" x2="616" y2="280" stroke="#bfc0c0"/>
+        <rect x="352" y="296" width="272" height="216" rx="6" fill="#fff" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="368" y="336" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="650" fill="#2d3142" text-anchor="start">초대 링크 만료 기준</text>
+        <text x="368" y="370" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">지민  ·  5월 8일</text>
+        <rect x="368" y="392" width="64" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="400" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">조사</text>
+        <path d="M436 412 H452" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <rect x="456" y="392" width="64" height="40" rx="5" fill="#fff1e9" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="488" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#bf4520" text-anchor="middle">결정</text>
+        <path d="M524 412 H540" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <rect x="544" y="392" width="64" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="576" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">구현</text>
+        <text x="368" y="479" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#bf4520" text-anchor="start">기존 초대의 유효 기간 결정 필요</text>
+        <rect x="648" y="224" width="288" height="328" rx="8" fill="#f2f4f7" stroke="none" stroke-width="1"/>
+        <text x="664" y="263" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="650" fill="#2d3142" text-anchor="start">검토 중   1</text>
+        <line x1="664" y1="280" x2="920" y2="280" stroke="#bfc0c0"/>
+        <rect x="656" y="296" width="272" height="152" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="672" y="336" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="650" fill="#2d3142" text-anchor="start">초대 메일 재발송</text>
+        <text x="672" y="370" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">민수  ·  5월 8일</text>
+        <text x="672" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="start">동료 검수 대기</text>
+        <rect x="952" y="224" width="288" height="328" rx="8" fill="#f2f4f7" stroke="none" stroke-width="1"/>
+        <text x="968" y="263" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="650" fill="#2d3142" text-anchor="start">완료   1</text>
+        <line x1="968" y1="280" x2="1224" y2="280" stroke="#bfc0c0"/>
+        <rect x="960" y="296" width="272" height="152" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="976" y="336" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="650" fill="#2d3142" text-anchor="start">가입 이력 조회</text>
+        <text x="976" y="370" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">서윤  ·  5월 7일</text>
+        <text x="976" y="418" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="start">소유자 인수 완료</text>
+        <rect x="40" y="576" width="1200" height="176" rx="8" fill="#fff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="64" y="620" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="21" font-weight="650" fill="#2d3142" text-anchor="start">초대 링크 만료 기준   /   결정 대기</text>
+        <text x="64" y="665" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="500" fill="#2d3142" text-anchor="start">기존 초대에도 하루 만료 기준을 적용할까요?</text>
+        <text x="64" y="710" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#4f5d75" text-anchor="start">결정 담당자  지민      ·      기존 가입 기록 조사는 계속 진행 중</text>
+        <rect x="1016" y="648" width="192" height="40" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="1112" y="674" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">결정 요청 열기</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

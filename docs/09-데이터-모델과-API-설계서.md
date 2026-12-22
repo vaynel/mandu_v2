@@ -1,0 +1,218 @@
+# 데이터 모델과 API 설계서
+
+<!-- START doctoc -->
+**목차**
+
+1. [개요](#1-개요)
+2. [프로젝트와 실행 기록](#2-프로젝트와-실행-기록)
+3. [버전과 출처 추적](#3-버전과-출처-추적)
+4. [웹과 워커 통신 규약](#4-웹과-워커-통신-규약)
+5. [파일 저장과 전달](#5-파일-저장과-전달)
+6. [검증 기준](#6-검증-기준)
+
+<!-- END doctoc -->
+
+## 1. 개요
+
+- PostgreSQL에서 업무, 실행권, 검수와 출처를 연결하고 웹·워커·MCP가 같은 판단을 받기 위한 MVP 설계안
+- 사용자에게 허용할 동작은 [역할별 권한](10-프로젝트와-업무-관리-기능-명세서.md#22-역할별-권한), 단계의 의미는 [실행 상태](06-AI-Orchestrator-설계서.md#32-상태-전환)를 기준으로 판단
+- 아래 표는 핵심 열과 제약을 정리한 논리 모델. [공유 JSON 스키마](contracts/mandu-v1.schema.json)는 우선 구현할 요청과 응답의 검증 기준
+
+## 2. 프로젝트와 실행 기록
+
+### 2.1 식별과 접근 범위
+
+- 내부 기본 키는 `bigint`, 외부 참조는 별도 UUID를 사용하고 권한은 서버에서 독립적으로 검사. 시각은 `timestamptz`, 일정은 `date`, 비용은 `numeric`으로 저장
+- 프로젝트별 테이블은 `project_id` 필수. 상위의 프로젝트와 행 키를 묶어 고유하게 만들고 하위에서 같은 조합을 외래 키로 참조
+- 외래 키와 업무 목록의 프로젝트·상태·순서, 미처리 알림의 수신자·시각에 인덱스를 구성. 이력이 있는 상위 행의 연쇄 삭제는 제한
+- [PostgreSQL 행 보안](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)을 강제하고 소유권과 우회 권한이 없는 앱 역할 사용. 트랜잭션마다 검증한 사용자·프로젝트를 적용하고 누락 시 읽기·쓰기 거부
+- 운영 작업도 대상 프로젝트와 허용 동작을 지정. 연결 풀 재사용 시 이전 요청의 권한을 이어받지 않는지 검사
+
+### 2.2 구성원과 업무
+
+*표 1. 계정과 프로젝트의 관계*
+
+| 테이블 | 핵심 열 | 제약과 사용 범위 |
+| --- | --- | --- |
+| users, projects | issuer, subject / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 소유자는 현재 프로젝트의 구성원 |
+| memberships, invitations | user_id, role, state / target_user_id, expires_at, used_at | 사용자별 한 행. 초대 수락은 한 번만 허용 |
+| assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정·검수·발행 역할의 대상 기록. 사건·수신자 조합 유일 |
+| tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표·완료 조건은 업무별 불변 버전으로 보존 |
+| steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
+| decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
+| personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
+
+- `tasks`에는 시작·마감일, 우선순위, 열 내 정렬 순서, 검수·문서 의무와 인수 이력 참조를 둠. 책임자는 현재 사용자 또는 페르소나 중 하나만 선택
+- `task_dependencies`는 선행·후속 업무를 같은 프로젝트에서 연결. `acceptances`에는 인수자·대상 버전·검수 결과와 문서 반영 또는 생략 사유를 기록
+
+### 2.3 실행과 검수
+
+![업무에 여러 단계가 속하고 단계마다 여러 실행 시도가 남는다. 실행 시도에 실행권과 산출물이 연결되며 각 산출물에는 검수 이력이 남는다.](diagrams/execution-model.png)
+
+*그림 1. 업무부터 산출물 검수까지의 핵심 관계* · [그림 크게 보기](diagrams/execution-model.png)
+
+*표 2. 개발 서버와 실행 기록의 책임*
+
+| 테이블 | 핵심 열 | 필수 제약 |
+| --- | --- | --- |
+| hosts, workers, project_workers | host_id, user_id, generation, certificate_ref, revoked_at | 서버와 사용자별 등록 분리. 프로젝트가 허용한 등록만 사용 |
+| account_grants, usage_entries | user_id, provider, connection_version, scope / attempt_id, request_ref, amount | 동의와 사용량 별도 보존. 호출별 중복 합산 차단. 키 원문 제외 |
+| attempts, checkpoints | step_id, worker_id, generation, session_ref / attempt_id, context_version, artifact_id | 재시도는 새 행. 저장 지점에 [인계 내용](02-AI-팀-기능-명세서.md#54-세션-전환-및-인계) 연결 |
+| context_checks | check_id, step_id, step_version, session_ref, context_version, target_kind, target_ref, target_version, action, verdict, invalidated_at, used_by_operation_id | [맥락 판정](06-AI-Orchestrator-설계서.md#431-맥락-판정과-비용) 이력 보존. 통과한 건에만 고유한 검증 참조를 발급하고 사용한 요청과 연결 |
+| termination_reports | attempt_id, generation, operation_id, status, observed_at, terminated_at, children_terminated, evidence, audit_event_id | 주체와 요청 번호로 중복 방지. 이전 관찰을 덮어쓰지 않고 후속 확인을 새 기록으로 추가 |
+| leases | task_id, step_id, attempt_id, generation, state, expires_at | 유효한 단계별 실행권 한 개. 코드 쓰기 권한은 업무별 한 개 |
+| artifacts, reviews | attempt_id, base_commit, object_id, version / artifact_id, reviewer_id, verdict | 검수에 참여 이력과 대상 버전 묶음 저장. 동일 버전 재검수도 이력으로 구분 |
+| operations, external_effects | principal_id, operation_id, request_digest, result_ref / effect_key, state | 주체별 요청 번호 유일. 외부 변경은 실행 교체 후에도 같은 대상·목적·버전으로 대조 |
+| audit_events, outbox | actor_id, action, result, occurred_at / event_id, sent_at | 감사 정정은 추가 기록. Redis 전달 실패 시 남은 이벤트만 재처리 |
+
+- 업무 행을 잠그고 선행 조건·중지·세대·만료를 확인한 뒤 발급. 유효 상태에 대한 부분 고유 인덱스로 중복 발급 차단
+- 만료된 행은 명시적으로 만료 처리. 이전 작업의 종료가 불명확하면 별도 복구 대기를 유지해 새 실행권 발급 금지
+- 결정 저장, 상태 전환, 필요한 pg-boss 예약과 알림 기록은 같은 트랜잭션에서 처리. Redis는 커밋 이후 상태 재조회만 유도
+
+## 3. 버전과 출처 추적
+
+### 3.1 변경과 무효화
+
+- 모든 변경은 대상의 현재 버전과 요청의 예상 버전을 비교하고 성공 시에만 해당 버전을 증가
+- 실행마다 목표·완료 조건, 결정별 버전, 금지 사항, 설정, 필수 원문 문단과 선행 결과를 묶어 맥락 버전 발급
+- 검수·발행·인수는 그 묶음과 산출물 버전에 연결. 접근 권한과 실행권은 과거 버전을 근거로 복구하지 않고 매번 현재 상태로 확인
+
+*표 3. 변경에 따른 상태 전이와 차단 범위*
+
+| 발생한 변경 | 전이 또는 처리 | 보존하는 기록 |
+| --- | --- | --- |
+| 카드 순서·표시 이름 변경 | 화면 버전만 갱신 | 기존 맥락과 검수 |
+| 목표·적용 결정·필수 근거 수정 | 관련 단계의 쓰기 보류, 새 맥락 발급과 재확인 | 무관한 단계와 기존 판단 |
+| 중지·권한 회수 | 예약 취소, 실행권 회수, 종료 확인 | 이미 보낸 외부 요청의 대조 기록 |
+| 워커 교체 | 이전 세대 차단 후 복구 확인 | 기존 시도와 사용량 |
+| 검수한 코드의 새 커밋 | 영향받는 검수를 다시 대기로 전환 | 이전 커밋의 결과와 발행본 |
+| 검토 중 본문·그림 변경 | 이전 발행 승인을 새 버전에 적용하지 않음 | 기존 발행 묶음 |
+
+### 3.2 원문에서 그림까지의 계보
+
+![원문 버전의 문단을 인용 기록으로 Wiki 문단과 연결한다. 그림의 노드와 분기가 문단을 참조하며 같은 그림 버전에 여러 형식의 출력물이 속한다.](diagrams/source-model.png)
+
+*그림 2. 원문 권한 회수가 영향을 미치는 문단과 그림* · [그림 크게 보기](diagrams/source-model.png)
+
+*표 4. 버전별 인용과 발행 기록*
+
+| 테이블 | 핵심 열 | 연결 조건 |
+| --- | --- | --- |
+| document_versions, source_blocks | document_id, revision / version_id, block_key, content | 문서 버전 안에서 Plate 문단 키 유일. 분할·병합 후 과거 문단 보존 |
+| wiki_versions, wiki_blocks | topic_id, revision / wiki_version_id, block_key | 변경안과 발행본을 구분. 각 문단에 고정된 버전 사용 |
+| citations | source_block_id, wiki_block_id | 문단 간 다대다 관계. 양쪽 방향으로 조회하고 중복 연결 금지 |
+| diagram_versions, diagram_elements | diagram_id, revision, layout / version_id, element_key, kind | 노드·분기·연결선별로 식별. 배치와 단계 연결을 구분 |
+| element_sources | element_id, wiki_block_id | 그림 요소별 근거를 여러 건 연결. 직접 인용도 근거 문단을 통해 추적 |
+| publications, renders | wiki_version_id, diagram_version_id / diagram_version_id, format, object_id | 본문과 그림을 함께 교체. 대체 텍스트·미리보기도 같은 권한 적용 |
+| objects, object_refs | storage_key, digest, size, state / object_id, resource_id | 업무·원문·그림의 접근 대상에 연결. 경로 자체는 권한이 아님 |
+
+- `resources`는 프로젝트별 접근 대상의 공통 키를 제공. `resource_grants`로 열람 범위를 제한하고 원문·업무·출력물의 참조는 해당 프로젝트의 키로만 연결
+- `task_sources`는 업무와 필수 원문 문단을 직접 연결. `context_revisions`는 단계별 목표·설정과 결정·원문·선행 결과의 고정 버전을 참조
+
+### 3.3 권한 회수와 재생성
+
+1. 원문 권한 변경과 프로젝트 접근 버전 증가를 함께 저장. 이후 요청에서는 현재 권한과 연결된 모든 원문의 열람 가능 여부를 검사
+2. 인용과 그림 요소를 역조회해 영향받는 문단·그림·검색 결과·과거 발행본·캐시를 차단. 계보가 불완전하면 해당 묶음 전체를 보류
+3. 접근 검사와 별도로 색인을 정리하고 남은 근거로 새 변경안을 생성. 이전 링크를 새 근거로 몰래 바꾸지 않음
+4. 접근 버전이 다시 바뀌었으면 발행을 중단. 재검증을 통과한 결과만 공개하고 이미 내려받은 사본은 회수할 수 없음을 안내
+
+## 4. 웹과 워커 통신 규약
+
+### 4.1 공통 형식
+
+- [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) 기반 [공유 계약](contracts/mandu-v1.schema.json)을 사용. 스키마의 요청·성공·오류는 Mandu 내부 메시지 형식
+- 웹은 로그인 사용자, 워커는 등록 인증서로 주체를 확인. 요청 본문의 프로젝트·세션은 조회 대상이며 권한 주장이 아님
+- GET은 경로·쿼리를, MCP는 도구 이름·인수를 어댑터에서 공통 요청으로 변환. MCP 표준 초기화·호출 형식은 그대로 유지
+- 쓰기는 요청 번호와 예상 버전 필수. 생성 시 예상 버전 0, 나머지는 대상의 현 버전 사용. 단 `upload_complete`는 등록된 `uploadId`를 멱등 키로, `report_termination`은 `operationId`와 원래 실행 번호·세대로 접수하는 예외를 적용
+- 요청 재전송 시 현재 권한 검사 후 같은 내용이면 기존 결과를 반환. 번호만 같으면 충돌 처리하고 회수된 실행권은 재발급하지 않음
+
+### 4.2 경로와 입력
+
+*표 5. 우선 구현할 API와 업무 도구*
+
+| 경로 또는 도구 | 동작 | 응답에서 확인할 값 |
+| --- | --- | --- |
+| GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
+| POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
+| PATCH /api/v1/tasks/{task} | 카드 상태·일정 변경 | 서버가 확정한 상태와 버전 |
+| POST /api/v1/decisions/{decision}/answers | 대상 결정에 답변 | 저장 결과와 재개 여부 |
+| POST /worker/v1/hello | 지원 규약·기능 교환 | 선택 버전, 허용 기능과 세대 |
+| GET /worker/v1/changes, GET /worker/v1/state | 변경 대기 또는 전체 상태 확인 | 상태 버전, 배정·중지와 맥락 변경 |
+| POST /worker/v1/leases, POST /worker/v1/renewals | 실행권 획득 또는 갱신 | 실행권 참조·유효 시간·세대 |
+| POST /worker/v1/events | 순번이 있는 진행·결과 기록 | 연속 저장한 마지막 순번 |
+| POST /worker/v1/terminations | 중지·만료 후 종료 증빙 보고 | 독립 접수 여부, 재배정 가능 여부와 감사 참조 |
+| POST /worker/v1/uploads | 자료 등록 후 별도 이진 전송 | 업로드 대상 참조와 크기 제한 |
+| [MCP 업무 도구](08-Mandu-Worker-연동-설계서.md#31-제공할-기능) | 업무 연결부터 맥락 확인과 검수 제출까지 | 도구별 입력·응답을 같은 계약으로 검사 |
+
+- 변경 대기 만료 시 변경이 없으면 204로 응답. 나머지 성공 응답은 동작과 결과를 묶고 조회 목록은 커서로 분할
+- MCP 어댑터는 연결한 세션에서 대상을 확인하고 전송 전 요청 번호를 보존. 프로토콜 자체 오류와 업무 거부를 구분해 후자는 도구 오류 결과로 전달
+
+#### 4.2.1 요청과 응답의 연결
+
+- `changes`·`state`의 `assigned`는 `attemptId`·`attemptVersion`을 필수로 포함하며, `stopped`·`revoked`·`check_required`는 대상 `attemptId` 또는 `sessionId`를 지정. 워커는 단계 버전으로 `claim`, 실행권 버전으로 `renew`, 시도 버전·순번으로 `event`를 호출
+- `list_tasks`는 프로젝트명과 연결 가능한 단계 목록(`stepId`·`stepVersion`)을, `get_context`는 최신 `stepVersion`과 `contextVersion`을 반환. MCP 쓰기 도구는 `stepVersion`을 예상 버전으로 제출하고 응답 `version`으로 갱신 버전을 수령
+- `upload` 등록 시 요청 번호·예상 버전(직접 연결은 단계 버전, 자동 실행은 시도 버전)·지문을 고정. 이진 전송 `PUT /worker/v1/uploads/{uploadId}`(`upload_complete`)는 `uploadId`로 중복을 처리하고 `artifactId`·`version`을 반환
+
+#### 4.2.2 종료 증빙과 재배정
+
+- `report_termination`은 인증된 원래 워커의 실행 번호와 세대를 대조해 독립 접수. 진행 순번 누락이나 중지 후 맥락 버전 변경으로 종료 증빙을 거절하지 않음
+- `confirmed`는 실제 종료 시각(`terminatedAt`)과 하위 작업 종료 확인(`childrenTerminated=confirmed`)이 필수. `exit_code` 방식은 정수 `exitCode`를 기록하며, 코드가 0이 아니어도 종료 확인 가능. 작업 성공 여부는 별도로 판단
+- `failed`와 `unknown`에는 마지막 관찰 시각(`observedAt`)만 기록하고 종료 시각은 보내지 않음. [종료 미확인 예시](contracts/report-termination.example.json)처럼 접수 후에도 재배정 보류
+- `accepted`는 보고 접수 여부. 접수 거부 또는 종료 실패·미확인 시 `reassignable=false`로 응답. 종료를 확인한 경우에도 [재배정과 이관 조건](06-AI-Orchestrator-설계서.md#442-재배정과-이관-조건)을 모두 충족해야 재배정 가능
+- 같은 보고의 재전송은 같은 감사 참조를 반환. 새 관찰은 새 요청 번호로 제출하고 과거 응답만으로 재배정하지 않음
+
+#### 4.2.3 맥락 검증과 검수 제출
+
+1. [검수 전 점검](contracts/check-context.example.json)에서 `params.action=review`와 `target.kind=artifact`를 지정. `target.ref`는 산출물 UUID, `target.version`은 양의 정수로 제출
+2. 서버는 현재 권한과 대상 원본을 대조하고 `pass`일 때만 `checkId`를 반환. 검증 기록에는 **점검 후 새 단계 버전**을 저장하고 응답의 `version`에 같은 값을 담음
+3. [검수 제출](contracts/submit-review.example.json)에서 `params.checkId`와 같은 산출물의 `artifactId`·`artifactVersion`을 전송. 직전 응답의 `version`을 `update.expectedVersion`으로 사용하고 새 요청 번호 발급
+4. 서버가 [효력과 재사용 여부](06-AI-Orchestrator-설계서.md#432-검증-결과의-사용)를 확인한 뒤 검수 요청을 저장. 예시에서 단계 버전은 7에서 8로, 제출 후 9로 바뀌며 맥락 버전 4와 산출물 버전 3은 유지
+
+### 4.3 호환성과 크기 제한
+
+- 워커가 지원하는 주·부 버전 목록과 기능을 보내면 서버가 공통 버전 중 가장 높은 버전을 선택. 서버 정책상 필수인 기능이 없으면 해당 배정을 거부
+- 필드 제거·의미 변경은 주 버전, 선택 기능 추가는 부 버전으로 올림. 협상한 형식만 전송하고 새 기능을 이전 워커에 강제로 보내지 않음
+- 공통 버전이 없으면 업무 본문을 보내지 않고 호환 버전과 갱신 방법을 안내. 롤백 시에도 다시 협상
+- 초기 상한은 디코딩한 UTF-8 기준 제어 JSON 256 KiB, 활동 기록 한 건 16 KiB, 별도 파일 한 개 50 MiB로 제안. 훅은 원문을 제외하고 목록은 페이지당 50건까지
+- 큰 맥락은 선택 자료부터 분리. [필수 근거](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립)가 한도 안에 들어오지 않으면 누락을 표시하고 변경 보류
+
+### 4.4 오류와 재시도
+
+*표 6. 웹·워커·MCP 공통 오류 처리*
+
+| HTTP | 업무 오류 코드 | 호출자 행동 |
+| --- | --- | --- |
+| 400 · 413 | invalid_request · too_large | 형식이나 크기를 조정. 같은 본문 반복 금지 |
+| 401 · 403 | unauthenticated · forbidden | 인증을 복구하거나 현재 접근을 중지. 비공개 대상 정보 제외 |
+| 409 | version_conflict · operation_conflict | 최신 상태 대조. 다른 변경은 새 요청으로 제출 |
+| 409 | context_version_changed · context_check_required | 근거 재조회와 맥락 검증 전 쓰기 금지 |
+| 409 | stopped · lease_lost | 추가 실행 차단 후 중지 또는 복구 확인 |
+| 422 | incompatible_version · evidence_missing | 호환 버전 또는 필수 자료 확보 |
+| 429 · 503 | rate_limited · unavailable | 서버가 지정한 시간 이후 분산 재시도. 기존 요청 번호 유지 |
+
+## 5. 파일 저장과 전달
+
+- [비공개 객체 저장소](04-개발-도구-조사서.md#29-첨부와-산출물-저장소)에 변경분·첨부·테스트 자료·그림 출력물을 버전별로 저장. DB에는 내용 지문, 크기, 형식과 접근 대상을 기록
+- 업로드를 먼저 임시 영역에 기록하고 허용 형식·실제 크기·지문·대상 버전과 권한을 검증. 실패 시 발행하지 않고 미참조 파일만 정리
+- 다운로드는 인증된 API가 매번 원문까지 권한을 확인한 뒤 스트리밍. 범위 요청과 재시도에도 동일하게 적용하고 장기 서명 URL과 공개 버킷은 사용하지 않음
+- 제한 자료는 `Cache-Control: private, no-store` 적용. HTML·SVG는 첨부로 내려받고 형식 추측을 금지. 미리보기에는 검증한 PNG만 사용
+- 복원과 파기는 [백업·보존 기준](05-버전-관리와-복구-계획.md#4-백업과-보존)에 따라 DB가 참조하는 객체와 실제 파일을 대조
+
+## 6. 검증 기준
+
+- `uv run scripts/check_contracts.py`로 공유 스키마와 연결 예시를 검사. Python 3과 `jsonschema[format]` 4.x가 설치된 환경에서는 `python3 scripts/check_contracts.py`도 사용 가능
+- 아래 권한·동시성·복구 조건은 서버 구현 후 실제 저장 결과와 함께 검증
+
+*표 7. 구현 단계의 필수 실패 시험*
+
+| 상황 | 통과 기준 |
+| --- | --- |
+| 같은 DB 연결을 다른 사용자에게 반환하거나 다른 프로젝트의 문단 키를 참조 | 이전 자료 조회와 교차 연결이 모두 거부됨 |
+| 두 워커가 동시에 같은 단계의 권한을 요청 | 한 시도만 성공하고 이전 세대의 갱신은 실패 |
+| 원문 권한 회수 직후 이전 미리보기 주소와 부분 요청 사용 | 색인 정리 전부터 응답 본문과 대체 텍스트가 노출되지 않음 |
+| 같은 요청 번호로 같은 내용과 다른 내용을 각각 전송 | 기존 결과 한 건 유지, 다른 내용은 충돌 |
+| 구형 워커에 필수 기능이 없거나 입력이 상한을 초과 | 실행 전에 거부하고 이유와 조치 표시 |
+| 업로드 완료 직전 문서가 수정되거나 저장소 장애 발생 | 기존 본문·그림과 권한을 유지하고 미완성 묶음을 공개하지 않음 |
+| 종료가 미확인인 동안 진행 기록 일부가 유실되고 이후 하위 작업 종료 확인 | 두 보고를 독립 접수. 첫 보고로는 재배정하지 않고 후속 증빙과 외부 결과를 대조 |
+| 다른 세션·산출물 또는 압축 전의 검증 참조로 검수 제출 | 기존 검증으로 접수하지 않고 권한이 있는 사용자에게 재점검 안내 |
+| 같은 검증 참조를 두 요청이 동시에 사용한 뒤 성공 응답 유실 | 한 요청만 저장. 성공한 요청 번호의 동일한 재전송에만 기존 접수 결과 반환 |

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1280" height="800" viewBox="0 0 1280 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wiki-review-title wiki-review-desc" id="wiki-review-root">
+        <title id="wiki-review-title">Wiki 변경 전후 비교</title>
+        <desc id="wiki-review-desc">초대 링크의 만료 정책을 설명하는 문장과 적용 대상별 흐름을 검토하고 함께 발행합니다.</desc>
+        <defs>
+      <style>#wiki-review-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #wiki-review-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #wiki-review-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#wiki-review-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="wiki-review-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="wiki-review-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="wiki-review-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <rect x="0" y="0" width="1280" height="800" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="16" y="16" width="1248" height="768" rx="8" fill="#fff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="48" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#bf4520" text-anchor="start">MANDU</text>
+        <text x="200" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#2d3142" text-anchor="start">주문 서비스    /    Wiki    /    변경안 검토</text>
+        <text x="984" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">내 결정함  2</text>
+        <text x="1104" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">알림  3</text>
+        <text x="1200" y="62" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#2d3142" text-anchor="start">지민</text>
+        <line x1="16" y1="88" x2="1264" y2="88" stroke="#bfc0c0"/>
+        <text x="48" y="146" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="30" font-weight="700" fill="#2d3142" text-anchor="start">초대 링크의 유효 기간</text>
+        <text x="48" y="183" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#4f5d75" text-anchor="start">정책 변경     ·     문단 1개와 흐름도 1개 변경     ·     검수 결과 연결됨</text>
+        <rect x="1056" y="120" width="176" height="40" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="1144" y="146" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">원문 비교</text>
+        <rect x="40" y="224" width="592" height="400" rx="8" fill="#fff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="64" y="270" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="21" font-weight="650" fill="#2d3142" text-anchor="start">발행본   ·   3판</text>
+        <line x1="64" y1="296" x2="608" y2="296" stroke="#bfc0c0"/>
+        <text x="64" y="344" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="500" fill="#2d3142" text-anchor="start">초대 링크는 발급 후 7일간 유효합니다.</text>
+        <text x="64" y="378" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#4f5d75" text-anchor="start">발급 시각은 초대 내역에서 확인합니다.</text>
+        <rect x="72" y="456" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="144" y="482" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">초대 발급</text>
+        <path d="M220 476 H260" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="264" y="456" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="336" y="482" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">7일간 유효</text>
+        <path d="M412 476 H452" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="456" y="456" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="528" y="482" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">만료</text>
+        <text x="64" y="590" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">근거    가입 안내서  ·  초대 발급</text>
+        <rect x="648" y="224" width="592" height="400" rx="8" fill="#fff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="672" y="270" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="21" font-weight="650" fill="#bf4520" text-anchor="start">변경안   ·   4판</text>
+        <line x1="672" y1="296" x2="1216" y2="296" stroke="#bfc0c0"/>
+        <text x="672" y="344" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="19" font-weight="500" fill="#2d3142" text-anchor="start">정책 적용 이후 발급한 링크는 하루 뒤에 만료됩니다.</text>
+        <text x="672" y="378" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#4f5d75" text-anchor="start">이미 보낸 링크는 원래 만료일을 유지합니다.</text>
+        <rect x="680" y="416" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="752" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">신규 초대</text>
+        <path d="M828 436 H868" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="872" y="416" width="144" height="40" rx="5" fill="#fff1e9" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="944" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#bf4520" text-anchor="middle">24시간 유효</text>
+        <path d="M1020 436 H1060" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="1064" y="416" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="1136" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">만료</text>
+        <rect x="680" y="496" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="752" y="522" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">기존 초대</text>
+        <path d="M828 516 H868" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="872" y="496" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="944" y="522" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">7일간 유효</text>
+        <path d="M1020 516 H1060" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#wiki-review-arrow)"/>
+        <rect x="1064" y="496" width="144" height="40" rx="5" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="1136" y="522" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">만료</text>
+        <text x="672" y="590" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="start">근거    초대 정책 회의록  ·  만료 시간 테스트</text>
+        <text x="48" y="682" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="650" fill="#2d3142" text-anchor="start">검토 결과</text>
+        <text x="48" y="720" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#4f5d75" text-anchor="start">출처 2건 확인    ·    운영 적용 시각은 미확인으로 표시</text>
+        <rect x="872" y="680" width="152" height="40" rx="6" fill="#fff" stroke="#bfc0c0" stroke-width="1.5"/>
+        <text x="948" y="706" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#2d3142" text-anchor="middle">수정 요청</text>
+        <rect x="1040" y="680" width="192" height="40" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="1136" y="706" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">본문과 그림 발행</text>
+      </svg>

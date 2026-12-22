@@ -1,0 +1,33 @@
+{
+  "request": {
+    "kind": "request",
+    "action": "submit_review",
+    "scope": {
+      "taskId": "0191d139-f023-715c-8f17-a68a9b07b5cf",
+      "stepId": "fe431fa2-e131-4dc2-8aa6-a3a31d535d8d",
+      "sessionId": "bd5f3356-047f-4835-9cb7-b96dbd32a740"
+    },
+    "update": {
+      "operationId": "64f08029-b5c2-4010-90eb-e5672fc04057",
+      "expectedVersion": 8
+    },
+    "contextVersion": 4,
+    "params": {
+      "checkId": "9a1f2c34-6b7d-4e8f-9012-3456789abcde",
+      "artifactId": "49682a93-cf45-4317-b958-81126cbe97ba",
+      "artifactVersion": 3,
+      "summary": "새로 발급하는 초대만 하루 뒤 만료되도록 변경",
+      "tests": "적용 직전 발급한 초대는 기존 만료일 유지, 적용 직후 발급한 초대는 24시간 뒤 만료",
+      "risks": ["운영 적용 시각은 배포 전에 확인 필요"]
+    }
+  },
+  "response": {
+    "kind": "success",
+    "action": "submit_review",
+    "result": {
+      "reviewId": "758ffd62-05a8-406b-8058-02f3111518e2",
+      "missing": [],
+      "version": 9
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": {
+    "kind": "request",
+    "action": "report_termination",
+    "operationId": "286ff9ca-d02a-4ea1-9af6-03c854d51356",
+    "execution": {
+      "attemptId": "87320e30-1767-42ff-9a59-d8d3d4f6dbf2",
+      "generation": 2
+    },
+    "params": {
+      "status": "unknown",
+      "observedAt": "2026-12-22T10:02:00+09:00",
+      "childrenTerminated": "unknown",
+      "evidence": {
+        "method": "watcher",
+        "detail": "워커 재시작 후 감시 프로세스가 하위 작업의 종료 여부를 확인하지 못함"
+      }
+    }
+  },
+  "response": {
+    "kind": "success",
+    "action": "report_termination",
+    "result": {
+      "accepted": true,
+      "reassignable": false,
+      "auditEventId": "6842d131-d688-4563-a4f6-e6d38b3c7a5b"
+    }
+  }
+}

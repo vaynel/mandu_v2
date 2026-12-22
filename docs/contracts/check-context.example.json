@@ -1,0 +1,46 @@
+{
+  "request": {
+    "kind": "request",
+    "action": "check_context",
+    "scope": {
+      "taskId": "0191d139-f023-715c-8f17-a68a9b07b5cf",
+      "stepId": "fe431fa2-e131-4dc2-8aa6-a3a31d535d8d",
+      "sessionId": "bd5f3356-047f-4835-9cb7-b96dbd32a740"
+    },
+    "update": {
+      "operationId": "73ea3f12-2482-40ae-8fa8-dd27aa25a6e2",
+      "expectedVersion": 7
+    },
+    "contextVersion": 4,
+    "params": {
+      "goal": "정책 적용 이후 발급한 초대의 유효 기간을 하루로 변경",
+      "decisions": [
+        {
+          "id": "de405697-3d4d-417c-8d29-8ca426882acf",
+          "version": 2,
+          "value": "기존 초대는 원래 만료 시각을 유지"
+        }
+      ],
+      "prohibitions": ["이미 발급한 초대의 만료 시각 수정"],
+      "remaining": ["정책 적용 전후의 만료 시각을 검증한 산출물의 독립 검수"],
+      "action": "review",
+      "nextAction": "초대 만료 정책 변경과 테스트 결과를 검수자에게 제출",
+      "target": {
+        "kind": "artifact",
+        "ref": "49682a93-cf45-4317-b958-81126cbe97ba",
+        "version": 3
+      }
+    }
+  },
+  "response": {
+    "kind": "success",
+    "action": "check_context",
+    "result": {
+      "verdict": "pass",
+      "checkId": "9a1f2c34-6b7d-4e8f-9012-3456789abcde",
+      "differences": [],
+      "nextAction": "초대 만료 정책 변경과 테스트 결과를 검수자에게 제출",
+      "version": 8
+    }
+  }
+}
