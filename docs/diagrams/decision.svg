@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="decision-title decision-desc" id="decision-root">
+        <title id="decision-title">AI가 사람에게 결정을 요청하는 시점</title>
+        <desc id="decision-desc">사람의 판단이 필요한 작업만 멈추고 답변이 확정되면 저장한 업무를 이어서 진행한다.</desc>
+        <defs>
+      <style>#decision-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #decision-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #decision-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#decision-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="decision-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="decision-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="decision-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <path d="M288 92 V130" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#decision-arrow)"/>
+        <path d="M456 216 H630" stroke="#bf4520" stroke-width="2" fill="none" marker-end="url(#decision-arrow-accent)"/>
+        <path d="M288 300 V410" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#decision-arrow)"/>
+        <path d="M752 252 V334" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#decision-arrow)"/>
+        <path d="M628 372 H552 Q544 372 544 380 V408 Q544 416 536 416 H296" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#decision-arrow)"/>
+        <path d="M288 420 V470" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#decision-arrow)"/>
+        <rect x="520" y="184" width="48" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="544" y="201" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">예</text>
+        <rect x="296" y="344" width="80" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="336" y="361" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">아니요</text>
+        <rect x="344" y="384" width="144" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="416" y="401" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">결정 확정 후</text>
+        <rect x="760" y="280" width="96" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="808" y="297" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">답변 대기</text>
+        <rect x="172" y="36" width="232" height="56" rx="28" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="172" y="36" width="232" height="56" rx="28" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="70" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">AI 업무 수행</text>
+        <polygon points="288,132 456,216 288,300 120,216" stroke="#bf4520" stroke-width="2" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="288" y="211" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">사람의 판단이</text>
+        <text x="288" y="237" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">필요한가?</text>
+        <rect x="632" y="180" width="240" height="72" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="632" y="180" width="240" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="752" y="212" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">결정함에 요청</text>
+        <text x="752" y="236" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">작업 저장 · 선택지 전달</text>
+        <rect x="628" y="336" width="248" height="72" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="628" y="336" width="248" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="752" y="368" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">사람이 검토</text>
+        <text x="752" y="392" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">보류 시 대기 유지</text>
+        <circle cx="288" cy="416" r="4" fill="#2d3142"/>
+        <rect x="144" y="472" width="288" height="64" rx="32" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="144" y="472" width="288" height="64" rx="32" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="500" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">같은 업무 계속 진행</text>
+        <text x="288" y="524" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">허용된 범위에서 실행</text>
+        <line x1="56" y1="552" x2="904" y2="552" stroke="#bfc0c0"/>
+        <text x="480" y="582" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="middle">결정을 기다리는 동안에도 관련 없는 업무는 계속 진행합니다.</text>
+      </svg>
