@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tools-title tools-desc" id="tools-root">
+        <title id="tools-title">업무 저장과 실시간 알림의 분리</title>
+        <desc id="tools-desc">Mandu API는 PostgreSQL에 결정과 재개 예약을 함께 저장한다. Redis는 화면 갱신을 알리고 실행 워커는 저장된 요청에 따라 선택한 AI 도구를 실행한다.</desc>
+        <defs>
+      <style>#tools-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #tools-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #tools-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#tools-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="tools-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="tools-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="tools-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <rect x="20" y="24" width="920" height="208" rx="8" stroke="#4f5d75" stroke-dasharray="5,4" fill="none"/>
+        <text x="480" y="53" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#4f5d75" text-anchor="middle">업무 저장과 재개  ·  여러 서버에 분산 가능</text>
+        <rect x="20" y="352" width="920" height="174" rx="8" stroke="#4f5d75" stroke-dasharray="5,4" fill="none"/>
+        <text x="480" y="381" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#4f5d75" text-anchor="middle"></text>
+        <text x="112" y="384" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#4f5d75" text-anchor="middle">업무별 격리 환경</text>
+        <path d="M270 138 H216" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#tools-arrow)"/>
+        <path d="M450 138 H500" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#tools-arrow)"/>
+        <path d="M698 138 H752" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#tools-arrow)"/>
+        <path d="M786 178 V260 Q786 268 778 268 H192 Q184 268 184 276 V402" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#tools-arrow)"/>
+        <path d="M832 178 V305 Q832 313 824 313 H488 Q480 313 480 321 V402" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#tools-arrow)"/>
+        <path d="M878 178 V402" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#tools-arrow)"/>
+        <rect x="40" y="98" width="174" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="40" y="98" width="174" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="127" y="134" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Redis</text>
+        <text x="127" y="158" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">화면 갱신 알림</text>
+        <rect x="270" y="98" width="180" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="270" y="98" width="180" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="360" y="134" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu API</text>
+        <text x="360" y="158" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">권한과 결정 확인</text>
+        <rect x="502" y="98" width="196" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="502" y="98" width="196" height="80" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="2" fill-opacity="0.08"/>
+        <text x="600" y="134" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">PostgreSQL</text>
+        <text x="600" y="158" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">결정과 재개 예약 저장</text>
+        <rect x="754" y="98" width="156" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="754" y="98" width="156" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="832" y="134" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">실행 워커</text>
+        <text x="832" y="158" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">작업 수신과 복구</text>
+        <rect x="60" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="60" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="184" y="440" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Codex</text>
+        <text x="184" y="464" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">App Server</text>
+        <rect x="356" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="356" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="480" y="440" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Claude Code</text>
+        <text x="480" y="464" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">Claude Agent SDK</text>
+        <rect x="652" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="652" y="404" width="248" height="80" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="776" y="440" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Antigravity</text>
+        <text x="776" y="464" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">agy acp</text>
+        <text x="480" y="568" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="middle">Redis 알림이 끊기면 화면에서 API를 통해 저장된 업무 상태를 다시 조회합니다.</text>
+      </svg>

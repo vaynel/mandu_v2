@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>검수한 업무의 다이어그램을 Wiki에 반영하는 조건</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { min-width: 0; max-width: 960px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">MANDU V2 · 그림 2 · FLOWCHART</p>
+    <h1>검수한 업무의 다이어그램을 Wiki에 반영하는 조건</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
+      <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wiki-publication-title wiki-publication-desc">
+        <title id="wiki-publication-title">검수한 업무의 다이어그램을 Wiki에 반영하는 조건</title>
+        <desc id="wiki-publication-desc">검수 후 본문과 그림을 제안한다. 근거가 부족하거나 수정이 겹치면 검토를 요청하고, 충돌이 없고 자동 발행 권한이 있으면 본문과 그림을 함께 발행한다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <path d="M288 88 V118" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M474 192 H578" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M288 264 V314" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M474 388 H578" stroke="#bf4520" stroke-width="2" fill="none" marker-end="url(#arrow-accent)"/>
+        <path d="M288 460 V498" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <rect x="501" y="160" width="50" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="526" y="177" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">예</text>
+        <rect x="296" y="277" width="80" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="336" y="294" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">아니요</text>
+        <rect x="501" y="356" width="50" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="526" y="373" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">예</text>
+        <rect x="296" y="468" width="80" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="336" y="485" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">아니요</text>
+        <rect x="114" y="20" width="348" height="68" rx="34" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="114" y="20" width="348" height="68" rx="34" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="50" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">업무 검수 완료</text>
+        <text x="288" y="74" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">AI가 Wiki 본문과 그림을 함께 제안</text>
+        <polygon points="288,120 474,192 288,264 102,192" stroke="#4f5d75" stroke-width="1.6" fill="#f5f5f5"/>
+        <text x="288" y="187" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">근거가 부족하거나</text>
+        <text x="288" y="211" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">수정이 겹치나요?</text>
+        <rect x="580" y="150" width="336" height="84" rx="42" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="580" y="150" width="336" height="84" rx="42" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="748" y="188" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">검토가 필요한 부분 표시</text>
+        <text x="748" y="212" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">기존 발행본 유지 · 근거와 변경점 확인</text>
+        <polygon points="288,316 474,388 288,460 102,388" stroke="#4f5d75" stroke-width="1.6" fill="#f5f5f5"/>
+        <text x="288" y="383" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">AI에 자동 발행</text>
+        <text x="288" y="407" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">권한이 있나요?</text>
+        <rect x="580" y="346" width="336" height="84" rx="42" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="580" y="346" width="336" height="84" rx="42" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="2"/>
+        <text x="748" y="384" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">본문과 그림을 함께 발행</text>
+        <text x="748" y="408" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">인용한 업무와 결정 기록 연결</text>
+        <rect x="120" y="500" width="336" height="80" rx="40" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="120" y="500" width="336" height="80" rx="40" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="536" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">검토자에게 변경안 제출</text>
+        <text x="288" y="560" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">승인 전까지 기존 발행본 유지</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
