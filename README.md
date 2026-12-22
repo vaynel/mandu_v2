@@ -33,6 +33,7 @@
 | 운영 계획 | [버전 관리와 복구 계획](docs/05-버전-관리와-복구-계획.md) | 개발 중 변경 취소, CI/CD, 이전 릴리스 복귀와 데이터 복원 |
 | 시스템 설계 | [AI Orchestrator 설계서](docs/06-AI-Orchestrator-설계서.md) | AI 팀 배정과 통제, 도구 교체, 권한과 장애 복구 |
 | 기술 조사 | [Paperclip 재사용 검토서](docs/07-Paperclip-재사용-검토서.md) | Mandu 워커 선정 근거, Native Runner의 독립 실행 범위와 Wiki 재사용 조건 |
+| 시스템 설계 | [Mandu Worker 연동 설계서](docs/08-Mandu-Worker-연동-설계서.md) | 개발 서버 연결, MCP 업무 도구, Hooks 활동 기록과 재접속 |
 | 공통 규칙 | [개발 및 문서 작성 규칙](AGENTS.md) | 문서 위계, 목차 관리, 표와 다이어그램 작성법 |
 
 ## 3. 설계 참고 자료

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>중지 응답 유실 시 자동 실행 종료 절차</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { min-width: 0; max-width: 960px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">MANDU V2 · 그림 2 · SEQUENCE</p>
+    <h1>중지 응답 유실 시 자동 실행 종료 절차</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
+      <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="worker-stop-title worker-stop-desc">
+        <title id="worker-stop-title">중지 응답 유실 시 자동 실행 종료 절차</title>
+        <desc id="worker-stop-desc">중앙이 실행권을 회수한 뒤 롱 폴링 응답이 유실돼도 워커는 별도 갱신 요청으로 중지를 확인한다. 하위 프로세스까지 종료한 뒤 근거를 제출한다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <defs><marker id="arrow-open" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><polyline points="1 1, 8 4, 1 7" fill="none" stroke="#4f5d75" stroke-width="1.3"/></marker></defs>
+        <line x1="134" y1="94" x2="134" y2="546" stroke="#bfc0c0" stroke-dasharray="5,4"/>
+        <rect x="11" y="20" width="246" height="74" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="11" y="20" width="246" height="74" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="134" y="53" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu 서버</text>
+        <text x="134" y="77" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">중지 결정과 실행권 관리</text>
+        <line x1="480" y1="94" x2="480" y2="546" stroke="#bfc0c0" stroke-dasharray="5,4"/>
+        <rect x="357" y="20" width="246" height="74" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="357" y="20" width="246" height="74" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="2"/>
+        <text x="480" y="53" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu Worker</text>
+        <text x="480" y="77" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">개발 서버의 실행 제어</text>
+        <line x1="826" y1="94" x2="826" y2="546" stroke="#bfc0c0" stroke-dasharray="5,4"/>
+        <rect x="703" y="20" width="246" height="74" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="703" y="20" width="246" height="74" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="826" y="53" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">자동 실행 작업</text>
+        <text x="826" y="77" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">워커가 시작한 프로세스</text>
+        <rect x="130" y="226" width="8" height="52" rx="1" fill="#e7e8eb" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="476" y="226" width="8" height="280" rx="1" fill="#e7e8eb" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="822" y="338" width="8" height="58" rx="1" fill="#e7e8eb" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="130" y="452" width="8" height="54" rx="1" fill="#e7e8eb" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="28" y="124" width="904" height="56" rx="6" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="480" y="159" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#2d3142" text-anchor="middle">서버가 중지를 기록하고 실행권을 회수했지만 롱 폴링 응답이 워커에 도착하지 않음</text>
+        <path d="M476 226 H140" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <text x="308" y="216" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">별도 HTTPS 요청 · 실행권 갱신</text>
+        <path d="M138 278 H474" stroke="#bf4520" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+        <text x="306" y="268" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="600" fill="#bf4520" text-anchor="middle">중지 확인 · 실행권 갱신 거부</text>
+        <path d="M484 338 H820" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <text x="652" y="328" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">신규 호출 차단 · 하위 작업까지 중지</text>
+        <path d="M822 396 H486" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="654" y="386" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">프로세스 종료 확인</text>
+        <path d="M476 452 H140" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <text x="308" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">HTTPS · 실행 번호와 종료 근거 제출</text>
+        <path d="M138 506 H474" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="306" y="496" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">종료 기록 저장 확인</text>
+        <text x="480" y="576" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">갱신 응답도 없으면 실행권 만료 시 작업을 중지합니다. 종료가 확인되기 전에는 재배정하지 않습니다.</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
