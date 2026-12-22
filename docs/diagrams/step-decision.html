@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>초대 정책 결정 중에도 진행할 수 있는 업무</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { min-width: 0; max-width: 960px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">MANDU V2 · 그림 2 · FLOWCHART</p>
+    <h1>초대 정책 결정 중에도 진행할 수 있는 업무</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
+      <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step-decision-title step-decision-desc">
+        <title id="step-decision-title">초대 정책 결정 중에도 진행할 수 있는 업무</title>
+        <desc id="step-decision-desc">단계마다 결정 의존성과 권한을 확인한다. 기존 테스트 조사는 계속하고 정책 적용은 유효한 답변과 실행 조건을 확인한 뒤 한 번만 재개한다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <path d="M288 68 V94" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M474 156 H570" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M288 216 V258" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M288 322 V350" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M474 412 H570" stroke="#bf4520" stroke-width="2" fill="none" marker-end="url(#arrow-accent)"/>
+        <path d="M288 472 V508" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <rect x="498" y="124" width="46" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="521" y="141" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">예</text>
+        <rect x="296" y="225" width="80" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="336" y="242" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">아니요</text>
+        <rect x="498" y="380" width="46" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="521" y="397" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">예</text>
+        <rect x="296" y="478" width="80" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="336" y="495" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">아니요</text>
+        <rect x="119" y="16" width="338" height="52" rx="26" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="119" y="16" width="338" height="52" rx="26" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="48" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">초대 링크 만료 정책 결정 대기</text>
+        <polygon points="288,96 474,156 288,216 102,156" stroke="#4f5d75" stroke-width="1.6" fill="#f5f5f5"/>
+        <text x="288" y="151" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">결정 전에 진행해도</text>
+        <text x="288" y="175" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">안전한 단계인가요?</text>
+        <rect x="572" y="116" width="352" height="80" rx="40" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="572" y="116" width="352" height="80" rx="40" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="748" y="152" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">허용된 조사 계속</text>
+        <text x="748" y="176" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">기존 만료 조건과 테스트 내역 확인</text>
+        <rect x="120" y="258" width="336" height="64" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="120" y="258" width="336" height="64" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="286" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">해당 단계만 대기</text>
+        <text x="288" y="310" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">새 만료 시간 적용은 답변까지 보류</text>
+        <polygon points="288,352 474,412 288,472 102,412" stroke="#4f5d75" stroke-width="1.6" fill="#f5f5f5"/>
+        <text x="288" y="407" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">답변이 유효하고</text>
+        <text x="288" y="431" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">실행 가능한가요?</text>
+        <rect x="572" y="372" width="352" height="80" rx="40" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="572" y="372" width="352" height="80" rx="40" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="2"/>
+        <text x="748" y="408" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">대기한 단계만 한 번 재개</text>
+        <text x="748" y="432" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">같은 답변이 다시 와도 중복 실행 차단</text>
+        <rect x="120" y="510" width="336" height="72" rx="36" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="120" y="510" width="336" height="72" rx="36" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="288" y="542" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">실행 보류 또는 중지 유지</text>
+        <text x="288" y="566" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">변경된 목표나 권한을 담당자에게 안내</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

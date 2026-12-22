@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paperclip-title paperclip-desc" id="paperclip-root">
+        <title id="paperclip-title">Mandu의 실행 경로와 Paperclip 재사용 범위</title>
+        <desc id="paperclip-desc">사용자가 연결한 공식 도구와 업무를 연동한다. Codex와 Claude Code의 CLI 파서는 별도 후보이며 Antigravity는 Runner 설정만 참고한다.</desc>
+        <defs>
+      <style>#paperclip-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #paperclip-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #paperclip-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#paperclip-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="paperclip-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="paperclip-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="paperclip-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <path d="M404 121 V164 Q404 172 396 172 H184 Q176 172 176 180 V224" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#paperclip-arrow)"/>
+        <path d="M480 121 V224" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#paperclip-arrow)"/>
+        <path d="M556 121 V164 Q556 172 564 172 H776 Q784 172 784 180 V224" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#paperclip-arrow)"/>
+        <rect x="273" y="31" width="414" height="90" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="273" y="31" width="414" height="90" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="2" fill-opacity="0.08"/>
+        <text x="480" y="72" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu AI Orchestrator</text>
+        <text x="480" y="96" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">배정 · 승인 · 중지 · 인계 · 사용 한도</text>
+        <rect x="394" y="160" width="172" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="480" y="177" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">사용자가 연결한 도구</text>
+        <rect x="41" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="41" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="176" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Codex</text>
+        <text x="176" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · App Server</text>
+        <rect x="345" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="345" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="480" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Claude Code</text>
+        <text x="480" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · MCP</text>
+        <rect x="649" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="649" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="784" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Antigravity</text>
+        <text x="784" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · agy acp</text>
+        <line x1="42" y1="370" x2="306" y2="370" stroke="#bfc0c0"/>
+        <line x1="654" y1="370" x2="918" y2="370" stroke="#bfc0c0"/>
+        <text x="480" y="376" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Paperclip에서 참고할 구현</text>
+        <rect x="41" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="41" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="176" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Codex CLI 파서</text>
+        <text x="176" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">JSONL 해석 · 세션 오류 구분</text>
+        <rect x="345" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="345" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="480" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Claude Code CLI 파서</text>
+        <text x="480" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">스트림 해석 · 사용 한도 오류 구분</text>
+        <rect x="649" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="649" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="784" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Runner의 ACPX 설정</text>
+        <text x="784" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">지원 버전과 실행 조건 비교</text>
+        <text x="480" y="560" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#4f5d75" text-anchor="middle">직접 시작한 세션은 MCP로 연결합니다. 파서는 별도의 명령줄 출력을 해석할 때만 검토합니다.</text>
+      </svg>

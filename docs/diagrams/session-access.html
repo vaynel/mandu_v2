@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>직접 시작한 AI 세션과 Mandu 워커의 연결</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { min-width: 0; max-width: 960px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">MANDU V2 · 그림 2 · ARCHITECTURE</p>
+    <h1>직접 시작한 AI 세션과 Mandu 워커의 연결</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
+      <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="session-access-title session-access-desc">
+        <title id="session-access-title">직접 시작한 AI 세션과 Mandu 워커의 연결</title>
+        <desc id="session-access-desc">직접 실행한 공식 도구는 기존 로그인으로 동작하고 워커를 통해 Mandu와 업무와 결과를 주고받는다. 사용자가 별도로 선택한 API 실행에만 OpenBao의 키를 사용한다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+      <rect x="22" y="206" width="916" height="368" rx="8" stroke="#4f5d75" stroke-dasharray="5,4" fill="none"/>
+        <text x="480" y="240" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">개발 서버</text>
+        <path d="M222 125 V276" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M682 125 V276" stroke="#bf4520" stroke-width="2" fill="none" marker-end="url(#arrow-accent)"/>
+        <path d="M796 278 V127" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M390 321 H570" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M572 373 H392" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M222 461 V402" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+        <path d="M738 461 V402" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="54" y="31" width="336" height="94" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="54" y="31" width="336" height="94" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="222" y="74" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">사용자</text>
+        <text x="222" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">SSH · 원격 IDE · 로컬 터미널</text>
+        <rect x="572" y="31" width="332" height="94" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="572" y="31" width="332" height="94" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="2"/>
+        <text x="738" y="74" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu 서버</text>
+        <text x="738" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">업무 · 결정 · 검수 · Wiki</text>
+        <rect x="162" y="154" width="120" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="222" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">직접 시작</text>
+        <rect x="634" y="154" width="96" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="682" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">배정 · 중지</text>
+        <rect x="748" y="154" width="96" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="796" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">진행 · 결과</text>
+        <rect x="54" y="278" width="336" height="122" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="54" y="278" width="336" height="122" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="222" y="335" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">공식 AI 도구</text>
+        <text x="222" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">Codex · Claude Code · Antigravity</text>
+        <rect x="572" y="278" width="332" height="122" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="572" y="278" width="332" height="122" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="2"/>
+        <text x="738" y="335" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu 워커</text>
+        <text x="738" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">세션 연결 · 허용된 자동 실행</text>
+        <rect x="409" y="293" width="142" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="480" y="310" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">MCP · 상태 보고</text>
+        <rect x="417" y="345" width="126" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <text x="480" y="362" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">업무와 결정</text>
+        <rect x="54" y="461" width="336" height="92" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="54" y="461" width="336" height="92" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="222" y="503" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">기존 구독 로그인</text>
+        <text x="222" y="527" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 도구가 인증 정보를 관리</text>
+        <rect x="572" y="461" width="332" height="92" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
+        <rect x="572" y="461" width="332" height="92" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+        <text x="738" y="503" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">개인 API 키 · BYOK</text>
+        <text x="738" y="527" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">사용자가 선택한 경우에만 OpenBao 사용</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
