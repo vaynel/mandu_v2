@@ -1,0 +1,210 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>회원 등급별 무료 배송 기준 변경 흐름 편집 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body data-page="flow-shipping">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Mandu 업무 화면으로 이동">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/>
+        <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <span translate="no">Mandu</span>
+    </a>
+
+    <a class="search" href="search.html">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="search"><path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/></svg>
+      <span>업무, 문서, 단계 검색</span>
+      <kbd>⌘&nbsp;K</kbd>
+    </a>
+
+    <nav class="topbar__right" aria-label="내 알림">
+      <a class="toplink" href="decisions.html" data-nav="decisions">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="inbox"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/></svg>
+        <span>내 결정함</span>
+        <span class="count count--turn" aria-label="확인 대기 3건">3</span>
+      </a>
+      <div class="pop-anchor">
+        <button class="iconbtn" type="button" data-pop="alerts" aria-haspopup="dialog" aria-expanded="false" aria-label="알림, 읽지 않은 알림 4건">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="bell"><path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+          <span class="iconbtn__dot" aria-hidden="true"></span>
+        </button>
+        <div class="pop pop--alerts" id="pop-alerts" role="dialog" aria-label="알림" hidden><div class="alerts__head">알림<span>읽지 않음 4</span></div><div class="alerts"><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>답변 요청: 이미 보낸 초대 링크도 24시간으로 줄일까요?</strong><small>주문 서비스, 개발 담당, 2일 전</small></a><a href="wiki-review.html" class=""><i class="dia" aria-hidden="true"></i><strong>문서 리뷰 요청: 무료 배송 기준 변경안 v4</strong><small>주문 서비스, 문서 담당, 3시간 전</small></a><a href="team.html" class=""><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg><strong>연결 끊김: 개발 서버 B</strong><small>재고 차감 동시성 테스트 보강, 4분 전</small></a><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>기한 초과: 정산 재시도 횟수 답변</strong><small>정산 서비스, 기한 1일 초과</small></a><a href="index.html" class="is-read"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><strong>승인 완료: 초대 수락 시 권한 재검사</strong><small>주문 서비스, 12월 19일</small></a></div></div>
+      </div>
+      <div class="langsw" role="group" aria-label="언어">
+        <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+      </div>
+      <a class="av av--me" href="login.html" title="서윤아 (소유자), 로그인 화면 보기">윤</a>
+    </nav>
+  </header>
+
+  <nav class="side" aria-label="프로젝트 메뉴">
+    <ul class="nav" id="nav"><li class="nav__label"><span>프로젝트</span><a href="projects.html" title="모든 프로젝트와 초대" aria-label="모든 프로젝트와 초대"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg></a></li><li><details open>
+      <summary title="주문 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">주</span><span class="nav__name">주문 서비스</span></summary>
+      <ul><li><a href="dashboard.html" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="index.html" title="업무" aria-current="page"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="team.html" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="wiki-home.html" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="settings.html" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li><li><details >
+      <summary title="정산 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">정</span><span class="nav__name">정산 서비스</span><span class="count count--turn" aria-label="내 확인 1건">1</span></summary>
+      <ul><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li></ul>
+    <div class="side__servers">
+      <p class="side__label">주문 서비스의 개발 서버</p>
+      <ul>
+        <li><span class="dot dot--ok" aria-hidden="true"></span>개발 서버 A<span class="side__state">연결됨</span></li>
+        <li><span class="dot dot--stop" aria-hidden="true"></span>개발 서버 B<span class="side__state side__state--stop">응답 없음 4분</span></li>
+      </ul>
+      <button class="side__reset" type="button" data-reset-mock="1">시안 처음 상태로</button>
+    </div>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1"><div class="page">
+      <nav class="crumbs" aria-label="위치"><a href="task-shipping.html"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/> <path d="M19 12H5"/></svg>회원 등급별 무료 배송 기준 변경</a><span aria-hidden="true">/</span><span>흐름 편집</span></nav>
+      <header class="taskhead">
+        <div><h1>흐름 편집</h1>
+          <p class="lede" style="margin-top:4px">그림을 고쳐도 업무 상태와 이미 받은 리뷰, 승인은 바뀌지 않습니다. 남은 단계가 달라지면 변경안으로 올려 영향을 확인한 뒤 반영합니다</p></div>
+        <div class="pagehead__actions">
+          <a class="btn btn--lg" href="task-shipping.html">취소</a>
+          <button class="btn btn--primary btn--lg" type="button" data-toast="변경안을 올렸습니다. 영향받는 단계와 다시 받아야 할 리뷰를 확인한 뒤 반영됩니다">변경안으로 올리기</button>
+        </div>
+      </header>
+
+      <div class="editor">
+        <section class="panel flow" aria-label="흐름 그림">
+          <header class="panel__head">
+            <div class="editbar" role="toolbar" aria-label="편집 도구">
+              <button class="btn" type="button" data-toast="단계 추가는 이번 시안에서 동작하지 않습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>작업</button>
+              <button class="btn" type="button" data-toast="단계 추가는 이번 시안에서 동작하지 않습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>판단</button>
+              <button class="btn" type="button" data-toast="연결 그리기는 이번 시안에서 동작하지 않습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m15 10 5 5-5 5"/> <path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>연결</button>
+              <button class="btn" type="button" data-toast="자동 정렬은 이번 시안에서 동작하지 않습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"/> <circle cx="18" cy="6" r="3"/> <circle cx="6" cy="18" r="3"/></svg>자동 정렬</button>
+            </div>
+            <span class="panel__note"><span class="who"><span class="av av--ai" data-w="plan" aria-hidden="true">기</span><span>기획 담당</span></span> 초안에서 시작</span>
+          </header>
+          <div class="flow__scroll flow__scroll--grid" tabindex="0" role="group" aria-label="흐름 그림"><svg class="flow__svg" viewBox="0 0 992 176" role="group" aria-label="회원 등급별 무료 배송 기준 변경 업무 흐름. 요건 확정(완료), 기획(완료), 개발(완료), 코드 리뷰(완료), 문서화(완료), 문서 리뷰(사람 확인 대기), 최종 승인(대기) 순서다. 코드 리뷰에서 수정 요청 시 개발(으)로 돌아간다. 문서 리뷰에서 수정 요청 시 문서화(으)로 돌아간다. 최종 승인에서 반려 시 개발(으)로 돌아간다.">
+      <defs>
+        <marker id="ah-done" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#3f3f46"/></marker>
+        <marker id="ah-next" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#a0a0aa"/></marker>
+      </defs>
+      <path class="fc-loop" d="M433.1428571428571 80V64Q433.1428571428571 56 425.1428571428571 56H329.42857142857144Q321.42857142857144 56 321.42857142857144 64V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="377.2857142857143" y="50">수정 요청</text><path class="fc-loop" d="M684.5714285714286 80V64Q684.5714285714286 56 676.5714285714286 56H580.8571428571429Q572.8571428571429 56 572.8571428571429 64V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="628.7142857142858" y="50">수정 요청</text><path class="fc-loop" d="M810.2857142857142 80V42Q810.2857142857142 34 802.2857142857142 34H301.42857142857144Q293.42857142857144 34 293.42857142857144 42V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="551.8571428571429" y="28">반려</text>
+      <path class="fc-edge fc-edge--done" d="M90 104H144.71428571428572" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--done" d="M215.71428571428572 104H270.42857142857144" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--done" d="M341.42857142857144 104H386.1428571428571" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--done" d="M477.1428571428571 104H521.8571428571429" marker-end="url(#ah-done)"/><text class="fc-elabel" x="501" y="96">통과</text><path class="fc-edge fc-edge--done" d="M592.8571428571429 104H637.5714285714286" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--next" d="M728.5714285714286 104H763.2857142857142" marker-end="url(#ah-next)"/><text class="fc-elabel" x="747.4285714285713" y="96">승인</text><path class="fc-edge fc-edge--next" d="M854.2857142857142 104H907" marker-end="url(#ah-next)"/><text class="fc-elabel" x="882.1428571428571" y="96">승인</text>
+      <g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="req" aria-label="요건 확정, 서윤아, 완료">
+        <rect class="fc-ring" x="16" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="22" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="56" y="108">요건 확정</text>
+        <text class="fc-who" x="56" y="141">서윤아</text>
+        
+      </g><g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="plan" aria-label="기획, 기획 담당, 완료">
+        <rect class="fc-ring" x="141.71428571428572" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="147.71428571428572" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="181.71428571428572" y="108">기획</text>
+        <text class="fc-who" x="181.71428571428572" y="141">기획 담당</text>
+        
+      </g><g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="dev" aria-label="개발, 개발 담당, 완료">
+        <rect class="fc-ring" x="267.42857142857144" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="273.42857142857144" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="307.42857142857144" y="108">개발</text>
+        <text class="fc-who" x="307.42857142857144" y="141">개발 담당</text>
+        
+      </g><g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="review" aria-label="코드 리뷰, 리뷰 담당, 완료">
+        <rect class="fc-ring" x="383.1428571428571" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M389.1428571428571 104L433.1428571428571 80L477.1428571428571 104L433.1428571428571 128Z"/>
+        <text class="fc-text" x="433.1428571428571" y="108">코드 리뷰</text>
+        <text class="fc-who" x="433.1428571428571" y="148">리뷰 담당</text>
+        
+      </g><g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="doc" aria-label="문서화, 문서 담당, 완료">
+        <rect class="fc-ring" x="518.8571428571429" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="524.8571428571429" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="558.8571428571429" y="108">문서화</text>
+        <text class="fc-who" x="558.8571428571429" y="141">문서 담당</text>
+        
+      </g><g class="fc-node fc-node--turn" tabindex="0" role="button" aria-pressed="true" data-step="docreview" aria-label="문서 리뷰, 서윤아, 사람 확인 대기">
+        <rect class="fc-ring" x="634.5714285714286" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M640.5714285714286 104L684.5714285714286 80L728.5714285714286 104L684.5714285714286 128Z"/>
+        <text class="fc-text" x="684.5714285714286" y="108">문서 리뷰</text>
+        <text class="fc-who" x="684.5714285714286" y="148">서윤아</text>
+        <text class="fc-note" x="684.5714285714286" y="164">대기 3시간째</text>
+      </g><g class="fc-node fc-node--blocked" tabindex="0" role="button" aria-pressed="false" data-step="approve" aria-label="최종 승인, 서윤아, 대기">
+        <rect class="fc-ring" x="760.2857142857142" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M766.2857142857142 104L810.2857142857142 80L854.2857142857142 104L810.2857142857142 128Z"/>
+        <text class="fc-text" x="810.2857142857142" y="108">최종 승인</text>
+        <text class="fc-who" x="810.2857142857142" y="148">서윤아</text>
+        <text class="fc-note" x="810.2857142857142" y="164">확인 후 시작</text>
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="end" aria-label="완료, 시작 전">
+        <rect class="fc-ring" x="904" y="83" width="64" height="42" rx="12"/>
+        <rect class="fc-shape" x="910" y="89" width="52" height="30" rx="15"/>
+        <text class="fc-text" x="936" y="108">완료</text>
+        
+        
+      </g>
+    </svg></div>
+          <ol class="steplist"><li><button type="button" class="is-done" data-step="req" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span>
+      <span>요건 확정 <small>서윤아</small></span>
+      <small>완료</small>
+    </button></li><li><button type="button" class="is-done" data-step="plan" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span>
+      <span>기획 <small>기획 담당</small></span>
+      <small>완료</small>
+    </button></li><li><button type="button" class="is-done" data-step="dev" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span>
+      <span>개발 <small>개발 담당</small></span>
+      <small>완료</small>
+    </button></li><li><button type="button" class="is-done" data-step="review" aria-pressed="false">
+      <i class="dia" aria-hidden="true"></i>
+      <span>코드 리뷰 <small>리뷰 담당</small></span>
+      <small>완료</small>
+    </button></li><li><button type="button" class="is-done" data-step="doc" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span>
+      <span>문서화 <small>문서 담당</small></span>
+      <small>완료</small>
+    </button></li><li><button type="button" class="is-turn" data-step="docreview" aria-pressed="true">
+      <i class="dia" aria-hidden="true"></i>
+      <span>문서 리뷰 <small>서윤아</small></span>
+      <small>대기 3시간째</small>
+    </button></li><li><button type="button" class="is-blocked" data-step="approve" aria-pressed="false">
+      <i class="dia" aria-hidden="true"></i>
+      <span>최종 승인 <small>서윤아</small></span>
+      <small>확인 후 시작</small>
+    </button></li></ol>
+        </section>
+
+        <aside>
+          <section class="panel"><div class="panel__body inspector" id="step-detail" aria-live="polite"><h2>단계 설정</h2>
+      <div class="form form--tight">
+        <div class="frow"><span class="frow__label">이름</span><div class="frow__ctl"><input class="inp" name="label" value="문서 리뷰" aria-label="단계 이름" autocomplete="off" ></div></div>
+        <div class="frow"><span class="frow__label">모양</span><div class="frow__ctl"><div class="chks chks--row"><label class="chk"><input type="radio" name="shape" ><span>작업</span></label><label class="chk"><input type="radio" name="shape" checked><span>판단</span></label><label class="chk"><input type="radio" name="shape" ><span>끝</span></label></div></div></div>
+        <div class="frow"><span class="frow__label">담당</span><div class="frow__ctl"><select class="inp" name="who" aria-label="담당"><option selected>서윤아</option><option >박도현</option><option >이하람</option><option >기획 담당</option><option >개발 담당</option><option >리뷰 담당</option><option >문서 담당</option><option >QA 담당</option><option >미배정</option></select></div></div>
+        <div class="frow"><span class="frow__label">결과와 다음 단계</span><div class="frow__ctl"><ul class="exits"><li><input class="inp" name="exit0" value="승인" aria-label="결과 이름" autocomplete="off" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><select class="inp" name="to0" aria-label="다음 단계"><option >요건 확정</option><option >기획</option><option >개발</option><option >코드 리뷰</option><option >문서화</option><option selected>최종 승인</option><option >완료</option></select></li><li><input class="inp" name="exit1" value="수정 요청" aria-label="결과 이름" autocomplete="off" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><select class="inp" name="to1" aria-label="다음 단계"><option >요건 확정</option><option >기획</option><option >개발</option><option >코드 리뷰</option><option selected>문서화</option><option >최종 승인</option><option >완료</option></select></li></ul>
+          <button class="btn btn--quiet" type="button" data-toast="결과 추가는 이번 시안에 포함되지 않았습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>결과 추가</button></div></div>
+        <div class="frow"><span class="frow__label">하는 일</span><div class="frow__ctl"><textarea class="inp" name="desc" aria-label="하는 일" autocomplete="off">변경안과 근거를 확인하고 게시를 승인합니다.</textarea></div></div>
+      </div>
+      <button class="btn btn--quiet btn--stop" type="button" data-toast="이미 끝난 단계는 지울 수 없습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg>이 단계 삭제</button></div></section>
+          <section class="panel" style="margin-top:16px">
+            <header class="panel__head"><h2>AI에게 다시 맡기기</h2></header>
+            <div class="panel__body">
+              <p style="color:var(--text-2);font-size:13px">목표와 완료 조건이 바뀌었다면 기획 담당이 흐름을 다시 제안합니다. 내가 고친 부분은 그대로 둡니다</p>
+              <button class="btn" type="button" style="margin-top:12px" data-toast="기획 담당에게 초안을 요청했습니다. 제안이 오면 여기서 비교합니다">초안 다시 받기</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

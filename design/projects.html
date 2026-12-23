@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>프로젝트 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body class="bare" data-page="projects">
+<div class="langsw langsw--float" role="group" aria-label="언어">
+  <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+</div>
+<main class="main" id="main"><div class="projects">
+      <header class="projects__top"><a class="login__brand" href="projects.html"><svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/><path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/></svg><span translate="no">Mandu</span></a><span class="av av--me" title="서윤아">윤</span></header>
+      <div class="projects__body">
+        <div class="pagehead"><h1>프로젝트</h1>
+          <div class="pagehead__actions"><button class="btn btn--primary" type="button" data-toast="이름과 기준 시간대만 정하면 됩니다. 저장소와 서버는 처음 쓸 때 연결합니다. 이번 시안에는 포함되지 않았습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>새 프로젝트</button></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel__head"><h2>참여 중</h2><span class="panel__note">2개</span></header>
+          <ul class="rows rows--lg">
+            <li><a href="dashboard.html"><span class="switcher__glyph" aria-hidden="true">주</span>
+              <span class="rows__main"><strong>주문 서비스</strong><small>소유자. 진행 중 4, 리뷰 중 3</small></span>
+              <span class="tag tag--turn"><i class="dia" aria-hidden="true"></i>내 확인 2건</span></a></li>
+            <li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다"><span class="switcher__glyph" aria-hidden="true">정</span>
+              <span class="rows__main"><strong>정산 서비스</strong><small>관리자. 진행 중 2, 리뷰 중 1</small></span>
+              <span class="tag tag--stop">기한 지난 확인 1건</span></a></li>
+          </ul>
+        </section>
+
+        <section class="panel" style="margin-top:16px">
+          <header class="panel__head"><h2>받은 초대</h2><span class="panel__note">1개</span></header>
+          <ul class="rows rows--lg">
+            <li><div class="rows__static"><span class="switcher__glyph switcher__glyph--ghost" aria-hidden="true">결</span>
+              <span class="rows__main"><strong>결제 서비스</strong><small>박도현이 구성원으로 초대. 12월 25일 만료</small></span>
+              <button class="btn" type="button" data-toast="초대를 거절했습니다">거절</button>
+              <button class="btn btn--primary" type="button" data-toast="초대를 수락했습니다. 수락할 때 초대한 사람의 권한을 다시 확인합니다">수락</button></div></li>
+          </ul>
+        </section>
+      </div>
+    </div></main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>내 결정함 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body data-page="decisions-limit">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Mandu 업무 화면으로 이동">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/>
+        <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <span translate="no">Mandu</span>
+    </a>
+
+    <a class="search" href="search.html">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="search"><path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/></svg>
+      <span>업무, 문서, 단계 검색</span>
+      <kbd>⌘&nbsp;K</kbd>
+    </a>
+
+    <nav class="topbar__right" aria-label="내 알림">
+      <a class="toplink" href="decisions.html" data-nav="decisions" aria-current="page">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="inbox"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/></svg>
+        <span>내 결정함</span>
+        <span class="count count--turn" aria-label="확인 대기 3건">3</span>
+      </a>
+      <div class="pop-anchor">
+        <button class="iconbtn" type="button" data-pop="alerts" aria-haspopup="dialog" aria-expanded="false" aria-label="알림, 읽지 않은 알림 4건">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="bell"><path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+          <span class="iconbtn__dot" aria-hidden="true"></span>
+        </button>
+        <div class="pop pop--alerts" id="pop-alerts" role="dialog" aria-label="알림" hidden><div class="alerts__head">알림<span>읽지 않음 4</span></div><div class="alerts"><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>답변 요청: 이미 보낸 초대 링크도 24시간으로 줄일까요?</strong><small>주문 서비스, 개발 담당, 2일 전</small></a><a href="wiki-review.html" class=""><i class="dia" aria-hidden="true"></i><strong>문서 리뷰 요청: 무료 배송 기준 변경안 v4</strong><small>주문 서비스, 문서 담당, 3시간 전</small></a><a href="team.html" class=""><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg><strong>연결 끊김: 개발 서버 B</strong><small>재고 차감 동시성 테스트 보강, 4분 전</small></a><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>기한 초과: 정산 재시도 횟수 답변</strong><small>정산 서비스, 기한 1일 초과</small></a><a href="index.html" class="is-read"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><strong>승인 완료: 초대 수락 시 권한 재검사</strong><small>주문 서비스, 12월 19일</small></a></div></div>
+      </div>
+      <div class="langsw" role="group" aria-label="언어">
+        <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+      </div>
+      <a class="av av--me" href="login.html" title="서윤아 (소유자), 로그인 화면 보기">윤</a>
+    </nav>
+  </header>
+
+  <nav class="side" aria-label="프로젝트 메뉴">
+    <ul class="nav" id="nav"><li class="nav__label"><span>프로젝트</span><a href="projects.html" title="모든 프로젝트와 초대" aria-label="모든 프로젝트와 초대"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg></a></li><li><details >
+      <summary title="주문 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">주</span><span class="nav__name">주문 서비스</span></summary>
+      <ul><li><a href="dashboard.html" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="index.html" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="team.html" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="wiki-home.html" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="settings.html" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li><li><details >
+      <summary title="정산 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">정</span><span class="nav__name">정산 서비스</span><span class="count count--turn" aria-label="내 확인 1건">1</span></summary>
+      <ul><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li></ul>
+    <div class="side__servers">
+      <p class="side__label">주문 서비스의 개발 서버</p>
+      <ul>
+        <li><span class="dot dot--ok" aria-hidden="true"></span>개발 서버 A<span class="side__state">연결됨</span></li>
+        <li><span class="dot dot--stop" aria-hidden="true"></span>개발 서버 B<span class="side__state side__state--stop">응답 없음 4분</span></li>
+      </ul>
+      <button class="side__reset" type="button" data-reset-mock="1">시안 처음 상태로</button>
+    </div>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1"><div class="page page--narrow">
+      <div class="pagehead"><h1>내 결정함</h1><span class="scope-pill">전체 프로젝트</span><p class="lede" style="font-size:13px">참여 중인 프로젝트의 답변·리뷰·승인 요청을 한곳에서 처리합니다</p></div>
+      <div class="inbox">
+        <nav class="panel inbox__list" aria-label="요청 목록">
+          <p class="inbox__group">확인 대기 <span class="count count--turn">3</span></p>
+          <a class="inbox__item" href="decisions.html" >
+        <span class="inbox__top"><span class="tag tag--policy">정책 확인</span><em class="">기한 12월 23일, 내일</em></span>
+        <strong>이미 보낸 초대 링크도 24시간으로 줄일까요?</strong>
+        <span class="inbox__meta"><span>주문 서비스</span><span>멈춘 단계: 개발</span><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span></span>
+      </a><a class="inbox__item" href="decisions-limit.html" aria-current="true">
+        <span class="inbox__top"><span class="tag tag--limit">한도 추가</span><em class="is-late">기한 12월 21일, 1일 초과</em></span>
+        <strong>정산 재처리의 재시도를 2회 더 허용할까요?</strong>
+        <span class="inbox__meta"><span>정산 서비스</span><span>멈춘 단계: 개발</span><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span></span>
+      </a><a class="inbox__item" href="decisions-shipping.html" >
+        <span class="inbox__top"><span class="tag tag--review">리뷰</span><em class="">기한 12월 24일, 2일 남음</em></span>
+        <strong>무료 배송 기준 변경안 v4를 게시할까요?</strong>
+        <span class="inbox__meta"><span>주문 서비스</span><span>멈춘 단계: 최종 승인</span><span class="who"><span class="av av--ai" data-w="docs" aria-hidden="true">문</span><span>문서 담당</span></span></span>
+      </a>
+          <p class="inbox__group">보류 <span class="count">1</span></p><a class="inbox__item" href="decisions-stats.html" >
+        <span class="inbox__top"><span class="tag tag--change">범위·일정 변경</span><em class="">기한 12월 29일, 보류 중</em></span>
+        <strong>주문 취소 사유 통계 화면의 마감을 1주 늦출까요?</strong>
+        <span class="inbox__meta"><span>주문 서비스</span><span>멈춘 단계: 요건 확정</span><span class="who"><span class="av av--ai" data-w="plan" aria-hidden="true">기</span><span>기획 담당</span></span></span>
+      </a>
+          
+          <p class="inbox__note">알림을 확인하거나 기한이 지나도 승인으로 처리하지 않습니다</p>
+        </nav>
+
+        <article class="panel decision">
+          <header class="decision__head">
+            <div class="step__head"><span class="tag tag--limit">한도 추가</span><span>정산 서비스</span><span aria-hidden="true">/</span><span>정산 지연 건 재처리</span>
+              <span class="tag tag--stop">기한 12월 21일, 1일 초과</span></div>
+            <h2>정산 재처리의 재시도를 2회 더 허용할까요?</h2>
+            <dl class="facts"><div><dt>요청</dt><dd><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span></dd></div><div><dt>요청일</dt><dd>12월 19일</dd></div>
+              </dl>
+          </header>
+          <div class="decision__body">
+            
+            <section>
+              <h3><span class="num">1</span>멈춰 있는 것</h3>
+              <ul class="effect">
+                <li><span class="tag tag--turn">멈춤</span><span><b>개발</b> 단계가 3일째 대기 중입니다</span></li>
+                <li><span class="tag">참고</span><span>다른 단계는 없습니다. 재시도 한도 3회를 모두 썼습니다</span></li>
+              </ul>
+            </section>
+            <section>
+              <h3><span class="num">2</span>선택지 비교</h3>
+              <div class="optwrap"><table class="options">
+                <thead><tr><th style="width:104px"><span class="sr">비교 항목</span></th><th scope="col" >
+                  <label class="opt"><input type="radio" name="option" value="a" ><span class="opt__radio" aria-hidden="true"></span>
+                    <span class="opt__name">승인: 2회 추가<small>같은 방법으로 다시 시도</small></span></label>
+                </th><th scope="col" class="is-picked">
+                  <label class="opt"><input type="radio" name="option" value="b" checked><span class="opt__radio" aria-hidden="true"></span>
+                    <span class="opt__name">반려: 사람이 이어받기<small>박도현에게 넘김</small><span class="tag tag--line">AI 추천</span></span></label>
+                </th></tr></thead>
+                <tbody><tr><th scope="row">영향받는 사람</th><td >없음</td><td class="is-picked">박도현의 다른 업무가 밀림</td></tr><tr><th scope="row">일정</th><td >오늘 안에 결과 확인</td><td class="is-picked">1~2일 늦어짐</td></tr><tr><th scope="row">작업량</th><td >AI 재시도 2회, 토큰 약 12만</td><td class="is-picked">사람 작업 반나절</td></tr><tr><th scope="row">위험</th><td >같은 원인으로 다시 실패할 수 있음</td><td class="is-picked">없음</td></tr><tr><th scope="row">되돌리기</th><td >가능. 언제든 중지</td><td class="is-picked">가능. 다시 AI에 맡길 수 있음</td></tr></tbody>
+              </table></div>
+            </section>
+            <section>
+              <h3><span class="num">3</span>AI 추천과 이유</h3>
+              <p class="recline"><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span><span><b>반려: 사람이 이어받기</b> 세 번 모두 같은 잠금 대기 오류로 실패해서, 같은 방법을 반복해도 통과할 가능성이 낮습니다.</span></p>
+            </section>
+            <section>
+              <h3><span class="num">4</span>근거</h3>
+              <div class="sources" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><a class="source" href="decisions-limit.html" data-toast="원문 보기는 이번 시안에 포함되지 않았습니다"><div class="source__title"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg>재시도 기록 <span>실패 3회</span></div><blockquote>세 번 모두 정산 테이블 잠금 대기 시간 초과로 실패.</blockquote></a></div>
+            </section>
+            <section>
+              <h3><span class="num">5</span>답변</h3>
+              <div class="answerform">
+                <div class="answer__mode" role="radiogroup" aria-label="답변 방식">
+                  <label><input type="radio" name="ansmode" value="b" checked><span>선택한 안으로 답변: 반려: 사람이 이어받기</span></label>
+                  <label><input type="radio" name="ansmode" value="custom" ><span>직접 답변 작성</span></label>
+                </div>
+                <fieldset class="scope"><legend>적용 범위</legend><label><input type="radio" name="scope" checked><span>이번 한 번만</span></label><label><input type="radio" name="scope" ><span>이 업무의 한도로 계속 적용</span></label></fieldset>
+                <label class="field">
+                  <span>사유 또는 조건 <small>선택. 추가 조사를 요청할 때는 틀린 전제나 확인할 내용을 적습니다</small></span>
+                  <textarea id="dec-reason" name="reason" autocomplete="off" placeholder="예외 조건을 덧붙이거나, 전제가 틀렸다면 무엇을 다시 확인할지 적어 주세요…"></textarea>
+                </label>
+              </div>
+            </section>
+            <div class="answer">
+              <button class="btn btn--turn btn--lg" type="button" data-dec-confirm="limit">답변 확정</button>
+              <button class="btn btn--lg" type="button" data-dec-investigate="limit">추가 조사 요청</button>
+              <button class="btn btn--quiet btn--lg" type="button" data-dec-hold="limit">보류</button>
+              <p class="answer__after">답변하면 선택한 쪽으로 개발 단계를 다시 시작합니다. 답변한 사람, 시각, 내용이 업무에 남고, 나중에 정정해도 이전 기록은 보존됩니다</p>
+            </div>
+            
+          </div>
+        </article>
+      </div>
+    </div></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>
