@@ -2,16 +2,31 @@
    색은 light-dark(밝은 값, 어두운 값)로 적는다. docs/12-디자인-가이드.md의 값 표는 이 파일에서 만들어 낸다. */
 
 @import "tailwindcss/theme.css" layer(theme);
-/* 옛 화면의 클래스 이름(table, filter 등)이 Tailwind의 것과 겹치지 않게, 아직 옮기지 않은 파일은 읽지 않는다.
-   화면을 옮기면 아래의 not 줄에서 지운다. .oxlintrc.json의 ignorePatterns와 같은 목록이다. */
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "..";
-@source not "../components.tsx";
-@source not "../tasks";
+@import "tailwindcss/utilities.css" layer(utilities);
 
-/* 옛 화면(mandu.css)은 밝은 화면만 있다. 화면을 모두 옮길 때까지 어두운 값은 data-theme을 붙인 곳에서만 쓴다. */
+/* 화면 밝기. 표시가 없으면 기기의 설정을 따르고, 설정에서 고르면 html에 data-theme이 붙는다.
+   data-theme은 화면의 한 구역에만 붙일 수도 있다(견본 화면). */
+@layer base {
+  html {
+    color-scheme: light dark;
+    background-color: var(--color-bg);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+}
 [data-theme="light"] { color-scheme: light; }
 [data-theme="dark"] { color-scheme: dark; }
+/* 어두운 화면일 때만 쓰는 변형. 구역에 붙인 data-theme만 본다. 색은 값이 스스로 바뀌므로 요소에서는 쓸 일이 없다. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 /* 지금 보고 있는 화면을 가리키는 링크 */
 @custom-variant current (&[aria-current="page"]);
@@ -101,6 +116,16 @@
   --spacing-topbar: 52px;
   --spacing-side: 224px;
   --spacing-rail: 56px;
+
+  /* 업무 상세에서 오른쪽에 두는 세부 정보 칸의 폭 */
+  --spacing-aside: 320px;
+
+  /* 칸반의 크기: 열의 가장 좁은 폭, 화면 높이에서 위쪽 줄과 제목과 필터를 뺀 열의 가장 큰 높이 */
+  --spacing-col: 208px;
+  --spacing-board: calc(100dvh - 240px);
+
+  /* 달력의 크기: 넓은 화면에서 날짜 칸의 가장 낮은 높이 */
+  --spacing-day: 104px;
 
   /* 글자 */
   --font-sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;

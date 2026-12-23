@@ -1,5 +1,5 @@
-import { ChevronDown } from 'lucide-react';
-import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { ChevronDown, Search } from 'lucide-react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
 import { cx, focusClass, touchAreaClass } from './cx.js';
 
 const chipClass = 'inline-flex h-ctl-sm flex-none items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap shadow-line-strong transition-colors duration-150 ease-out';
@@ -32,10 +32,39 @@ export function FilterSelect({ label, shown, active, children, ...rest }: { labe
   );
 }
 
-/** 필터를 한 줄로 늘어놓는다. 좁은 화면에서는 줄을 바꾸지 않고 옆으로 민다. */
-export function FilterBar({ label, children }: { label: string; children: ReactNode }) {
+/** 필터 줄 위나 옆에 두는 검색 입력. label은 화면 읽기 프로그램이 읽는 이름이다. */
+export function FilterSearch({ label, ...rest }: { label: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'style' | 'type' | 'aria-label'>) {
   return (
-    <div className="flex items-center gap-2 overflow-x-auto p-1 pointer-coarse:py-2 sm:flex-wrap sm:overflow-visible" role="group" aria-label={label}>
+    <label className="flex h-ctl-sm w-full cursor-text items-center gap-1.5 rounded-md bg-surface px-2 text-text-3 shadow-line-strong focus-within:outline-2 focus-within:outline-accent pointer-coarse:h-touch">
+      <Search className="size-4 flex-none" aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+      <input className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent text-sm text-text outline-none placeholder:text-text-3 pointer-coarse:text-md" type="search" {...rest} />
+    </label>
+  );
+}
+
+/** 필터 줄 안에서 같은 것을 거르는 단추들을 묶는다(상태). */
+export function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-none items-center gap-1 sm:flex-wrap" role="group" aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+/** 거른 결과가 몇 건인지 알리는 글. 바뀌면 화면 읽기 프로그램에 알린다. */
+export function FilterNote({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-xs whitespace-nowrap text-text-3" role="status">
+      {children}
+    </span>
+  );
+}
+
+/** 필터를 한 줄로 늘어놓는다. 좁은 화면에서는 줄을 바꾸지 않고 옆으로 민다. label을 주면 그 이름의 묶음이 된다. */
+export function FilterBar({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 overflow-x-auto p-1 pointer-coarse:py-2 sm:flex-wrap sm:overflow-visible" role={label === undefined ? undefined : 'group'} aria-label={label}>
       {children}
     </div>
   );

@@ -30,21 +30,7 @@
       }
     }
   },
-  "ignorePatterns": [
-    "apps/web/src/components.tsx",
-    "apps/web/src/tasks/Calendar.tsx",
-    "apps/web/src/tasks/History.tsx",
-    "apps/web/src/tasks/Links.tsx",
-    "apps/web/src/tasks/Prose.tsx",
-    "apps/web/src/tasks/Shots.tsx",
-    "apps/web/src/tasks/Task.tsx",
-    "apps/web/src/tasks/Tasks.tsx",
-    "apps/web/src/tasks/calendar-days.ts",
-    "apps/web/src/tasks/filters.ts",
-    "apps/web/src/tasks/prose.ts",
-    "apps/web/src/tasks/rules.ts",
-    "apps/web/src/tasks/steps.tsx"
-  ],
+  "ignorePatterns": [],
   "rules": {
     "better-tailwindcss/no-unknown-classes": "error",
     "better-tailwindcss/no-conflicting-classes": "error",

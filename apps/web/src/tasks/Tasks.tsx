@@ -1,17 +1,33 @@
-import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, Search, ShieldCheck, X } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
+import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
+import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
+import { Who } from '../ui/Avatar.js';
+import { Board, BoardColumn, BoardLegend } from '../ui/Board.js';
+import { Button } from '../ui/Button.js';
+import { Count } from '../ui/Count.js';
+import { DueDate } from '../ui/DueDate.js';
+import { FilterBar, FilterGroup, FilterNote, FilterSearch, FilterSelect, FilterToggle } from '../ui/Filter.js';
+import { IconButton } from '../ui/IconButton.js';
+import { Input } from '../ui/Input.js';
+import { Menu, MenuItem } from '../ui/Menu.js';
+import { EmptyNote } from '../ui/Note.js';
+import { PageHead } from '../ui/PageHead.js';
+import { PriorityDot, PriorityLabel } from '../ui/PriorityDot.js';
+import { Segmented } from '../ui/Segmented.js';
+import { StatusDot } from '../ui/StatusDot.js';
+import { Table, TableCell, TableGroup, TableRow } from '../ui/Table.js';
+import { Tag } from '../ui/Tag.js';
+import { TaskCard as BoardCard, TaskCardChip, TaskCardInfo, TaskCardSub, TaskCardSubs } from '../ui/TaskCard.js';
+import { TextLink } from '../ui/TextLink.js';
 import { Calendar } from './Calendar.js';
 import { activeCount, type DueFilter, EMPTY, type Filters, isOldDone, matchTask, parseFilters, RECENT_DONE_DAYS, STATUSES, toSearch } from './filters.js';
 import { type Action, actionsOf, COLUMNS, daysLate, type Movable, TASK_DRAG, todayIn } from './rules.js';
 import { Track, useActionText } from './steps.js';
-
-// 시안의 상태 점 색 이름. 진행 중만 이름이 다르다.
-const DOT: Record<Movable, string> = { todo: 'todo', active: 'doing', review: 'review', done: 'done' };
 
 /** 날짜를 카드에 들어가는 짧은 모양(월/일)으로 바꾼다. */
 const shortDate = (value: string) => `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}`;
@@ -123,55 +139,46 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   };
   const doneToggle = (hidden: number) =>
     hidden > 0 || (allDone && filters.q === '') ? (
-      <button className="btn btn--quiet btn--xs col__more" type="button" onClick={() => setAllDone((current) => !current)}>
+      <Button variant="quiet" size="xs" onClick={() => setAllDone((current) => !current)}>
         {allDone ? t('tasks.done.recent', { days: RECENT_DONE_DAYS }) : t('tasks.done.more', { count: hidden })}
-      </button>
+      </Button>
     ) : null;
   const setFilters = (next: Filters) => navigate(`${window.location.pathname}${toSearch(next)}`);
 
   return (
-    <>
+    <div className="flex flex-col gap-4">
       <PageHead
         title={t('nav.tasks')}
         actions={
           canWrite && !adding ? (
-            <button className="btn btn--primary" type="button" onClick={() => setAdding(true)}>
-              <Plus className="ic" aria-hidden="true" />
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus className="size-4 flex-none" aria-hidden="true" />
               {t('tasks.add')}
-            </button>
+            </Button>
           ) : null
         }
       >
         {/* 보기를 바꿔도 검색어와 필터가 따라가도록 주소의 ?뒤를 그대로 붙인다. */}
-        <nav className="seg" aria-label={t('tasks.view.label')}>
-          {VIEWS.map((item) => (
-            <a key={item.id} href={`${base}${item.path}${search}`} onClick={onLinkClick} aria-current={view === item.id ? 'page' : undefined}>
-              <item.icon className="ic" aria-hidden="true" />
-              {t(item.label)}
-            </a>
-          ))}
-        </nav>
+        <Segmented
+          label={t('tasks.view.label')}
+          onNavigate={onLinkClick}
+          items={VIEWS.map((item) => ({
+            href: `${base}${item.path}${search}`,
+            label: t(item.label),
+            icon: <item.icon className="size-4 flex-none" aria-hidden="true" />,
+            current: view === item.id,
+          }))}
+        />
       </PageHead>
 
-      <FilterBar filters={filters} project={project} onChange={setFilters} shown={tasks.length} total={top.length} />
+      <TaskFilters filters={filters} project={project} onChange={setFilters} shown={tasks.length} total={top.length} />
 
       {adding ? <QuickAdd projectId={project.id} onAdded={() => void reload()} onClose={() => setAdding(false)} /> : null}
 
       {top.length === 0 ? (
-        <section className="panel">
-          <div className="panel__body emptynote">
-            <p>{t(canWrite ? 'tasks.empty' : 'tasks.empty.readonly')}</p>
-          </div>
-        </section>
+        <EmptyNote>{t(canWrite ? 'tasks.empty' : 'tasks.empty.readonly')}</EmptyNote>
       ) : tasks.length === 0 ? (
-        <section className="panel">
-          <div className="panel__body emptynote emptynote--action">
-            <p>{t('filter.empty')}</p>
-            <button className="btn" type="button" onClick={() => setFilters(EMPTY)}>
-              {t('filter.clear')}
-            </button>
-          </div>
-        </section>
+        <EmptyNote action={<Button onClick={() => setFilters(EMPTY)}>{t('filter.clear')}</Button>}>{t('filter.empty')}</EmptyNote>
       ) : view === 'calendar' ? (
         <Calendar
           tasks={filtering ? all.filter((task) => matchTask(task, filters, context)) : all}
@@ -190,184 +197,158 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
           }}
         />
       ) : view === 'board' ? (
-        <>
-        {/* 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다. */}
-        <p className="prilegend">
-          <span className="prilegend__label">{t('card.legend')}</span>
-          {(['urgent', 'high', 'low'] as const).map((priority) => (
-            <span key={priority} className="prilegend__item">
-              <i className={`pridot pridot--${priority}`} aria-hidden="true" />
-              {t(`priority.${priority}` as MessageKey)}
-            </span>
-          ))}
-        </p>
-        <div className="board">
-          {columns.map((column) => {
-            const { items, total, hidden } = shownIn(column);
-            return (
-              <section
-                className={over === column ? 'col is-over' : 'col'}
-                key={column}
-                aria-labelledby={`col-${column}`}
-                onDragOver={(event) => {
-                  if (!canWrite || busy) return;
-                  event.preventDefault();
-                  setOver(column);
-                }}
-                onDragLeave={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === column ? null : current));
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setOver(null);
-                  // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
-                  const target = (event.target as HTMLElement).closest('[data-task]');
-                  void drop(event.dataTransfer.getData(TASK_DRAG), column, target?.getAttribute('data-task') ?? null);
-                }}
-              >
-                <header className="col__head">
-                  <i className={`stdot stdot--${DOT[column]}`} aria-hidden="true" />
-                  <h2 id={`col-${column}`}>{t(`status.${column}` as MessageKey)}</h2>
-                  <span className="count">{total}</span>
-                </header>
-                <div className="col__cards">
-                  {total === 0 ? (
-                    <p className="col__empty">{t('tasks.col.empty')}</p>
-                  ) : (
-                    items.map((task) => (
-                      <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
-                    ))
-                  )}
-                  {column === 'done' ? doneToggle(hidden) : null}
-                </div>
-              </section>
-            );
-          })}
+        <div className="flex flex-col gap-2">
+          {/* 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다. */}
+          <BoardLegend label={t('card.legend')}>
+            {(['urgent', 'high', 'low'] as const).map((priority) => (
+              <PriorityLabel key={priority} priority={priority}>
+                {t(`priority.${priority}` as MessageKey)}
+              </PriorityLabel>
+            ))}
+          </BoardLegend>
+          <Board>
+            {columns.map((column) => {
+              const { items, total, hidden } = shownIn(column);
+              return (
+                <BoardColumn
+                  key={column}
+                  id={`col-${column}`}
+                  status={column}
+                  title={t(`status.${column}` as MessageKey)}
+                  count={total}
+                  over={over === column}
+                  empty={t('tasks.col.empty')}
+                  footer={column === 'done' ? doneToggle(hidden) : null}
+                  onDragOver={(event) => {
+                    if (!canWrite || busy) return;
+                    event.preventDefault();
+                    setOver(column);
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === column ? null : current));
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setOver(null);
+                    // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
+                    const target = (event.target as HTMLElement).closest('[data-task]');
+                    void drop(event.dataTransfer.getData(TASK_DRAG), column, target?.getAttribute('data-task') ?? null);
+                  }}
+                >
+                  {items.map((task) => (
+                    <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
+                  ))}
+                </BoardColumn>
+              );
+            })}
+          </Board>
         </div>
-        </>
       ) : (
-        <div className="panel tablewrap">
-          <table className="table tasklist">
-            <thead>
-              <tr>
-                <th scope="col">{t('list.col.task')}</th>
-                <th scope="col">{t('list.col.owner')}</th>
-                <th scope="col">{t('list.col.priority')}</th>
-                <th scope="col">{t('list.col.due')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {columns.flatMap((column) => {
-                const { items, total, hidden } = shownIn(column);
-                if (total === 0) return [];
-                return [
-                  <tr className="group" key={column}>
-                    <td colSpan={4}>
-                      <i className={`stdot stdot--${DOT[column]}`} aria-hidden="true" />
-                      {t(`status.${column}` as MessageKey)} <span className="count">{total}</span>
-                      {column === 'done' ? doneToggle(hidden) : null}
-                    </td>
-                  </tr>,
-                  ...items.flatMap((task) =>
-                    [task, ...(folded.has(task.id) ? [] : children(task))].map((row) => (
-                      <tr key={row.id} className={row.parentId === null ? undefined : 'tasklist__child'}>
-                        <td>
-                          {/* 하위 업무가 있는 줄은 접고 펼 수 있다. 없는 줄도 같은 폭을 비워 제목의 시작 자리를 맞춘다. */}
-                          {row.parentId !== null ? (
-                            <i className={`stdot stdot--${DOT[row.status as Movable] ?? 'todo'} tasklist__dot`} aria-hidden="true" />
-                          ) : children(row).length > 0 ? (
-                            <button
-                              className="tasklist__fold"
-                              type="button"
-                              aria-expanded={!folded.has(row.id)}
-                              aria-label={t(folded.has(row.id) ? 'task.subtasks.show' : 'task.subtasks.hide', { title: row.title })}
-                              onClick={() =>
-                                setFolded((current) => {
-                                  const next = new Set(current);
-                                  if (next.has(row.id)) next.delete(row.id);
-                                  else next.add(row.id);
-                                  return next;
-                                })
-                              }
-                            >
-                              {folded.has(row.id) ? <ChevronRight className="ic" aria-hidden="true" /> : <ChevronDown className="ic" aria-hidden="true" />}
-                            </button>
-                          ) : (
-                            <span className="tasklist__fold" aria-hidden="true" />
-                          )}
-                          <a className="table__title" href={taskHref(row)} onClick={onLinkClick}>
-                            {row.title}
-                          </a>
-                          {row.parentId === null ? (
-                            row.subtasks.total > 0 ? (
-                              <span className="count tasklist__sub">
-                                {t('task.subtasks.count', { done: row.subtasks.total - row.subtasks.open, total: row.subtasks.total })}
-                              </span>
-                            ) : null
-                          ) : (
-                            // 하위 업무는 상위 업무의 열 아래에 두므로 자기 상태를 따로 적는다.
-                            <span className="count tasklist__sub">{t(`status.${row.status}` as MessageKey)}</span>
-                          )}
-                        </td>
-                        <td>
-                          <Owner task={row} />
-                        </td>
-                        <td>
-                          <span className={`pri pri--${row.priority === 'low' ? 'normal' : row.priority}`}>{t(`priority.${row.priority}` as MessageKey)}</span>
-                        </td>
-                        <td>
-                          <Due task={row} today={today} />
-                        </td>
-                      </tr>
-                    )),
-                  ),
-                ];
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          framed
+          columns={[
+            { key: 'task', label: t('list.col.task') },
+            { key: 'owner', label: t('list.col.owner') },
+            { key: 'priority', label: t('list.col.priority') },
+            { key: 'due', label: t('list.col.due') },
+          ]}
+        >
+          {columns.flatMap((column) => {
+            const { items, total, hidden } = shownIn(column);
+            if (total === 0) return [];
+            return [
+              <TableGroup key={column} span={4}>
+                <StatusDot status={column} />
+                {t(`status.${column}` as MessageKey)}
+                <Count value={total} />
+                {column === 'done' ? doneToggle(hidden) : null}
+              </TableGroup>,
+              ...items.flatMap((task) =>
+                [task, ...(folded.has(task.id) ? [] : children(task))].map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell main>
+                      {/* 하위 업무가 있는 줄은 접고 펼 수 있다. 없는 줄도 같은 폭을 비워 제목의 시작 자리를 맞춘다. 하위 업무는 한 칸 들여 쓴다. */}
+                      {row.parentId !== null ? (
+                        <span className="flex h-ctl-sm w-12 flex-none items-center justify-end pr-1">
+                          <StatusDot status={row.status} />
+                        </span>
+                      ) : children(row).length > 0 ? (
+                        <IconButton
+                          small
+                          label={t(folded.has(row.id) ? 'task.subtasks.show' : 'task.subtasks.hide', { title: row.title })}
+                          aria-expanded={!folded.has(row.id)}
+                          onClick={() =>
+                            setFolded((current) => {
+                              const next = new Set(current);
+                              if (next.has(row.id)) next.delete(row.id);
+                              else next.add(row.id);
+                              return next;
+                            })
+                          }
+                        >
+                          {folded.has(row.id) ? <ChevronRight className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
+                        </IconButton>
+                      ) : (
+                        <span className="size-ctl-sm flex-none" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0">
+                        <TextLink quiet area href={taskHref(row)} onClick={onLinkClick}>
+                          {row.title}
+                        </TextLink>
+                      </span>
+                      {row.parentId === null ? (
+                        row.subtasks.total > 0 ? (
+                          <Tag>{t('task.subtasks.count', { done: row.subtasks.total - row.subtasks.open, total: row.subtasks.total })}</Tag>
+                        ) : null
+                      ) : (
+                        // 하위 업무는 상위 업무의 열 아래에 두므로 자기 상태를 따로 적는다.
+                        <Tag tone="line">{t(`status.${row.status}` as MessageKey)}</Tag>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Owner task={row} />
+                    </TableCell>
+                    <TableCell>
+                      <PriorityLabel priority={row.priority}>{t(`priority.${row.priority}` as MessageKey)}</PriorityLabel>
+                    </TableCell>
+                    <TableCell>
+                      <Due task={row} today={today} />
+                    </TableCell>
+                  </TableRow>
+                )),
+              ),
+            ];
+          })}
+        </Table>
       )}
-    </>
+    </div>
   );
 }
 
 export function Owner({ task }: { task: TaskCard }) {
   const { t } = useI18n();
-  if (task.owner === null) {
-    return (
-      <span className="who">
-        <span className="av av--none" aria-hidden="true" />
-        <span>{t('task.owner.none')}</span>
-      </span>
-    );
-  }
-  return (
-    <span className="who">
-      <span className="av" aria-hidden="true">
-        {initial(task.owner.displayName)}
-      </span>
-      <span title={task.owner.displayName}>{task.owner.displayName}</span>
-    </span>
-  );
+  return <Who name={task.owner?.displayName ?? null} none={t('task.owner.none')} />;
 }
 
 /** 마감 표시. 끝난 업무는 마감 대신 끝낸 날짜를 보여 준다. 마감이 없으면 quiet일 때 아무것도 그리지 않는다. */
 export function Due({ task, today, quiet = false }: { task: TaskCard; today: string; quiet?: boolean }) {
   const { t, date } = useI18n();
-  if (task.status === 'done' && task.closedAt !== null) return <span>{t('task.closed.done', { date: date(task.closedAt) })}</span>;
-  if (task.due === null) return quiet ? null : <span>{t('task.due.none')}</span>;
+  if (task.status === 'done' && task.closedAt !== null) return <DueDate>{t('task.closed.done', { date: date(task.closedAt) })}</DueDate>;
+  if (task.due === null) return quiet ? null : <DueDate>{t('task.due.none')}</DueDate>;
   const open = task.status !== 'done' && task.status !== 'canceled';
   const late = open ? daysLate(task.due, today) : 0;
   if (late > 0) {
     return (
-      <span className="is-late" title={date(task.due)}>
+      <DueDate tone="late" title={date(task.due)}>
         {t('task.due.late', { days: late })}
-      </span>
+      </DueDate>
     );
   }
-  if (open && task.due === today) return <span className="pri--high">{t('task.due.today')}</span>;
-  return <span>{date(task.due)}</span>;
+  if (open && task.due === today) return <DueDate tone="strong">{t('task.due.today')}</DueDate>;
+  return <DueDate>{date(task.due)}</DueDate>;
 }
+
+const chipIconClass = 'size-3 flex-none';
 
 function Card({
   task,
@@ -394,9 +375,14 @@ function Card({
   const [subsOpen, setSubsOpen] = useState(false);
   const period = periodOf(task, today, t);
   return (
-    <article
-      className="card"
-      data-task={task.id}
+    <BoardCard
+      taskId={task.id}
+      title={task.title}
+      href={href}
+      onNavigate={onLinkClick}
+      // 우선순위는 제목 앞의 작은 색 원으로 보여 준다. 보통은 그리지 않는다. 화면을 읽어 주는 도구에는 말로 알린다.
+      mark={task.priority === 'normal' ? null : <PriorityDot priority={task.priority} label={t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })} />}
+      menu={actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
       // 옮기거나 순서를 바꿀 수 있는 카드만 끌 수 있다. 끌지 않아도 메뉴로 같은 일을 할 수 있다.
       draggable={writable && (actions.length > 0 || task.canEdit)}
       onDragStart={(event) => {
@@ -404,88 +390,53 @@ function Card({
         event.dataTransfer.effectAllowed = 'move';
       }}
     >
-      <h3 className="card__title">
-        {/* 우선순위는 제목 앞의 작은 색 원으로 보여 준다. 보통은 그리지 않는다. 화면을 읽어 주는 도구에는 말로 알린다. */}
-        {task.priority === 'normal' ? null : (
-          <span className={`pridot pridot--${task.priority}`} title={t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })}>
-            <span className="sr">{t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })}: </span>
-          </span>
-        )}
-        <a href={href} onClick={onLinkClick}>
-          {task.title}
-        </a>
-      </h3>
-      {actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
-      <Track task={task} />
-      {/* 정보 한 줄. 순서는 늘 같다: 기간 → 하위 업무 → 알림 → 담당자. 없는 것은 그리지 않는다. */}
-      <div className="card__info">
-        <span className={`card__period${period.late ? ' is-late' : ''}`}>
-          <CalendarDays className="ic" aria-hidden="true" />
-          {period.text}
-        </span>
+      <div className="mt-2">
+        <Track task={task} />
+      </div>
+      {/* 정보 한 줄. 순서는 늘 같다: 기간 → 하위 업무 → 알림 → 담당자. 없는 것은 그리지 않는다. 담당자는 이름 첫 글자만 보인다. */}
+      <TaskCardInfo
+        period={
+          <DueDate icon tone={period.late ? 'late' : 'strong'}>
+            {period.text}
+          </DueDate>
+        }
+        owner={task.owner?.displayName ?? null}
+        ownerLabel={task.owner?.displayName ?? t('task.owner.none')}
+      >
         {task.subtasks.total > 0 ? (
-          <button className="card__chip card__chip--button" type="button" aria-expanded={subsOpen} onClick={() => setSubsOpen((current) => !current)}>
-            <ListTree className="ic" aria-hidden="true" />
-            <span className="sr">{t('card.subtasks')} </span>
+          <TaskCardChip icon={<ListTree className={chipIconClass} aria-hidden="true" />} label={t('card.subtasks')} expanded={subsOpen} onToggle={() => setSubsOpen((current) => !current)}>
             {task.subtasks.total - task.subtasks.open}/{task.subtasks.total}
-          </button>
+          </TaskCardChip>
         ) : null}
-        {task.onHold ? (
-          <span className="card__chip card__chip--stop" title={t('task.hold.badge')}>
-            <Pause className="ic" aria-hidden="true" />
-            <span className="sr">{t('task.hold.badge')}</span>
-          </span>
-        ) : null}
+        {task.onHold ? <TaskCardChip tone="stop" icon={<Pause className={chipIconClass} aria-hidden="true" />} label={t('task.hold.badge')} /> : null}
         {task.openRequests > 0 ? (
-          <span className="card__chip card__chip--turn" title={t('requests.open', { count: task.openRequests })}>
-            <MessageSquare className="ic" aria-hidden="true" />
-            <span className="sr">{t('requests.open', { count: task.openRequests })}</span>
-            <span aria-hidden="true">{task.openRequests}</span>
-          </span>
+          <TaskCardChip tone="turn" icon={<MessageSquare className={chipIconClass} aria-hidden="true" />} label={t('requests.open', { count: task.openRequests })}>
+            {task.openRequests}
+          </TaskCardChip>
         ) : null}
         {task.waitingOn > 0 && task.status === 'todo' ? (
-          <span className="card__chip" title={t('task.links.waiting', { count: task.waitingOn })}>
-            <Hourglass className="ic" aria-hidden="true" />
-            <span className="sr">{t('task.links.waiting', { count: task.waitingOn })}</span>
-            <span aria-hidden="true">{task.waitingOn}</span>
-          </span>
+          <TaskCardChip icon={<Hourglass className={chipIconClass} aria-hidden="true" />} label={t('task.links.waiting', { count: task.waitingOn })}>
+            {task.waitingOn}
+          </TaskCardChip>
         ) : null}
-        {task.reviewRequired ? (
-          <span className="card__chip" title={t('task.reviewRequired')}>
-            <ShieldCheck className="ic" aria-hidden="true" />
-            <span className="sr">{t('task.reviewRequired')}</span>
-          </span>
-        ) : null}
-        {/* 담당자는 이름 첫 글자만. 전체 이름은 마우스를 올리거나 상세에서 본다. */}
-        {task.owner === null ? (
-          <span className="av av--none card__owner" title={t('task.owner.none')}>
-            <span className="sr">{t('task.owner.none')}</span>
-          </span>
-        ) : (
-          <span className="av card__owner" title={task.owner.displayName}>
-            <span aria-hidden="true">{initial(task.owner.displayName)}</span>
-            <span className="sr">{task.owner.displayName}</span>
-          </span>
-        )}
-      </div>
+        {task.reviewRequired ? <TaskCardChip icon={<ShieldCheck className={chipIconClass} aria-hidden="true" />} label={t('task.reviewRequired')} /> : null}
+      </TaskCardInfo>
       {/* 상위 업무를 열지 않고도 하위 업무와 그 상태를 볼 수 있게 카드 아래로 펼친다. */}
       {subsOpen && task.subtasks.total > 0 ? (
-        <ul className="card__subs">
+        <TaskCardSubs>
           {subtasks.map((child) => (
-            <li key={child.id}>
-              <i className={`stdot stdot--${DOT[child.status as Movable] ?? 'todo'}`} aria-hidden="true" />
-              <a href={hrefOf(child)} onClick={onLinkClick}>
-                {child.title}
-              </a>
-              <small>
-                {t(`status.${child.status}` as MessageKey)}
-                {child.owner === null ? null : `, ${child.owner.displayName}`}
-              </small>
-            </li>
+            <TaskCardSub
+              key={child.id}
+              lead={<StatusDot status={child.status} />}
+              title={child.title}
+              href={hrefOf(child)}
+              onNavigate={onLinkClick}
+              note={`${t(`status.${child.status}` as MessageKey)}${child.owner === null ? '' : `, ${child.owner.displayName}`}`}
+            />
           ))}
-        </ul>
+        </TaskCardSubs>
       ) : null}
-    </article>
+    </BoardCard>
   );
 }
 
@@ -514,37 +465,26 @@ function ActionMenu({ task, actions, busy, onAct }: { task: TaskCard; actions: A
   }, [open]);
 
   return (
-    <div ref={root}>
-      <button
-        className="card__menu"
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={t('task.menu', { title: task.title })}
-        disabled={busy}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Ellipsis className="ic" aria-hidden="true" />
-      </button>
+    <div className="relative" ref={root}>
+      <IconButton small label={t('task.menu', { title: task.title })} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} disabled={busy} onClick={() => setOpen((value) => !value)}>
+        <Ellipsis className="size-4" aria-hidden="true" />
+      </IconButton>
       {open ? (
-        <div className="pop pop--menu" id={menuId} role="menu">
+        <Menu id={menuId} label={t('task.menu', { title: task.title })} align="end">
           {actions.map((action, index) => (
-            <button
+            <MenuItem
               key={action.kind}
-              type="button"
-              role="menuitem"
               autoFocus={index === 0}
-              onClick={() => {
+              onSelect={() => {
                 setOpen(false);
                 onAct(action);
               }}
             >
-              <i className={`stdot stdot--${DOT[action.column]}`} aria-hidden="true" />
+              <StatusDot status={action.column} />
               {actionText.label(action)}
-            </button>
+            </MenuItem>
           ))}
-        </div>
+        </Menu>
       ) : null}
     </div>
   );
@@ -557,7 +497,6 @@ export function QuickAdd({ projectId, parentId, onAdded, onClose }: { projectId:
   const inputId = useId();
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const sub = parentId !== undefined;
 
   async function submit(event: FormEvent) {
@@ -574,42 +513,39 @@ export function QuickAdd({ projectId, parentId, onAdded, onClose }: { projectId:
       toast(errorText(error));
     } finally {
       setBusy(false);
-      input.current?.focus();
+      document.getElementById(inputId)?.focus();
     }
   }
 
   return (
-    <form className="quickadd" onSubmit={(event) => void submit(event)}>
-      <label className="sr" htmlFor={inputId}>
-        {t(sub ? 'task.subtasks.add.label' : 'tasks.add.label')}
-      </label>
-      <input
-        id={inputId}
-        ref={input}
-        className="inp quickadd__input"
-        value={title}
-        maxLength={200}
-        autoComplete="off"
-        autoFocus={!sub}
-        placeholder={t(sub ? 'task.subtasks.add.placeholder' : 'tasks.add.placeholder')}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-      <button className="btn btn--primary" type="submit" disabled={busy || title.trim() === ''}>
+    <form className="flex items-center gap-2" onSubmit={(event) => void submit(event)}>
+      <div className="min-w-0 flex-1">
+        <Input
+          id={inputId}
+          aria-label={t(sub ? 'task.subtasks.add.label' : 'tasks.add.label')}
+          value={title}
+          maxLength={200}
+          autoComplete="off"
+          autoFocus={!sub}
+          placeholder={t(sub ? 'task.subtasks.add.placeholder' : 'tasks.add.placeholder')}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </div>
+      <Button variant="primary" type="submit" disabled={busy || title.trim() === ''}>
         {t('tasks.add.submit')}
-      </button>
+      </Button>
       {onClose === undefined ? null : (
-        <button className="btn btn--quiet" type="button" onClick={onClose} aria-label={t('tasks.add.close')}>
-          <X className="ic" aria-hidden="true" />
-        </button>
+        <IconButton label={t('tasks.add.close')} onClick={onClose}>
+          <X className="size-4" aria-hidden="true" />
+        </IconButton>
       )}
     </form>
   );
 }
 
-/** 검색바와 필터. 모든 보기에서 같은 자리에 같은 모양으로 둔다. */
-function FilterBar({ filters, project, onChange, shown, total }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number }) {
+/** 검색과 필터. 모든 보기에서 같은 자리에 같은 모양으로 둔다. 좁은 화면에서는 검색을 윗줄에 두고 필터는 옆으로 민다. */
+function TaskFilters({ filters, project, onChange, shown, total }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number }) {
   const { t } = useI18n();
-  const searchId = useId();
   const active = activeCount(filters);
   // 글자를 칠 때마다 주소를 바꾸면 한글 조합이 끊길 수 있어, 입력란은 따로 값을 들고 있다가 주소와 맞춘다.
   const [text, setText] = useState(filters.q);
@@ -617,15 +553,13 @@ function FilterBar({ filters, project, onChange, shown, total }: { filters: Filt
     setText((current) => (current.trim() === filters.q ? current : filters.q));
   }, [filters.q]);
   const owners = project.members;
+  const ownerName = filters.owner === '' ? t('filter.all') : filters.owner === 'me' ? t('filter.owner.me') : filters.owner === 'none' ? t('filter.owner.none') : (owners.find((member) => member.id === filters.owner)?.displayName ?? t('filter.all'));
 
   return (
-    <div className="toolbar" role="search">
-      <label className="searchbox" htmlFor={searchId}>
-        <Search className="ic" aria-hidden="true" />
-        <span className="sr">{t('filter.search')}</span>
-        <input
-          id={searchId}
-          type="search"
+    <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2" role="search">
+      <div className="w-full flex-none sm:max-w-search">
+        <FilterSearch
+          label={t('filter.search')}
           value={text}
           autoComplete="off"
           placeholder={t('filter.search.placeholder')}
@@ -636,75 +570,68 @@ function FilterBar({ filters, project, onChange, shown, total }: { filters: Filt
           }}
           onCompositionEnd={(event) => onChange({ ...filters, q: event.currentTarget.value })}
         />
-      </label>
-      <Pick label={t('filter.owner')} value={filters.owner} onChange={(owner) => onChange({ ...filters, owner })}>
-        <option value="">{t('filter.all')}</option>
-        <option value="me">{t('filter.owner.me')}</option>
-        <option value="none">{t('filter.owner.none')}</option>
-        {owners.map((member) => (
-          <option key={member.id} value={member.id}>
-            {member.displayName}
-          </option>
-        ))}
-      </Pick>
-      <Pick label={t('filter.priority')} value={filters.priority} onChange={(priority) => onChange({ ...filters, priority: priority as Priority | '' })}>
-        <option value="">{t('filter.all')}</option>
-        {(['urgent', 'high', 'normal', 'low'] as const).map((priority) => (
-          <option key={priority} value={priority}>
-            {t(`priority.${priority}` as MessageKey)}
-          </option>
-        ))}
-      </Pick>
-      <Pick label={t('filter.due')} value={filters.due} onChange={(due) => onChange({ ...filters, due: due as DueFilter })}>
-        <option value="">{t('filter.all')}</option>
-        {(['late', 'today', 'week', 'none'] as const).map((due) => (
-          <option key={due} value={due}>
-            {t(`filter.due.${due}` as MessageKey)}
-          </option>
-        ))}
-      </Pick>
-      {/* 상태는 여러 개를 고를 수 있다. 아무것도 고르지 않으면 전체다. */}
-      <div className="statuspick" role="group" aria-label={t('filter.status')}>
-        {STATUSES.map((status) => {
-          const on = filters.status.includes(status);
-          return (
-            <button
-              key={status}
-              className="statuspick__item"
-              type="button"
-              aria-pressed={on}
-              onClick={() => onChange({ ...filters, status: on ? filters.status.filter((item) => item !== status) : [...filters.status, status] })}
-            >
-              <i className={`stdot stdot--${DOT[status]}`} aria-hidden="true" />
-              {t(`status.${status}` as MessageKey)}
-            </button>
-          );
-        })}
       </div>
+      <FilterBar>
+        <FilterSelect label={t('filter.owner')} shown={ownerName} active={filters.owner !== ''} value={filters.owner} onChange={(event) => onChange({ ...filters, owner: event.target.value })}>
+          <option value="">{t('filter.all')}</option>
+          <option value="me">{t('filter.owner.me')}</option>
+          <option value="none">{t('filter.owner.none')}</option>
+          {owners.map((member) => (
+            <option key={member.id} value={member.id}>
+              {member.displayName}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label={t('filter.priority')}
+          shown={filters.priority === '' ? t('filter.all') : t(`priority.${filters.priority}` as MessageKey)}
+          active={filters.priority !== ''}
+          value={filters.priority}
+          onChange={(event) => onChange({ ...filters, priority: event.target.value as Priority | '' })}
+        >
+          <option value="">{t('filter.all')}</option>
+          {(['urgent', 'high', 'normal', 'low'] as const).map((priority) => (
+            <option key={priority} value={priority}>
+              {t(`priority.${priority}` as MessageKey)}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label={t('filter.due')}
+          shown={filters.due === '' ? t('filter.all') : t(`filter.due.${filters.due}` as MessageKey)}
+          active={filters.due !== ''}
+          value={filters.due}
+          onChange={(event) => onChange({ ...filters, due: event.target.value as DueFilter })}
+        >
+          <option value="">{t('filter.all')}</option>
+          {(['late', 'today', 'week', 'none'] as const).map((due) => (
+            <option key={due} value={due}>
+              {t(`filter.due.${due}` as MessageKey)}
+            </option>
+          ))}
+        </FilterSelect>
+        {/* 상태는 여러 개를 고를 수 있다. 아무것도 고르지 않으면 전체다. */}
+        <FilterGroup label={t('filter.status')}>
+          {STATUSES.map((status) => {
+            const on = filters.status.includes(status);
+            return (
+              <FilterToggle key={status} pressed={on} onClick={() => onChange({ ...filters, status: on ? filters.status.filter((item) => item !== status) : [...filters.status, status] })}>
+                <StatusDot status={status} />
+                {t(`status.${status}` as MessageKey)}
+              </FilterToggle>
+            );
+          })}
+        </FilterGroup>
+      </FilterBar>
       {active > 0 ? (
-        <>
-          <button className="btn btn--quiet btn--xs" type="button" onClick={() => onChange(EMPTY)}>
-            <X className="ic" aria-hidden="true" />
+        <div className="flex items-center gap-2">
+          <Button variant="quiet" size="xs" onClick={() => onChange(EMPTY)}>
+            <X className="size-3 flex-none" aria-hidden="true" />
             {t('filter.clear')}
-          </button>
-          <span className="toolbar__note" role="status">
-            {t('filter.result', { shown, total })}
-          </span>
-        </>
+          </Button>
+          <FilterNote>{t('filter.result', { shown, total })}</FilterNote>
+        </div>
       ) : null}
     </div>
-  );
-}
-
-/** 필터 하나. 이름과 고른 값을 한 덩어리로 보여 주는 선택 상자다. */
-function Pick({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children: ReactNode }) {
-  const id = useId();
-  return (
-    <label className={value === '' ? 'filter filter--pick' : 'filter filter--pick is-on'} htmlFor={id}>
-      <span>{label}</span>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-    </label>
   );
 }

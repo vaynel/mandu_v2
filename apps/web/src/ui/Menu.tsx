@@ -11,17 +11,18 @@ export function Menu({ id, label, align = 'start', children }: { id: string; lab
   );
 }
 
-/** 메뉴의 한 줄. checked를 주면 여럿 가운데 고른 것을 표시한다. */
-export function MenuItem({ checked, danger = false, onSelect, children }: { checked?: boolean; danger?: boolean; onSelect(): void; children: ReactNode }) {
+/** 메뉴의 한 줄. checked를 주면 여럿 가운데 고른 것을 표시한다. 메뉴가 열릴 때 포커스를 받을 첫 줄에는 autoFocus를 준다. */
+export function MenuItem({ checked, danger = false, autoFocus = false, onSelect, children }: { checked?: boolean; danger?: boolean; autoFocus?: boolean; onSelect(): void; children: ReactNode }) {
   return (
     <button
       className={cx('flex h-ctl-lg w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm whitespace-nowrap hover:bg-sunken pointer-coarse:h-touch', danger ? 'text-stop' : 'text-text', focusClass)}
       type="button"
       role={checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={checked}
+      autoFocus={autoFocus}
       onClick={onSelect}
     >
-      <span className="min-w-0 flex-1">{children}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
       {checked === true ? <Check className="size-4 flex-none" aria-hidden="true" /> : null}
     </button>
   );

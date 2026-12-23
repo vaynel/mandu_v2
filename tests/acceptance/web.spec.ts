@@ -348,7 +348,7 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
 
   // 상세에서 책임자와 마감일을 정하고 바로 시작한다.
   await todo.getByRole('link', { name: '로그인 화면 만들기' }).click();
-  await expect(page.getByRole('heading', { name: '로그인 화면 만들기', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '로그인 화면 만들기', level: 1 })).toBeVisible();
   // 작업 결과는 따로 탭에 있다. 바뀐 곳의 주소와 실제 값을 적는다.
   await page.getByRole('tab', { name: '작업 결과' }).click();
   const result = page.getByRole('region', { name: '작업 결과' });
@@ -384,7 +384,7 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   const active = page.getByRole('region', { name: '진행 중' });
   await expect(active.getByRole('article')).toContainText('로그인 화면 만들기');
   await expect(active.getByRole('article')).toContainText('앨리스 시험');
-  await expect(active.getByRole('article')).toContainText('높음');
+  await expect(active.getByRole('article').getByRole('img', { name: '우선순위 높음' })).toBeVisible();
   await expect(active.getByRole('article')).toContainText('지연');
 
   // 카드 메뉴는 키보드로도 쓴다: 열고, Esc로 닫고, 다시 열어 완료를 고른다.
@@ -548,7 +548,8 @@ test('달력에서 업무를 다른 날짜로 끌면 마감일이 바뀌고 칸�
   await page.getByRole('link', { name: '업무 목록' }).click();
   await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '달력' }).click();
 
-  const cell = (day: number) => page.getByRole('gridcell').filter({ has: page.locator('.cal__date', { hasText: new RegExp(`^${day}$`) }) }).and(page.locator(':not(.is-out)'));
+  // 날짜 칸은 화면 읽기 프로그램이 읽는 날짜(예: 12월 10일 수요일)로 찾는다. 앞뒤 달의 날은 달이 달라 걸리지 않는다.
+  const cell = (day: number) => page.getByRole('gridcell', { name: new RegExp(`^${Number(month.slice(5))}월 ${day}일`) });
   await expect(cell(10).getByRole('link', { name: '배포 준비' })).toBeVisible();
   await expect(page.getByRole('region', { name: '마감 미정' })).toContainText('마감일이 없는 업무가 없습니다');
 
@@ -705,25 +706,36 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   await page.keyboard.press('Enter');
   await expect(page.getByRole('article')).toHaveCount(3);
   const cards = await page.getByRole('article').evaluateAll((list) =>
-    list.map((card) => ({
-      rows: [...card.children].map((child) => child.className.split(' ')[0] ?? '').filter((name: string) => name === 'track' || (name.startsWith('card__') && name !== 'card__menu')),
-      titleLines: Math.round(card.querySelector('.card__title')!.getBoundingClientRect().height / 20),
-      // 정보 줄 안의 순서: 기간이 맨 앞, 담당자가 맨 뒤.
-      info: [...card.querySelector('.card__info')!.children].map((child) => child.className.split(' ').find((name: string) => name.startsWith('card__') || name === 'av')),
-      clipped: card.querySelector('.card__info')!.scrollWidth > card.querySelector('.card__info')!.clientWidth + 1,
-    })),
+    list.map((card) => {
+      const title = card.querySelector('[data-testid="card-title"]')!;
+      const info = card.querySelector('[data-testid="card-info"]')!;
+      const steps = card.querySelector('[data-testid="track"]');
+      return {
+        // 제목, 단계 줄, 정보 줄이 놓인 높이. 단계 줄이 없으면 -1.
+        tops: [title.getBoundingClientRect().top, steps === null ? -1 : steps.getBoundingClientRect().top, info.getBoundingClientRect().top],
+        titleHeight: title.getBoundingClientRect().height,
+        // 정보 줄 안의 순서: 기간이 맨 앞, 담당자가 맨 뒤.
+        info: [...info.children].map((child) => child.getAttribute('data-testid')),
+        clipped: info.scrollWidth > info.clientWidth + 1,
+      };
+    }),
   );
+  // 제목이 짧은 카드의 제목 높이가 한 줄의 높이다.
+  const oneLine = Math.min(...cards.map((card) => card.titleHeight));
   for (const card of cards) {
-    expect(card.rows, JSON.stringify(card)).toEqual(['card__title', 'track', 'card__info']);
-    expect(card.titleLines).toBeLessThanOrEqual(2);
-    expect([card.info[0], card.info.at(-1)]).toEqual(['card__period', 'av']);
+    expect(card.tops[1], JSON.stringify(card)).toBeGreaterThan(card.tops[0]!);
+    expect(card.tops[2], JSON.stringify(card)).toBeGreaterThan(card.tops[1]!);
+    expect(Math.round(card.titleHeight / oneLine)).toBeLessThanOrEqual(2);
+    expect([card.info[0], card.info.at(-1)]).toEqual(['card-period', 'card-owner']);
     expect(card.clipped).toBe(false);
   }
+  // 긴 제목은 두 줄로 줄여 보인다.
+  expect(Math.max(...cards.map((card) => Math.round(card.titleHeight / oneLine)))).toBe(2);
   // 우선순위는 제목 앞의 작은 색 원으로 보이고, 칸반 위에 그 뜻이 적혀 있다. 보통인 카드에는 원이 없다.
   await expect(page.getByText('제목 앞 원의 색은 우선순위')).toBeVisible();
-  await expect(page.getByRole('article').locator('.pridot')).toHaveCount(0);
+  await expect(page.getByRole('article').getByRole('img', { name: /^우선순위/ })).toHaveCount(0);
   // 기다리는 선행 업무는 그림과 숫자로, 정해진 날짜가 없으면 "기간 없음"으로 보인다.
-  await expect(page.getByRole('article').filter({ hasText: '구현하기' }).locator('.card__period')).toHaveText('기간 없음');
+  await expect(page.getByRole('article').filter({ hasText: '구현하기' }).getByTestId('card-period')).toHaveText('기간 없음');
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
   await page.getByRole('tab', { name: /선행과 후속 업무/ }).click();
   await expect(page.getByRole('region', { name: '선행과 후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();
@@ -771,7 +783,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   const sent = bob.page.getByRole('region', { name: '수정 요청' });
   await expect(sent).toContainText('승인 대기');
   // 요청만으로는 제목이 바뀌지 않는다.
-  await expect(bob.page.getByRole('heading', { level: 2, name: '결제 화면 고치기' })).toBeVisible();
+  await expect(bob.page.getByRole('heading', { level: 1, name: '결제 화면 고치기' })).toBeVisible();
 
   // 책임자(만든 사람) 쪽: 카드에 요청이 있다고 나오고, 상세에서 지금 값과 제안을 나란히 보고 승인한다.
   await alice.page.reload();
@@ -782,7 +794,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   await expect(requests).toContainText('결제 화면의 오류 문구 고치기');
   await requests.getByRole('button', { name: '승인하고 반영' }).click();
   await expect(alice.page.getByRole('status')).toContainText('요청을 승인해 업무에 반영했습니다');
-  await expect(alice.page.getByRole('heading', { level: 2, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
+  await expect(alice.page.getByRole('heading', { level: 1, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
   await expect(requests).toContainText('반영됨');
   // 이력에 승인한 사람과 요청한 사람이 함께 남는다.
   await alice.page.getByRole('tab', { name: /수정 이력/ }).click();
@@ -879,7 +891,7 @@ test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있
 
   // 완료 열: 개수는 전체(2)이고 카드는 최근 것만 보인다. 눌러서 펼치고 다시 접는다.
   const done = page.getByRole('region', { name: '완료' });
-  await expect(done.locator('.col__head .count')).toHaveText('2');
+  await expect(done.getByTestId('column-count')).toHaveText('2');
   await expect(done.getByRole('article')).toHaveCount(1);
   await expect(done.getByRole('link', { name: '어제 끝낸 업무' })).toBeVisible();
   await done.getByRole('button', { name: '이전 완료 1건 보기' }).click();
@@ -918,10 +930,10 @@ test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있
   // 열은 화면 높이를 넘지 않고, 넘치는 카드는 그 열 안에서 스크롤한다.
   const bottom = await page.getByRole('region', { name: '할 일' }).evaluate((node) => Math.round(node.getBoundingClientRect().bottom));
   expect(bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
-  await expect(page.getByRole('region', { name: '할 일' }).locator('.col__cards')).toHaveCSS('overflow-y', 'auto');
+  await expect(page.getByRole('region', { name: '할 일' }).getByTestId('column-cards')).toHaveCSS('overflow-y', 'auto');
   // 좁은 화면에서는 열 안 스크롤을 두지 않고 화면 전체를 민다.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('region', { name: '할 일' }).locator('.col__cards')).toHaveCSS('overflow-y', 'visible');
+  await expect(page.getByRole('region', { name: '할 일' }).getByTestId('column-cards')).toHaveCSS('overflow-y', 'visible');
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(errors).toEqual([]);
 });
@@ -950,7 +962,7 @@ test('작업 결과에 화면 그림을 붙이고, 눌러서 크게 보고, 뗀�
   await expect(shots.getByRole('listitem')).toHaveCount(2);
   await expect(shots.getByRole('listitem').first()).toContainText('이전 화면.png');
   // 그림이 실제로 내려와 그려진다.
-  await expect.poll(() => shots.locator('.shots__thumb img').first().evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(640);
+  await expect.poll(() => shots.getByTestId('shot-thumb').first().evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(640);
 
   // 누르면 크게 보이고 Esc로 닫는다.
   await shots.getByRole('button', { name: '지금 화면.png 크게 보기' }).click();
@@ -1040,10 +1052,10 @@ test('손가락으로 누르는 기기에서 견본 화면의 누르는 요소�
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
 
   // 요소의 가운데에서 위아래로 21px 떨어진 곳에 그 요소(또는 그 요소를 감싼 누르는 영역)가 있어야 한다.
-  // 글 안의 링크는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추나 포커스를 받아야 나타나는 건너뛰기 링크처럼 보이지 않는 것도 뺀다.
+  // 글 안의 링크(링크와 읽는 글의 견본)는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추나 포커스를 받아야 나타나는 건너뛰기 링크처럼 보이지 않는 것도 뺀다.
   const result = (await page.evaluate(`(() => {
     const small = [];
-    const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
+    const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink], [data-specimen=Prose]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
     let measured = 0;
     for (const el of all) {
       if (el.matches(':disabled')) continue;
@@ -1104,3 +1116,34 @@ for (const device of ['desktop', 'touch'] as const) {
     await context.close();
   });
 }
+
+test('내 설정에서 화면 밝기를 고르면 바로 바뀌고, 다시 열어도 유지된다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  // 고른 적이 없으면 기기의 설정(시험 브라우저는 밝은 화면)을 따른다.
+  await expect(page.getByLabel('화면 밝기')).toHaveValue('system');
+  await expect(main).toHaveCSS('background-color', 'rgb(246, 247, 249)');
+
+  await page.getByLabel('화면 밝기').selectOption('dark');
+  await expect(main).toHaveCSS('background-color', 'rgb(21, 21, 24)');
+  await expect(page.getByRole('heading', { name: '내 설정', level: 1 })).toHaveCSS('color', 'rgb(242, 242, 244)');
+
+  // 업무 화면도 같은 밝기로 열린다.
+  await page.reload();
+  await expect(page.getByLabel('화면 밝기')).toHaveValue('dark');
+  await expect(main).toHaveCSS('background-color', 'rgb(21, 21, 24)');
+
+  await page.getByLabel('화면 밝기').selectOption('light');
+  await expect(main).toHaveCSS('background-color', 'rgb(246, 247, 249)');
+  expect(errors).toEqual([]);
+});
+
+test('기기가 어두운 화면이면 고르지 않아도 어둡게 열린다', async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: 'dark', locale: 'ko-KR' });
+  const page = await context.newPage();
+  await signIn(page, 'alice');
+  await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(21, 21, 24)');
+  await context.close();
+});

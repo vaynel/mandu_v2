@@ -111,7 +111,9 @@ const UI = 'apps/web/src/ui';
 const ELEMENTS = 'apps/web/src/guide/Elements.tsx';
 const SOURCES = 'apps/web/src';
 const uiFiles = readdirSync(resolve(ROOT, UI)).filter((name) => name.endsWith('.tsx')).map((name) => name.slice(0, -4)).sort();
-const specimens = [...read(ELEMENTS).matchAll(/<Specimen name="([A-Za-z]+)"/g)].map((m) => m[1]);
+// 견본은 guide 폴더의 Elements로 시작하는 파일들에 나눠 둔다.
+const specimenFiles = readdirSync(resolve(ROOT, 'apps/web/src/guide')).filter((name) => /^Elements.*\.tsx$/.test(name));
+const specimens = specimenFiles.flatMap((name) => [...read(`apps/web/src/guide/${name}`).matchAll(/<Specimen name="([A-Za-z]+)"/g)].map((m) => m[1]));
 const sections = [...guide.matchAll(/^### 9\.\d+ .+ \(`([A-Za-z]+)`\)$/gm)].map((m) => m[1]);
 for (const name of uiFiles) {
   if (!specimens.includes(name)) failures.push(`견본 없음: ${UI}/${name}.tsx의 견본을 ${ELEMENTS}에 둔다.`);
