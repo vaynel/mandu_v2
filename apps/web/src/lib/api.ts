@@ -1,6 +1,7 @@
 /* Mandu API 호출. 쓰기 요청에는 요청 번호와 대상의 예상 버전을 붙인다. */
 
-export type Role = 'owner' | 'admin' | 'member' | 'viewer';
+/** 권한은 팀장(admin)과 팀원(member) 두 가지. 소유자(owner)는 프로젝트를 만든 사람이다. */
+export type Role = 'owner' | 'admin' | 'member';
 export type GrantableRole = Exclude<Role, 'owner'>;
 
 export interface Me {
@@ -32,14 +33,16 @@ export interface ProjectDetail extends ProjectSummary {
 export interface ReceivedInvitation {
   id: string;
   projectName: string;
-  role: GrantableRole;
+  /** owner이면 소유권 이전 요청이다. */
+  role: Role;
   invitedBy: string;
   expiresAt: string;
 }
 
 export interface SentInvitation {
   id: string;
-  role: GrantableRole;
+  /** owner이면 소유권 이전 요청이다. */
+  role: Role;
   account: { id: string; displayName: string };
   invitedBy: string;
   expiresAt: string;
@@ -183,6 +186,8 @@ export const api = {
 
   changeRole: (projectId: string, accountId: string, role: GrantableRole, version: number) =>
     write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/role`, { role }, version),
+  offerOwnership: (projectId: string, accountId: string, version: number) =>
+    write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/transfer`, {}, version),
   removeMember: (projectId: string, accountId: string, version: number) =>
     write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/remove`, {}, version),
   leave: (projectId: string, version: number) => write<object>(`${project(projectId)}/leave`, {}, version),

@@ -4,8 +4,9 @@ import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 
-export const ROLES = ['owner', 'admin', 'member', 'viewer'];
-export const GRANTABLE_ROLES = ['admin', 'member', 'viewer'];
+// 권한은 팀장(admin)과 팀원(member) 두 가지다. 소유자(owner)는 프로젝트를 만든 사람이고 소유권 이전으로만 바뀐다.
+export const ROLES = ['owner', 'admin', 'member'];
+export const GRANTABLE_ROLES = ['admin', 'member'];
 
 // 응답 형식을 경로마다 정해 두어, 조회 결과에 다른 열이 섞여도 밖으로 나가지 않게 한다.
 const userSchema = {
@@ -143,8 +144,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
          from mandu.memberships m
          join mandu.users u on u.id = m.user_id
          where m.project_id = mandu.current_project_id() and m.state = 'active'
-         -- 소유자, 관리자, 구성원, 열람자 순. 같은 역할 안에서는 이름 순.
-         order by array_position(array['owner', 'admin', 'member', 'viewer'], m.role), u.display_name, u.id`,
+         -- 소유자, 팀장, 팀원 순. 같은 역할 안에서는 이름 순.
+         order by array_position(array['owner', 'admin', 'member'], m.role), u.display_name, u.id`,
       );
       return { ...summary, members: members.rows.map((member) => ({ id: member.id, displayName: member.display_name, role: member.role })) };
     });
@@ -196,6 +197,11 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
     { params: memberParams, body: { required: ['role'], properties: { role: { type: 'string', maxLength: 32 } } }, result: 'version' },
     (route, body) => ['select mandu.change_role($1, $2, $3, $4) as version', [route.project, route.account, body.params.role, body.update.expectedVersion]],
   );
+  // 소유권 이전 요청. 받는 사람이 받은 초대에서 수락해야 바뀐다.
+  change('/api/v1/projects/:project/members/:account/transfer', 'offer_ownership', { params: memberParams, result: 'none' }, (route, body) => [
+    'select mandu.offer_ownership($1, $2, $3)',
+    [route.project, route.account, body.update.expectedVersion],
+  ]);
   change('/api/v1/projects/:project/members/:account/remove', 'remove_member', { params: memberParams, result: 'version' }, (route, body) => [
     'select mandu.remove_member($1, $2, $3) as version',
     [route.project, route.account, body.update.expectedVersion],

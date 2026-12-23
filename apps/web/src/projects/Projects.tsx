@@ -85,7 +85,7 @@ function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitati
     try {
       if (accept) {
         const projectId = await api.acceptInvitation(invitation.id);
-        toast(t('projects.invitation.accepted', { project: invitation.projectName }));
+        toast(t(invitation.role === 'owner' ? 'projects.transfer.accepted' : 'projects.invitation.accepted', { project: invitation.projectName }));
         navigate(`/projects/${projectId}`);
         return;
       }
@@ -116,7 +116,7 @@ function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitati
               <span className="rows__main">
                 <strong>{invitation.projectName}</strong>
                 <small>
-                  {t('projects.invitation.detail', {
+                  {t(invitation.role === 'owner' ? 'projects.transfer.detail' : 'projects.invitation.detail', {
                     inviter: invitation.invitedBy,
                     role: t(`role.${invitation.role}` as MessageKey),
                     date: date(invitation.expiresAt),

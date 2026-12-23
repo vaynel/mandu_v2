@@ -8,10 +8,10 @@ import { navigate } from '../lib/router.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** 그 역할이 줄 수 있는 역할. 소유자는 관리자까지, 관리자는 구성원과 열람자만. */
+/** 그 역할이 줄 수 있는 역할. 소유자는 팀장과 팀원을, 팀장은 팀원만 정한다. */
 function grantable(role: Role): GrantableRole[] {
-  if (role === 'owner') return ['admin', 'member', 'viewer'];
-  if (role === 'admin') return ['member', 'viewer'];
+  if (role === 'owner') return ['admin', 'member'];
+  if (role === 'admin') return ['member'];
   return [];
 }
 
@@ -20,7 +20,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
   const { t, errorText } = useI18n();
   const toast = useToast();
   const { ask, dialog } = useConfirm();
-  // 보낸 초대는 소유자와 관리자만 볼 수 있다.
+  // 보낸 초대는 소유자와 팀장만 볼 수 있다.
   const { result, reload: reloadSent } = useLoad(
     async () => (grantable(project.role).length > 0 ? api.sentInvitations(project.id) : []),
     `${project.id}:${project.role}`,
@@ -61,6 +61,17 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
       danger: true,
     });
     if (ok) await change(() => api.removeMember(project.id, member.id, project.version), t('members.removed', { name: member.displayName }));
+  }
+
+  /** 소유권을 넘기겠다고 요청한다. 받는 사람이 수락해야 바뀐다. */
+  async function transfer(member: Member) {
+    const ok = await ask({
+      title: t('members.transfer.title', { name: member.displayName }),
+      body: t('members.transfer.body'),
+      action: t('members.transfer'),
+      danger: true,
+    });
+    if (ok) await change(() => api.offerOwnership(project.id, member.id, project.version), t('members.transfer.sent', { name: member.displayName }));
   }
 
   async function leave() {
@@ -124,6 +135,11 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
                     )}
                   </td>
                   <td className="roster__actions">
+                    {editable && project.role === 'owner' && member.id !== me.id ? (
+                      <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => void transfer(member)}>
+                        {t('members.transfer')}
+                      </button>
+                    ) : null}
                     {canManage(member) ? (
                       <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => void remove(member)}>
                         {t('members.remove')}
@@ -144,8 +160,8 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
       {roles.length > 0 ? (
         <SentInvitations
           invitations={sent}
-          // 관리자는 자기가 줄 수 있는 역할의 초대만 취소할 수 있다.
-          canCancel={(invitation) => editable && roles.includes(invitation.role)}
+          // 팀장은 자기가 줄 수 있는 역할의 초대만, 소유권 이전 요청은 소유자만 취소할 수 있다.
+          canCancel={(invitation) => editable && (invitation.role === 'owner' ? project.role === 'owner' : roles.includes(invitation.role))}
           busy={busy}
           onCancel={(invitation) => void change(() => api.cancelInvitation(invitation.id), t('sent.canceled'))}
         />
@@ -283,7 +299,7 @@ function SentInvitations({
                 <span className="rows__main">
                   <strong>{invitation.account.displayName}</strong>
                   <small>
-                    {t('sent.detail', {
+                    {t(invitation.role === 'owner' ? 'sent.transfer' : 'sent.detail', {
                       role: t(`role.${invitation.role}` as MessageKey),
                       inviter: invitation.invitedBy,
                       date: date(invitation.expiresAt),

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
-import { emptySchema, GRANTABLE_ROLES, projectParams, wrap } from './routes.js';
+import { emptySchema, GRANTABLE_ROLES, projectParams, ROLES, wrap } from './routes.js';
 
 /* 초대. 대상 계정을 정해 만들고 그 계정만 수락한다. 허용 여부는 DB 함수가 판단한다. */
 
@@ -16,6 +16,7 @@ const createdSchema = {
   properties: { id: { type: 'string' }, role: { enum: GRANTABLE_ROLES }, expiresAt: { type: 'string' } },
 } as const;
 
+// 받은 초대와 보낸 초대에는 소유권 이전 요청(역할 owner)도 함께 나온다.
 const receivedSchema = {
   type: 'object',
   additionalProperties: false,
@@ -23,7 +24,7 @@ const receivedSchema = {
   properties: {
     id: { type: 'string' },
     projectName: { type: 'string' },
-    role: { enum: GRANTABLE_ROLES },
+    role: { enum: ROLES },
     invitedBy: { type: 'string' },
     expiresAt: { type: 'string' },
   },
@@ -35,7 +36,7 @@ const sentSchema = {
   required: ['id', 'role', 'account', 'invitedBy', 'expiresAt'],
   properties: {
     id: { type: 'string' },
-    role: { enum: GRANTABLE_ROLES },
+    role: { enum: ROLES },
     account: {
       type: 'object',
       additionalProperties: false,

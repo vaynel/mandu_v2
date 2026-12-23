@@ -96,8 +96,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const actions = project.state === 'active' ? actionsOf(task) : [];
   // 마지막 단계인데 하위 업무가 남아 완료할 수 없으면, 버튼을 빼는 대신 이유를 알려 준다.
   const waitsForSubtasks = project.state === 'active' && task.canAdvance && task.stepPosition === task.steps.length && task.subtasks.open > 0;
-  // 책임자는 열람자가 아닌 구성원 가운데서 고른다.
-  const owners = project.members.filter((member) => member.role !== 'viewer');
+  // 책임자는 구성원 가운데서 고른다.
+  const owners = project.members;
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
 
   /** 요청 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었거나 거절되면 이유를 알리고 최신 내용을 보여 준다. */
