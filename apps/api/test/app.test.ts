@@ -52,6 +52,22 @@ describe('공통 응답', () => {
     expect(response.headers['referrer-policy']).toBe('no-referrer');
   });
 
+  it('공개 주소가 https이면 https로만 접속하라는 헤더를 오류 응답을 포함한 모든 응답에 붙인다', async () => {
+    const instance = await app();
+    for (const [method, url] of [['GET', '/healthz'], ['GET', '/api/v1/me'], ['GET', '/api/v1/nothing'], ['POST', '/auth/logout']] as const) {
+      const response = await instance.inject({ method, url });
+      // 다른 하위 도메인에는 다른 서비스가 있다. 하위 도메인과 브라우저 내장 목록(preload)에는 걸지 않는다.
+      expect(response.headers['strict-transport-security'], url).toBe('max-age=31536000');
+    }
+  });
+
+  it('공개 주소가 http이면(개발과 시험) https로만 접속하라는 헤더를 붙이지 않는다', async () => {
+    const instance = await app({ MANDU_PUBLIC_URL: 'http://127.0.0.1:3000', MANDU_OIDC_ISSUER: 'http://127.0.0.1:8080/realms/mandu', MANDU_ALLOW_INSECURE_HTTP: '1' });
+    const response = await instance.inject({ method: 'GET', url: '/healthz' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['strict-transport-security']).toBeUndefined();
+  });
+
   it('내부 오류의 내용은 응답에 싣지 않는다', async () => {
     const response = await (await app()).inject({ method: 'GET', url: '/auth/login' });
     expect(response.statusCode).toBe(500);

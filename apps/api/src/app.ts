@@ -28,6 +28,10 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
 ].join('; ');
 
+// 한 번 https로 접속한 브라우저가 1년 동안 이 호스트에 https로만 접속하게 한다. 첫 접속을 http로 돌려 가로채는 것을 막는다.
+// 같은 도메인의 다른 하위 도메인에는 다른 서비스가 있으므로 includeSubDomains와 preload는 넣지 않는다.
+const STRICT_TRANSPORT_SECURITY = 'max-age=31536000';
+
 // API 문서 화면(Swagger)은 자기 스타일을 문서 안에 직접 적는다. 그 경로에서만 스타일 제한을 푼다.
 const DOCS_PATH = '/api/docs';
 const DOCS_CONTENT_SECURITY_POLICY = [
@@ -71,6 +75,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // 정의하지 않은 필드는 조용히 지우지 않고 거절하며, 값의 형식을 임의로 바꿔 받지 않는다.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   });
+  // 공개 주소가 https일 때만 보낸다. 쿠키의 Secure 속성과 같은 기준이다(sessionCookies). 개발과 시험의 http 주소에서는 보내지 않는다.
+  const strictTransport = config.publicUrl.protocol === 'https:';
   await app.register(cookie);
   // 같은 주소에서 오는 요청 수를 제한한다. 프록시 뒤에서는 MANDU_TRUST_PROXY를 켜야 사용자별로 센다.
   await app.register(rateLimit, {
@@ -97,6 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       reply.header('content-security-policy', _request.url.startsWith(DOCS_PATH) ? DOCS_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
     }
     reply.header('x-frame-options', 'DENY');
+    if (strictTransport) reply.header('strict-transport-security', STRICT_TRANSPORT_SECURITY);
   });
 
   // API 문서. 경로마다 적어 둔 스키마에서 만들므로 코드와 어긋나지 않는다. 경로를 등록하기 전에 붙여야 한다.
