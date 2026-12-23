@@ -562,6 +562,7 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await page.keyboard.press('Enter');
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 서비스 이전' }).click();
 
+  await page.getByRole('tab', { name: /하위 업무/ }).click();
   const subtasks = page.getByRole('region', { name: '하위 업무' });
   await subtasks.getByLabel('새 하위 업무 제목').fill('데이터 옮기기');
   await page.keyboard.press('Enter');
@@ -646,6 +647,7 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   }
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '구현하기' }).click();
 
+  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
   const links = page.getByRole('region', { name: '선행·후속 업무' });
   await expect(links).toContainText('선행 업무가 없습니다');
   await links.getByLabel('선행 업무 고르기').selectOption({ label: '설계하기' });
@@ -659,10 +661,12 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   await page.getByRole('link', { name: '업무 목록' }).click();
   await expect(page.getByRole('article').filter({ hasText: '구현하기' })).toContainText('선행 업무 1건 대기');
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
+  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
   await expect(page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();
   await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ }).click();
 
   // 연결을 지우면 바로 시작할 수 있다.
+  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
   await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('button', { name: '설계하기 연결 지우기' }).click();
   await expect(page.getByRole('status')).toContainText('설계하기 연결을 지웠습니다');
   await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
@@ -716,6 +720,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   await expect(alice.page.getByRole('heading', { level: 2, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
   await expect(requests).toContainText('반영됨');
   // 이력에 승인한 사람과 요청한 사람이 함께 남는다.
+  await alice.page.getByRole('tab', { name: /수정 이력/ }).click();
   const history = alice.page.getByRole('region', { name: '수정 이력' });
   await expect(history.getByRole('listitem').first()).toContainText('버전 2');
   await expect(history.getByRole('listitem').first()).toContainText('밥 시험 님의 요청을 승인');
