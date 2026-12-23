@@ -142,3 +142,82 @@ describe('그림 올리기의 순서', () => {
     expect(events).toEqual([]);
   });
 });
+
+describe('업무를 지울 때의 저장소 정리', () => {
+  const KEYS = ['33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'];
+
+  async function remove(options: { answer: Answer; store: (events: string[]) => FileStore }) {
+    const events: string[] = [];
+    const logs: Array<Record<string, unknown>> = [];
+    const instance = await buildApp({
+      config: { ...config, logLevel: 'warn' },
+      pool: fakePool(options.answer, events),
+      oidc,
+      fileStore: options.store(events),
+      logStream: { write: (line) => void logs.push(JSON.parse(line) as Record<string, unknown>) },
+    });
+    apps.push(instance);
+    const response = await instance.inject({
+      method: 'POST',
+      url: `/api/v1/tasks/${TASK}/delete`,
+      headers: { origin: 'https://mandu.example', 'content-type': 'application/json', cookie: SESSION_COOKIE },
+      payload: { update: { operationId: '55555555-5555-4555-8555-555555555555', expectedVersion: 3 }, params: {} },
+    });
+    return { response, events, logs };
+  }
+  const deleted: Answer = (text) => (text.includes('mandu.delete_task') ? [{ keys: KEYS }] : undefined);
+
+  it('DB의 삭제가 확정된 뒤에 그 업무와 하위 업무에 붙어 있던 그림의 내용을 지운다', async () => {
+    const { response, events } = await remove({ answer: deleted, store: recording });
+    expect(response.statusCode).toBe(200);
+    // 응답에는 저장소의 열쇠를 싣지 않는다.
+    expect(response.json()).toEqual({});
+    const committed = events.indexOf('commit');
+    expect(committed).toBeGreaterThan(-1);
+    expect(events.slice(committed + 1).sort()).toEqual(KEYS.map((key) => `remove ${key}`).sort());
+    expect(events.slice(0, committed).some((event) => event.startsWith('remove '))).toBe(false);
+    // 요청 기록에 저장하는 결과에도 열쇠가 없다.
+    expect(events.some((event) => event.includes('insert into mandu.operations'))).toBe(true);
+  });
+
+  it('삭제가 거절되면 저장소를 건드리지 않는다', async () => {
+    for (const [code, status] of [['MD403', 403], ['MD409', 409], ['MD400', 400]] as const) {
+      const { response, events } = await remove({
+        answer: (text) => {
+          if (text.includes('mandu.delete_task')) throw dbError(code, 'task.delete_has_successors');
+          return undefined;
+        },
+        store: recording,
+      });
+      expect(response.statusCode).toBe(status);
+      expect(events).toContain('rollback');
+      expect(events.some((event) => event.startsWith('remove '))).toBe(false);
+    }
+  });
+
+  it('확정하지 못하면(커밋 실패) 저장소를 건드리지 않는다', async () => {
+    const { response, events } = await remove({
+      answer: (text) => {
+        if (text === 'commit') throw new Error('connection lost');
+        return deleted(text, []);
+      },
+      store: recording,
+    });
+    expect(response.statusCode).toBe(500);
+    expect(events.some((event) => event.startsWith('remove '))).toBe(false);
+  });
+
+  it('저장소에서 지우지 못해도 삭제는 성공으로 두고, 남은 열쇠를 경고로 기록한다', async () => {
+    const { response, logs } = await remove({
+      answer: deleted,
+      store: () => ({
+        put: () => Promise.reject(new Error('unused')),
+        open: () => Promise.resolve(null),
+        remove: (key) => (key === KEYS[0] ? Promise.reject(new Error('disk is read-only')) : Promise.resolve()),
+      }),
+    });
+    expect(response.statusCode).toBe(200);
+    const warned = logs.filter((line) => line.msg === 'stored file was not removed');
+    expect(warned.map((line) => [line.level, line.storageKey])).toEqual([[40, KEYS[0]]]);
+  });
+});

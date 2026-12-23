@@ -53,12 +53,18 @@ export interface AppDeps {
   oidc: Oidc;
   /** 그림의 저장소. 시험에서만 넘긴다. 넘기지 않으면 설정의 폴더에 만든다. */
   fileStore?: FileStore;
+  /** 로그를 받을 곳. 시험에서 무엇이 기록되는지 볼 때만 넘긴다. 넘기지 않으면 표준 출력에 쓴다. */
+  logStream?: { write(line: string): void };
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config } = deps;
   const app = Fastify({
-    logger: { level: config.logLevel, redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] },
+    logger: {
+      level: config.logLevel,
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      ...(deps.logStream === undefined ? {} : { stream: deps.logStream }),
+    },
     // 제어 JSON의 상한(256 KiB). 파일은 별도 경로로 받는다.
     bodyLimit: 256 * 1024,
     trustProxy: config.trustProxy,

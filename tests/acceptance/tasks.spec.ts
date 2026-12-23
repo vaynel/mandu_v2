@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, test } from '@playwright/test';
-import { apiUrl } from './env.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiUrl, filesDir } from './env.js';
 import { createHarness, expectError, type Harness, type LoggedIn, projectDetail, write } from './http.js';
 
 /* 업무 등록, 수정, 상태 이동, 취소와 다시 열기.
@@ -851,6 +853,54 @@ test('업무에 화면 그림을 붙이고, 그 프로젝트의 구성원만 볼
   expect(((await removed.json()).task as WithFiles).files).toEqual([]);
   expect(JSON.stringify(await removed.json())).not.toContain('storageKey');
   await expectError(await t.carol.context.get(`/api/v1/files/${file.id}`), 403, 'forbidden');
+});
+
+/** 업무에 붙은 그림의 내용이 저장소의 어디에 있는지. 열쇠는 DB에만 있어 소유 계정으로 읽는다. */
+async function storedPaths(taskIds: string[]): Promise<string[]> {
+  const { rows } = await harness.owner.query<{ key: string }>(
+    'select f.storage_key::text as key from mandu.task_files f join mandu.tasks k on k.id = f.task_id where k.public_id = any($1) order by f.id',
+    [taskIds],
+  );
+  return rows.map((row) => join(filesDir, row.key.slice(0, 2), row.key));
+}
+
+test('업무를 지우거나 그림을 떼면 저장소의 내용도 지운다', async () => {
+  const t = await team();
+  const parent = await createTask(t.alice.context, t.projectId, { title: '그림과 함께 지울 업무' });
+  const child = await createTask(t.alice.context, t.projectId, { title: '그림이 붙은 하위 업무', parentId: parent.id });
+  const other = await createTask(t.alice.context, t.projectId, { title: '남는 업무' });
+  // 같은 내용을 세 업무에 붙인다. 내용이 같아도 저장소에는 파일마다 따로 둔다.
+  for (const [task, name] of [[parent, '가.png'], [parent, '나.png'], [child, '다.png'], [other, '라.png']] as const) {
+    expect((await upload(t.alice.context, task, PNG, 'image/png', name)).status()).toBe(201);
+  }
+  const doomed = await storedPaths([parent.id, child.id]);
+  const kept = await storedPaths([other.id]);
+  expect(doomed).toHaveLength(3);
+  expect(new Set([...doomed, ...kept]).size).toBe(4);
+  expect([...doomed, ...kept].map((path) => existsSync(path))).toEqual([true, true, true, true]);
+
+  // 거절된 삭제는 저장소를 건드리지 않는다.
+  let target = await full(t.alice.context, parent);
+  await expectError(await act(t.carol.context, `/api/v1/tasks/${parent.id}/delete`, {}, target.version), 403, 'forbidden');
+  await expectError(await act(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, target.version + 1), 409, 'version_conflict');
+  expect(doomed.map((path) => existsSync(path))).toEqual([true, true, true]);
+
+  // 그림을 떼면 그 내용만 지운다.
+  const first = (target as WithFiles).files[0]!;
+  expect((await write(t.alice.context, `/api/v1/files/${first.id}/remove`)).status()).toBe(200);
+  expect(doomed.map((path) => existsSync(path))).toEqual([false, true, true]);
+
+  // 업무를 지우면 그 업무와 하위 업무에 붙어 있던 내용을 지운다. 응답에는 저장소의 열쇠를 싣지 않는다.
+  target = await full(t.alice.context, parent);
+  const operationId = randomUUID();
+  const removed = await write(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, { expectedVersion: target.version, operationId });
+  expect(removed.status(), await removed.text()).toBe(200);
+  expect(await removed.json()).toEqual({});
+  expect(doomed.map((path) => existsSync(path))).toEqual([false, false, false]);
+  // 같은 요청을 다시 보내도 같은 답이고, 다른 업무의 내용은 그대로다.
+  expect((await write(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, { expectedVersion: target.version, operationId })).status()).toBe(200);
+  expect(kept.map((path) => existsSync(path))).toEqual([true]);
+  expect((await t.alice.context.get(`/api/v1/files/${((await full(t.alice.context, other)) as WithFiles).files[0]!.id}`)).status()).toBe(200);
 });
 
 test('그림이 아닌 내용, 형식을 속인 내용, 너무 큰 내용은 받지 않는다', async () => {
