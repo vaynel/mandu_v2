@@ -35,7 +35,7 @@
 | 테이블 | 핵심 열 | 제약과 사용 범위 |
 | --- | --- | --- |
 | users, projects | issuer, subject, disabled_at / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. 소유자는 현재 프로젝트의 구성원 |
-| memberships, invitations | user_id, role, state / target_user_id, expires_at, used_at | 사용자별 한 행. 초대 수락은 한 번만 허용 |
+| memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행 |
 | sessions, login_attempts | token_hash, user_id, expires_at / id_hash, state, nonce | 쿠키 값 대신 API 비밀값으로 만든 지문만 저장. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정·검수·발행 역할의 대상 기록. 사건·수신자 조합 유일 |
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표·완료 조건은 업무별 불변 버전으로 보존 |

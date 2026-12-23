@@ -1,6 +1,9 @@
 import { parseMessage } from '@mandu/contracts';
 import type { Pool } from '@mandu/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { Oidc } from '../src/auth/oidc.js';
 import { loadConfig } from '../src/config.js';
@@ -158,6 +161,77 @@ describe('상태를 바꾸는 요청의 출처 확인', () => {
       payload: '{not json',
     });
     expect(response.statusCode).toBe(400);
+    expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'invalid_request' });
+  });
+});
+
+describe('화면 제공', () => {
+  // 화면 폴더 바로 밖에 비밀 파일을 두고, 안에는 숨긴 파일을 둔다.
+  const base = mkdtempSync(join(tmpdir(), 'mandu-web-'));
+  const webDir = join(base, 'web');
+  mkdirSync(join(webDir, 'assets'), { recursive: true });
+  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>Mandu</title><div id="root"></div>');
+  writeFileSync(join(webDir, 'assets', 'app-abc123.js'), 'console.log("mandu")');
+  writeFileSync(join(webDir, '.env'), 'TOKEN=hunter2');
+  writeFileSync(join(base, 'secret.env'), 'TOKEN=hunter2');
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+  const web = () => app({ MANDU_WEB_DIR: webDir });
+  const html = { accept: 'text/html,application/xhtml+xml' };
+
+  it('첫 주소와 화면 안의 주소는 같은 화면 파일을 돌려준다', async () => {
+    const instance = await web();
+    for (const url of ['/', '/projects', '/projects/0191d139-f023-715c-8f17-a68a9b07b5cf', '/wiki/%EA%B2%B0%EC%A0%9C?tab=1']) {
+      const response = await instance.inject({ method: 'GET', url, headers: html });
+      expect(response.statusCode, url).toBe(200);
+      expect(response.headers['content-type'], url).toContain('text/html');
+      expect(response.body, url).toContain('<div id="root">');
+      // 화면 파일은 저장하지 않게 해 새 버전이 바로 보이게 한다.
+      expect(response.headers['cache-control'], url).toBe('no-store');
+    }
+  });
+
+  it('화면 응답에 다른 출처의 스크립트와 프레임 삽입을 막는 헤더를 붙인다', async () => {
+    const response = await (await web()).inject({ method: 'GET', url: '/', headers: html });
+    const policy = String(response.headers['content-security-policy']);
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain("object-src 'none'");
+    expect(policy).not.toContain('unsafe-inline');
+    expect(policy).not.toContain('unsafe-eval');
+    expect(response.headers['x-frame-options']).toBe('DENY');
+  });
+
+  it('이름에 내용 지문이 들어간 파일은 오래 저장하게 한다', async () => {
+    const response = await (await web()).inject({ method: 'GET', url: '/assets/app-abc123.js' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('javascript');
+    expect(response.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('API와 로그인 경로, 없는 파일에는 화면 파일을 대신 주지 않는다', async () => {
+    const instance = await web();
+    for (const url of ['/api/v1/nothing', '/api', '/auth/nothing', '/assets/missing.js', '/healthz/extra.js']) {
+      const response = await instance.inject({ method: 'GET', url, headers: html });
+      expect(response.statusCode, url).toBe(404);
+      expect(response.body, url).not.toContain('<div id="root">');
+    }
+    const me = await instance.inject({ method: 'GET', url: '/api/v1/me', headers: html });
+    expect(me.statusCode).toBe(401);
+  });
+
+  it('화면 폴더 밖의 파일이나 숨긴 파일은 내주지 않는다', async () => {
+    const instance = await web();
+    for (const url of ['/../secret.env', '/..%2fsecret.env', '/assets/..%2f..%2fsecret.env', '/assets/%2e%2e/%2e%2e/secret.env', '/..%2f..%2f..%2fetc%2fpasswd', '/.env', '/assets/../.env']) {
+      const response = await instance.inject({ method: 'GET', url });
+      expect(response.body, url).not.toContain('hunter2');
+      expect(response.body, url).not.toContain('root:');
+    }
+  });
+
+  it('화면 폴더를 지정하지 않으면 API만 제공한다', async () => {
+    const response = await (await app()).inject({ method: 'GET', url: '/', headers: html });
+    expect(response.statusCode).toBe(404);
     expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'invalid_request' });
   });
 });

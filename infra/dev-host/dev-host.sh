@@ -5,6 +5,9 @@
 #   infra/dev-host/dev-host.sh status     DB, API, 게이트웨이 상태
 #   infra/dev-host/dev-host.sh switch     게이트웨이가 도메인 요청을 이 API로 보내게 전환
 #   infra/dev-host/dev-host.sh rollback   게이트웨이를 전환 전 설정으로 되돌림
+#   infra/dev-host/dev-host.sh accounts   로그인한 적 있는 계정과 권한
+#   infra/dev-host/dev-host.sh grant <계정 코드> <항목>...   계정 권한 변경
+#       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
 # ~/.config/mandu-dev-host/site.env 에서 읽는다. 비밀값도 그 폴더에만 둔다.
@@ -109,6 +112,8 @@ cmd_setup() {
     echo "MANDU_SESSION_SECRET=${session_secret}"
     # 게이트웨이 뒤에서만 받으므로 전달된 사용자 주소를 믿는다.
     echo "MANDU_TRUST_PROXY=1"
+    # 빌드한 화면도 API가 함께 제공한다.
+    echo "MANDU_WEB_DIR=$REPO/apps/web/dist"
     echo "PGHOST=127.0.0.1"
     echo "PGPORT=${MANDU_DB_PORT}"
     echo "PGDATABASE=mandu"
@@ -132,11 +137,9 @@ cmd_setup() {
 }
 
 render_gateway() {
-  cp "$REPO/infra/dev-host/landing.html" "$STATE/landing.html"
-  # 다른 사용자로 도는 프로세스가 없으므로 본인만 읽을 수 있으면 된다.
   sed -e "s|@LISTEN@|$GATEWAY_LISTEN|g" -e "s|@HOST@|$MANDU_HOST|g" -e "s|@KC_PATH@|$KEYCLOAK_PATH|g" \
       -e "s|@REALM@|$KEYCLOAK_REALM|g" -e "s|@KEYCLOAK@|$KEYCLOAK_UPSTREAM|g" \
-      -e "s|@API@|127.0.0.1:$MANDU_API_PORT|g" -e "s|@STATE@|$STATE|g" \
+      -e "s|@API@|127.0.0.1:$MANDU_API_PORT|g" \
     "$REPO/infra/dev-host/gateway.conf.template" > "$STATE/gateway.conf"
   /usr/sbin/nginx -t -q -e stderr -p "$GATEWAY_PREFIX" -c "$STATE/gateway.conf"
 }
@@ -187,10 +190,21 @@ cmd_status() {
   echo "게이트웨이 서비스: $(systemctl --user is-active "$GATEWAY_UNIT" 2>/dev/null || true)"
 }
 
+# 설치 운영자용 명령을 마이그레이션 계정으로 실행한다.
+admin() {
+  load_site
+  use_project_node
+  [ -f "$REPO/packages/db/dist/cli.js" ] || die "먼저 setup 을 실행하세요."
+  (cd "$REPO" && PGHOST=127.0.0.1 PGPORT=$MANDU_DB_PORT PGDATABASE=mandu PGUSER=mandu_migrator \
+    PGPASSWORD=$(read_key "$CONFIG/compose.env" MANDU_MIGRATOR_PASSWORD) node packages/db/dist/cli.js "$@")
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
+  accounts) admin accounts ;;
+  grant) shift; admin grant "$@" ;;
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

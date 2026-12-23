@@ -1,6 +1,6 @@
 # 개발 서버의 게이트웨이. 바깥 TLS 리스너 뒤에서 동작한다.
 # 로그인에 필요한 경로만 Keycloak으로 보내고, 관리 화면과 master 영역은 밖에서 닿지 않게 한다.
-# 나머지 경로는 모두 Mandu API로 보낸다. @...@ 값은 dev-host.sh가 채운다.
+# 나머지 경로는 모두 Mandu API로 보낸다. API가 화면 파일도 함께 제공한다. @...@ 값은 dev-host.sh가 채운다.
 worker_processes 2;
 pid nginx.pid;
 error_log stderr warn;
@@ -51,15 +51,6 @@ http {
         }
         location @KC_PATH@/ { return 404; }
 
-        # 화면이 생기기 전까지 첫 주소에 임시 안내를 보여 준다.
-        location = / {
-            add_header Cache-Control no-store always;
-            add_header Referrer-Policy no-referrer always;
-            add_header X-Content-Type-Options nosniff always;
-            add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" always;
-            root @STATE@;
-            try_files /landing.html =404;
-        }
         location / {
             proxy_buffering off;
             proxy_pass http://@API@;

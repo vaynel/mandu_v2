@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
 import { type Pool, ScopeError } from '@mandu/db';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Oidc } from './auth/oidc.js';
@@ -10,6 +11,16 @@ import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// API와 로그인, 정적 파일 자리에는 화면 파일을 대신 주지 않는다.
+const RESERVED = /^\/(api|auth|assets|healthz)(\/|$)/;
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
 
 export interface AppDeps {
   config: Config;
@@ -43,9 +54,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.addHook('onSend', async (_request, reply) => {
-    reply.header('cache-control', 'no-store');
+    // 이름에 내용 지문이 든 화면 파일만 저장을 허용하고(아래에서 지정) 나머지는 저장하지 않게 한다.
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
+    // 같은 출처의 파일만 불러오고, 다른 사이트가 이 화면을 프레임에 넣지 못하게 한다.
+    reply.header('content-security-policy', CONTENT_SECURITY_POLICY);
+    reply.header('x-frame-options', 'DENY');
   });
 
   app.setErrorHandler((raised, request, reply) => {
@@ -62,9 +77,31 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.code(500).send({ kind: 'error', code: 'unavailable', message: 'Something went wrong' });
   });
 
-  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (_request, reply) =>
-    reply.code(404).send({ kind: 'error', code: 'invalid_request', message: 'Unknown path' }),
-  );
+  const unknownPath = { kind: 'error', code: 'invalid_request', message: 'Unknown path' } as const;
+  if (config.webDir !== undefined) {
+    await app.register(fastifyStatic, {
+      root: config.webDir,
+      // 화면 안의 주소(/projects/...)는 파일이 아니므로 아래에서 직접 화면 파일을 돌려준다.
+      wildcard: false,
+      index: false,
+      dotfiles: 'deny',
+      cacheControl: false,
+      setHeaders: (response, path) => {
+        if (path.includes('/assets/')) response.header('cache-control', 'public, max-age=31536000, immutable');
+      },
+    });
+  }
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (request, reply) => {
+    const path = request.url.split('?', 1)[0] ?? '/';
+    const isPage =
+      config.webDir !== undefined &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      !RESERVED.test(path) &&
+      // 마지막 구간에 확장자가 있으면 파일을 찾는 요청이다. 없는 파일에 화면을 대신 주지 않는다.
+      !/\.[A-Za-z0-9]+$/.test(path);
+    if (isPage) return reply.sendFile('index.html');
+    return reply.code(404).send(unknownPath);
+  });
 
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   registerAuthRoutes(app, deps);
