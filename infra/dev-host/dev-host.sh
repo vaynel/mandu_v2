@@ -8,6 +8,7 @@
 #   infra/dev-host/dev-host.sh accounts   로그인한 적 있는 계정과 권한
 #   infra/dev-host/dev-host.sh grant <계정 코드> <항목>...   계정 권한 변경
 #       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
+#   infra/dev-host/dev-host.sh agent-session <이름> [표시 이름]   AI 팀원 계정의 8시간짜리 세션 발급
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
 # ~/.config/mandu-dev-host/site.env 에서 읽는다. 비밀값도 그 폴더에만 둔다.
@@ -199,12 +200,25 @@ admin() {
     PGPASSWORD=$(read_key "$CONFIG/compose.env" MANDU_MIGRATOR_PASSWORD) node packages/db/dist/cli.js "$@")
 }
 
+# AI 팀원 계정과 세션을 발급한다. 자세한 조건은 agent-session.mjs 의 설명을 본다.
+cmd_agent_session() {
+  load_site
+  use_project_node
+  local name=${1:-} label=${2:-${1:-}}
+  [ -n "$name" ] || die "이름을 주세요. 예: agent-session claude Claude"
+  (cd "$REPO" && PGHOST=127.0.0.1 PGPORT=$MANDU_DB_PORT PGDATABASE=mandu PGUSER=mandu_migrator \
+    PGPASSWORD=$(read_key "$CONFIG/compose.env" MANDU_MIGRATOR_PASSWORD) \
+    MANDU_SESSION_SECRET=$(read_key "$CONFIG/api.env" MANDU_SESSION_SECRET) \
+    node infra/dev-host/agent-session.mjs "$name" "$label" "$MANDU_HOST" "$CONFIG/agent-$name.state.json")
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
+  agent-session) shift; cmd_agent_session "$@" ;;
   accounts) admin accounts ;;
   grant) shift; admin grant "$@" ;;
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
