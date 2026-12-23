@@ -1,10 +1,15 @@
-import { Bell, BookOpen, ChevronRight, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { BrandMark, initial, useLoad } from './components.js';
+import { Bell, BookOpen, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { api, type Me } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
+import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
 import { type NavItem, onLinkClick } from './lib/router.js';
+import { AppFrame, FrameLink, FrameSearch } from './ui/AppFrame.js';
+import { Avatar } from './ui/Avatar.js';
+import { Brand } from './ui/Brand.js';
+import { NavTree } from './ui/NavTree.js';
+import { Popover } from './ui/Popover.js';
 
 const ITEMS: Array<{ id: NavItem; label: MessageKey; icon: typeof List; path: string }> = [
   { id: 'dashboard', label: 'nav.dashboard', icon: LayoutDashboard, path: '/dashboard' },
@@ -40,120 +45,44 @@ export function AppShell({
   const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
   const projects = result.state === 'ready' ? result.data : [];
 
-  // 시안의 화면 틀은 body에 bare가 없을 때의 배치를 쓴다.
-  useEffect(() => {
-    document.body.classList.remove('bare');
-    return () => document.body.classList.add('bare');
-  }, []);
-
   return (
-    <>
-      <a className="skip" href="#main">
-        {t('shell.skip')}
-      </a>
-      <div className="app">
-        <header className="topbar">
-          <a className="brand" href="/" onClick={onLinkClick} aria-label={t('shell.home')}>
-            <BrandMark />
-            <span translate="no">Mandu</span>
-          </a>
-          <a className="search" href="/search" onClick={onLinkClick} aria-current={top === 'search' ? 'page' : undefined}>
-            <Search className="ic" aria-hidden="true" />
-            <span>{t('shell.search')}</span>
-          </a>
-          <nav className="topbar__right" aria-label={t('shell.mine')}>
-            <a className="toplink" href="/decisions" onClick={onLinkClick} aria-current={top === 'decisions' ? 'page' : undefined}>
-              <Inbox className="ic" aria-hidden="true" />
-              <span>{t('nav.decisions')}</span>
-            </a>
-            <Alerts />
-            <a className="toplink toplink--me" href="/settings" onClick={onLinkClick} aria-label={t('account.settings')} title={t('account.settings')} aria-current={top === 'settings' ? 'page' : undefined}>
-              <span className="topbar__name">{me.displayName}</span>
-              <span className="av av--me" aria-hidden="true">
-                {initial(me.displayName)}
-              </span>
-            </a>
-          </nav>
-        </header>
-
-        <nav className="side" aria-label={t('shell.projects')}>
-          <ul className="nav">
-            <li className="nav__label">
-              <span>{t('projects.title')}</span>
-              <a href="/" onClick={onLinkClick} title={t('shell.allProjects')} aria-label={t('shell.allProjects')}>
-                <List className="ic" aria-hidden="true" />
-              </a>
-            </li>
-            {projects.map((project) => (
-              <li key={project.id}>
-                {/* 지금 보는 프로젝트는 펼쳐 두고, 다른 프로젝트는 눌러서 펼친다. */}
-                <details open={project.id === projectId}>
-                  <summary title={project.name}>
-                    <ChevronRight className="ic tree__caret" aria-hidden="true" />
-                    <span className="switcher__glyph" aria-hidden="true">
-                      {initial(project.name)}
-                    </span>
-                    <span className="nav__name">{project.name}</span>
-                  </summary>
-                  <ul>
-                    {ITEMS.map((item) => (
-                      <li key={item.id}>
-                        <a
-                          href={`/projects/${project.id}${item.path}`}
-                          onClick={onLinkClick}
-                          title={t(item.label)}
-                          aria-current={project.id === projectId && item.id === active ? 'page' : undefined}
-                        >
-                          <item.icon className="ic" aria-hidden="true" />
-                          <span>{t(item.label)}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <main className="main" id="main" tabIndex={-1}>
-          {children}
-        </main>
-      </div>
-    </>
-  );
-}
-
-/** 알림. 아직 알림을 만드는 기능이 없어 빈 상태만 보여 준다. */
-function Alerts() {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const popId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
-
-  return (
-    <div className="pop-anchor" ref={root}>
-      <button className="iconbtn" type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popId : undefined} aria-label={t('shell.alerts')} onClick={() => setOpen((value) => !value)}>
-        <Bell className="ic" aria-hidden="true" />
-      </button>
-      {open ? (
-        <div className="pop pop--alerts" id={popId} role="dialog" aria-label={t('shell.alerts')}>
-          <p className="pop__empty">{t('shell.alerts.empty')}</p>
-        </div>
-      ) : null}
-    </div>
+    <AppFrame
+      skip={t('shell.skip')}
+      brand={<Brand compact href="/" onClick={onLinkClick} label={t('shell.home')} />}
+      search={<FrameSearch href="/search" onClick={onLinkClick} current={top === 'search'} label={t('shell.search')} icon={<Search className="size-4 flex-none" aria-hidden="true" />} />}
+      mineLabel={t('shell.mine')}
+      mine={
+        <>
+          <FrameLink href="/decisions" onClick={onLinkClick} current={top === 'decisions'} label={t('nav.decisions')} icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
+          <Popover label={t('shell.alerts')} icon={<Bell className="size-4" aria-hidden="true" />}>
+            <p className="px-4 py-5">{t('shell.alerts.empty')}</p>
+          </Popover>
+          <FrameLink href="/settings" onClick={onLinkClick} current={top === 'settings'} label={me.displayName} title={t('account.settings')} trailing={<Avatar name={me.displayName} size="md" me />} />
+        </>
+      }
+      navLabel={t('shell.projects')}
+      nav={
+        <NavTree
+          title={t('projects.title')}
+          all={{ href: '/', label: t('shell.allProjects'), icon: <List className="size-4" aria-hidden="true" /> }}
+          onNavigate={onLinkClick}
+          projects={projects.map((project) => ({
+            id: project.id,
+            name: project.name,
+            // 지금 보는 프로젝트는 펼쳐 두고, 다른 프로젝트는 눌러서 펼친다.
+            open: project.id === projectId,
+            items: ITEMS.map((item) => ({
+              key: item.id,
+              href: `/projects/${project.id}${item.path}`,
+              label: t(item.label),
+              icon: <item.icon className="size-4 flex-none" aria-hidden="true" />,
+              current: project.id === projectId && item.id === active,
+            })),
+          }))}
+        />
+      }
+    >
+      {children}
+    </AppFrame>
   );
 }

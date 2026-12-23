@@ -10,10 +10,13 @@ const TONE_CLASS: Record<NoteTone, string> = {
   stop: 'bg-stop-bg text-stop',
 };
 
-/** 상태를 알리는 한 줄. turn은 사람의 확인을 기다릴 때만 쓴다. stop은 바로 읽어 주도록 alert로 알린다. action에는 단추를 둔다. */
-export function Note({ tone = 'info', action, children }: { tone?: NoteTone; action?: ReactNode; children: ReactNode }) {
+/**
+ * 상태를 알리는 한 줄. turn은 사람의 확인을 기다릴 때만 쓴다. action에는 단추를 둔다.
+ * 화면에 늘 있는 안내는 note로, stop은 바로 읽어 주도록 alert로 알린다. 방금 바뀐 것을 알릴 때는 live를 준다.
+ */
+export function Note({ tone = 'info', live = false, action, children }: { tone?: NoteTone; live?: boolean; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-sm leading-snug', TONE_CLASS[tone])} role={tone === 'stop' ? 'alert' : 'status'}>
+    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-sm leading-snug', TONE_CLASS[tone])} role={tone === 'stop' ? 'alert' : live ? 'status' : 'note'}>
       <p className="min-w-0 flex-1">{children}</p>
       {action}
     </div>

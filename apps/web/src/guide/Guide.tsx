@@ -150,7 +150,7 @@ function Scale({ kind, render }: { kind: string; render: (token: Token) => React
         <li key={token.name} className="flex items-center gap-4">
           <span className="w-16 flex-none font-mono text-xs leading-tight text-text-2">{token.name}</span>
           <span className="w-16 flex-none font-mono text-xs leading-tight text-text-3">{token.value.length > 12 ? '' : token.value}</span>
-          <span className="flex min-w-0 flex-1 items-center">{render(token)}</span>
+          <span className="flex min-w-0 flex-1 items-center overflow-hidden">{render(token)}</span>
         </li>
       ))}
     </ul>

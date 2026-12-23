@@ -337,6 +337,33 @@ export const TOKENS: Token[] = [
     "sample": "w-touch"
   },
   {
+    "kind": "spacing",
+    "group": "앱 틀의 크기: 위쪽 줄의 높이, 왼쪽 메뉴의 폭(넓은 화면과 아이콘만 보이는 화면)",
+    "name": "topbar",
+    "value": "52px",
+    "light": "52px",
+    "dark": "52px",
+    "sample": "w-topbar"
+  },
+  {
+    "kind": "spacing",
+    "group": "앱 틀의 크기: 위쪽 줄의 높이, 왼쪽 메뉴의 폭(넓은 화면과 아이콘만 보이는 화면)",
+    "name": "side",
+    "value": "224px",
+    "light": "224px",
+    "dark": "224px",
+    "sample": "w-side"
+  },
+  {
+    "kind": "spacing",
+    "group": "앱 틀의 크기: 위쪽 줄의 높이, 왼쪽 메뉴의 폭(넓은 화면과 아이콘만 보이는 화면)",
+    "name": "rail",
+    "value": "56px",
+    "light": "56px",
+    "dark": "56px",
+    "sample": "w-rail"
+  },
+  {
     "kind": "font",
     "group": "글자",
     "name": "sans",
@@ -615,11 +642,11 @@ export const TOKENS: Token[] = [
   {
     "kind": "container",
     "group": "글과 창의 폭",
-    "name": "prose",
-    "value": "720px",
-    "light": "720px",
-    "dark": "720px",
-    "sample": "max-w-prose"
+    "name": "search",
+    "value": "288px",
+    "light": "288px",
+    "dark": "288px",
+    "sample": "max-w-search"
   },
   {
     "kind": "container",
@@ -633,10 +660,28 @@ export const TOKENS: Token[] = [
   {
     "kind": "container",
     "group": "글과 창의 폭",
+    "name": "prose",
+    "value": "720px",
+    "light": "720px",
+    "dark": "720px",
+    "sample": "max-w-prose"
+  },
+  {
+    "kind": "container",
+    "group": "글과 창의 폭",
+    "name": "form",
+    "value": "1024px",
+    "light": "1024px",
+    "dark": "1024px",
+    "sample": "max-w-form"
+  },
+  {
+    "kind": "container",
+    "group": "글과 창의 폭",
     "name": "page",
-    "value": "1200px",
-    "light": "1200px",
-    "dark": "1200px",
+    "value": "1440px",
+    "light": "1440px",
+    "dark": "1440px",
     "sample": "max-w-page"
   },
   {

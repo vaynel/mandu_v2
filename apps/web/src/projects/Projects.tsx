@@ -1,10 +1,21 @@
 import { Plus } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
-import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
+import { LoadState, useToast } from '../feedback.js';
 import { api, ApiError, type Me, type ProjectSummary, type ReceivedInvitation } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
+import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
+import { Button } from '../ui/Button.js';
+import { Code } from '../ui/Code.js';
+import { Field } from '../ui/Field.js';
+import { Input, Select } from '../ui/Input.js';
+import { EmptyNote } from '../ui/Note.js';
+import { Page } from '../ui/Page.js';
+import { PageHead } from '../ui/PageHead.js';
+import { Panel } from '../ui/Panel.js';
+import { Glyph, Row, Rows } from '../ui/Rows.js';
+import { Tag } from '../ui/Tag.js';
 
 /** 로그인한 뒤 첫 화면: 참여 중인 프로젝트, 받은 초대, 새 프로젝트 만들기. */
 export function Projects({ me }: { me: Me }) {
@@ -15,63 +26,50 @@ export function Projects({ me }: { me: Me }) {
 
   if (result.state !== 'ready') {
     return (
-      <div className="page page--form">
+      <Page form>
         <LoadState result={result} retry={() => void reload()} />
-      </div>
+      </Page>
     );
   }
   const [projects, invitations] = result.data;
 
   return (
-    <div className="page page--form">
+    <Page form>
       <PageHead
         title={t('projects.title')}
         actions={
           me.canCreateProjects && !creating ? (
-            <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}>
-              <Plus className="ic" aria-hidden="true" />
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus className="size-4" aria-hidden="true" />
               {t('projects.new')}
-            </button>
+            </Button>
           ) : null
         }
       />
 
       {creating ? <CreateProject onDone={(project) => navigate(`/projects/${project.id}`)} onCancel={() => setCreating(false)} /> : null}
 
-      <section className="panel" aria-labelledby="joined-title">
-        <header className="panel__head">
-          <h2 id="joined-title">{t('projects.joined')}</h2>
-          <span className="panel__note">{t('projects.count', { count: projects.length })}</span>
-        </header>
+      <Panel id="joined-title" title={t('projects.joined')} note={t('projects.count', { count: projects.length })} flush>
         {projects.length === 0 ? (
-          <div className="panel__body emptynote">
-            <p>{t(me.canCreateProjects ? 'projects.empty.canCreate' : 'projects.empty.noCreate')}</p>
-            {me.canCreateProjects ? null : <p>{t('projects.empty.askOperator')}</p>}
-          </div>
+          <EmptyNote>
+            {t(me.canCreateProjects ? 'projects.empty.canCreate' : 'projects.empty.noCreate')}
+            {me.canCreateProjects ? null : ` ${t('projects.empty.askOperator')}`}
+          </EmptyNote>
         ) : (
-          <ul className="rows rows--lg">
+          <Rows>
             {projects.map((project) => (
-              <li key={project.id}>
-                <a href={`/projects/${project.id}`} onClick={onLinkClick}>
-                  <span className="switcher__glyph" aria-hidden="true">
-                    {initial(project.name)}
-                  </span>
-                  <span className="rows__main">
-                    <strong>{project.name}</strong>
-                    <small>{t(`role.${project.role}` as MessageKey)}</small>
-                  </span>
-                  {project.state === 'archived' ? <span className="tag tag--line">{t('projects.archived')}</span> : null}
-                </a>
-              </li>
+              <Row key={project.id} href={`/projects/${project.id}`} onNavigate={onLinkClick} lead={<Glyph name={project.name} />} title={project.name} sub={t(`role.${project.role}` as MessageKey)}>
+                {project.state === 'archived' ? <Tag tone="line">{t('projects.archived')}</Tag> : null}
+              </Row>
             ))}
-          </ul>
+          </Rows>
         )}
-      </section>
+      </Panel>
 
       {invitations.length > 0 ? <Invitations invitations={invitations} onChanged={() => void reload()} /> : null}
 
       <AccountCode me={me} />
-    </div>
+    </Page>
   );
 }
 
@@ -101,39 +99,29 @@ function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitati
   }
 
   return (
-    <section className="panel panel--next" aria-labelledby="invited-title">
-      <header className="panel__head">
-        <h2 id="invited-title">{t('projects.invitations')}</h2>
-        <span className="panel__note">{t('projects.count', { count: invitations.length })}</span>
-      </header>
-      <ul className="rows rows--lg">
+    <Panel id="invited-title" title={t('projects.invitations')} note={t('projects.count', { count: invitations.length })} flush>
+      <Rows>
         {invitations.map((invitation) => (
-          <li key={invitation.id}>
-            <div className="rows__static">
-              <span className="switcher__glyph switcher__glyph--ghost" aria-hidden="true">
-                {initial(invitation.projectName)}
-              </span>
-              <span className="rows__main">
-                <strong>{invitation.projectName}</strong>
-                <small>
-                  {t(invitation.role === 'owner' ? 'projects.transfer.detail' : 'projects.invitation.detail', {
-                    inviter: invitation.invitedBy,
-                    role: t(`role.${invitation.role}` as MessageKey),
-                    date: date(invitation.expiresAt),
-                  })}
-                </small>
-              </span>
-              <button className="btn" type="button" disabled={busy !== null} onClick={() => void answer(invitation, false)}>
-                {t('projects.invitation.decline')}
-              </button>
-              <button className="btn btn--primary" type="button" disabled={busy !== null} onClick={() => void answer(invitation, true)}>
-                {t('projects.invitation.accept')}
-              </button>
-            </div>
-          </li>
+          <Row
+            key={invitation.id}
+            lead={<Glyph name={invitation.projectName} ghost />}
+            title={invitation.projectName}
+            sub={t(invitation.role === 'owner' ? 'projects.transfer.detail' : 'projects.invitation.detail', {
+              inviter: invitation.invitedBy,
+              role: t(`role.${invitation.role}` as MessageKey),
+              date: date(invitation.expiresAt),
+            })}
+          >
+            <Button disabled={busy !== null} onClick={() => void answer(invitation, false)}>
+              {t('projects.invitation.decline')}
+            </Button>
+            <Button variant="turn" disabled={busy !== null} onClick={() => void answer(invitation, true)}>
+              {t('projects.invitation.accept')}
+            </Button>
+          </Row>
         ))}
-      </ul>
-    </section>
+      </Rows>
+    </Panel>
   );
 }
 
@@ -150,7 +138,6 @@ function CreateProject({ onDone, onCancel }: { onDone(project: ProjectSummary): 
   const toast = useToast();
   const nameId = useId();
   const zoneId = useId();
-  const errorId = useId();
   const zones = useMemo(timeZones, []);
   const [name, setName] = useState('');
   const [timeZone, setTimeZone] = useState(() => {
@@ -181,89 +168,56 @@ function CreateProject({ onDone, onCancel }: { onDone(project: ProjectSummary): 
   }
 
   return (
-    <section className="panel formpanel panel--before" aria-labelledby="create-title">
-      <header className="panel__head">
-        <h2 id="create-title">{t('create.title')}</h2>
-        <span className="panel__note">{t('create.hint')}</span>
-      </header>
-      <form className="panel__body form" onSubmit={(event) => void submit(event)} noValidate>
-        <div className="frow">
-          <label className="frow__label" htmlFor={nameId}>
-            {t('create.name')}
-          </label>
-          <div className="frow__ctl">
-            <input
-              id={nameId}
-              className="inp"
-              name="name"
-              value={name}
-              maxLength={120}
-              autoComplete="off"
-              autoFocus
-              placeholder={t('create.name.placeholder')}
-              aria-invalid={error !== null}
-              aria-describedby={error === null ? undefined : errorId}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-        </div>
-        <div className="frow">
-          <label className="frow__label" htmlFor={zoneId}>
-            {t('create.timeZone')}
-          </label>
-          <div className="frow__ctl">
-            <select id={zoneId} className="inp" name="timeZone" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
-              {zones.map((zone) => (
-                <option key={zone}>{zone}</option>
-              ))}
-            </select>
-            <small>{t('create.timeZone.hint')}</small>
-          </div>
-        </div>
-        {error === null ? null : (
-          <p className="formerror" id={errorId} role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form__actions">
-          <button className="btn btn--primary" type="submit" disabled={busy}>
+    <Panel id="create-title" title={t('create.title')} note={t('create.hint')}>
+      <form className="flex flex-col gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <Field label={t('create.name')} htmlFor={nameId} error={error}>
+          <Input id={nameId} name="name" value={name} maxLength={120} autoComplete="off" autoFocus placeholder={t('create.name.placeholder')} aria-invalid={error !== null} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={t('create.timeZone')} htmlFor={zoneId} hint={t('create.timeZone.hint')}>
+          <Select id={zoneId} name="timeZone" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+            {zones.map((zone) => (
+              <option key={zone}>{zone}</option>
+            ))}
+          </Select>
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" type="submit" disabled={busy}>
             {t('create.submit')}
-          </button>
-          <button className="btn" type="button" onClick={onCancel} disabled={busy}>
+          </Button>
+          <Button onClick={onCancel} disabled={busy}>
             {t('create.cancel')}
-          </button>
+          </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
 /** 초대받을 때 알려 줄 내 계정 코드. 초대는 이메일이 아니라 이 코드로 대상을 정한다. */
-function AccountCode({ me }: { me: Me }) {
+export function AccountCode({ me }: { me: Me }) {
+  const { t } = useI18n();
+  const copy = useCopyCode(me);
+  return (
+    <Panel id="code-title" title={t('account.code')}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Code>{me.id}</Code>
+        <Button onClick={() => void copy()}>{t('account.code.copy')}</Button>
+      </div>
+      <p className="mt-2">{t('account.code.hint')}</p>
+    </Panel>
+  );
+}
+
+/** 내 계정 코드를 복사하고 결과를 알린다. */
+export function useCopyCode(me: Me): () => Promise<void> {
   const { t } = useI18n();
   const toast = useToast();
-
-  async function copy() {
+  return async () => {
     try {
       await navigator.clipboard.writeText(me.id);
       toast(t('account.code.copied'));
     } catch {
       toast(t('account.code.copyFailed'));
     }
-  }
-
-  return (
-    <section className="panel panel--next" aria-labelledby="code-title">
-      <header className="panel__head">
-        <h2 id="code-title">{t('account.code')}</h2>
-      </header>
-      <div className="panel__body codebox">
-        <code translate="no">{me.id}</code>
-        <button className="btn" type="button" onClick={() => void copy()}>
-          {t('account.code.copy')}
-        </button>
-        <p>{t('account.code.hint')}</p>
-      </div>
-    </section>
-  );
+  };
 }
