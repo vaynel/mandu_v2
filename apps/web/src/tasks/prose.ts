@@ -4,7 +4,8 @@
 export type Block =
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
-  | { kind: 'list'; ordered: boolean; items: string[] }
+  /** numbers는 번호 목록에서 사람이 적은 번호. 화면이 다시 매기지 않고 적은 번호를 그대로 보여 준다. */
+  | { kind: 'list'; ordered: boolean; items: string[]; numbers?: number[] }
   /** 줄과 칸을 맞춰 적은 자료(표, API 응답, 로그). 글자 폭이 같은 글꼴로 적은 그대로 보여 준다. */
   | { kind: 'data'; text: string };
 
@@ -46,9 +47,14 @@ export function parseProse(text: string): Block[] {
     const ordered = ORDERED.test(line);
     if (ordered || BULLET.test(line)) {
       const item = line.replace(ordered ? ORDERED : BULLET, '');
+      const number = ordered ? Number(/\d+/.exec(line)![0]) : null;
       const before = last();
-      if (before?.kind === 'list' && before.ordered === ordered) before.items.push(item);
-      else blocks.push({ kind: 'list', ordered, items: [item] });
+      if (before?.kind === 'list' && before.ordered === ordered) {
+        before.items.push(item);
+        if (number !== null) before.numbers!.push(number);
+      } else {
+        blocks.push(number === null ? { kind: 'list', ordered, items: [item] } : { kind: 'list', ordered, items: [item], numbers: [number] });
+      }
       continue;
     }
     const before = last();

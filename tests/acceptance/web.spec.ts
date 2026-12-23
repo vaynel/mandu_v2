@@ -354,7 +354,7 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   await page.getByRole('button', { name: '고치기' }).click();
   await page.getByLabel('목표', { exact: true }).fill('조직 계정으로 로그인할 수 있다');
   // 작업 결과에는 바뀐 곳의 주소와 실제 값을 적는다.
-  await page.getByLabel('작업 결과', { exact: true }).fill('[바로 가서 보기]\nhttps://example.com/login 에서 본다\n\n[잰 값]\n  항목        값\n  응답 시간    120ms');
+  await page.getByLabel('작업 결과', { exact: true }).fill('[바로 가서 보기]\nhttps://example.com/login 에서 본다\n\n[잰 값]\n  항목        값\n  응답 시간    120ms\n\n[남은 것]\n3. 셋째부터 적은 항목\n4. 넷째 항목');
   await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
   await page.getByLabel('우선순위', { exact: true }).selectOption({ label: '높음' });
   await page.getByLabel('마감일', { exact: true }).fill('2020-01-02');
@@ -370,6 +370,8 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   await expect(result.getByRole('link', { name: 'https://example.com/login' })).toHaveAttribute('target', '_blank');
   await expect(result.locator('pre')).toHaveText('  항목        값\n  응답 시간    120ms');
   await expect(page.getByRole('region', { name: '목표' })).toContainText('조직 계정으로 로그인할 수 있다');
+  // 번호 목록은 다시 매기지 않고 적은 번호를 그대로 보여 준다.
+  await expect(result.getByRole('listitem').first()).toHaveAttribute('value', '3');
 
   // 칸반으로 돌아오면 진행 중에 있고, 지난 마감일은 지연으로 보인다.
   await page.getByRole('link', { name: '업무 목록' }).click();
