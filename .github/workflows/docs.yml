@@ -7,6 +7,7 @@ on:
       - AGENTS.md
       - 'docs/**/*.md'
       - scripts/toc.py
+      - scripts/check_middle_dot.py
       - .github/workflows/docs.yml
   pull_request:
     paths: *docs
@@ -22,3 +23,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/toc.py --check
+      - name: 가운뎃점 검사
+        run: python3 scripts/check_middle_dot.py

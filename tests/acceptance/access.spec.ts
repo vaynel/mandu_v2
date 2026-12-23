@@ -338,7 +338,7 @@ test('업무 함수는 형식이 어긋난 인자를 받지 않는다', async ()
     ['select mandu.update_task($1, 1, $2)', [taskId, '"title"']],
     ['select mandu.update_task($1, 1, $2)', [taskId, '[]']],
     ['select mandu.update_task($1, 1, $2)', [taskId, '{}']],
-    // 참·거짓이 아닌 값.
+    // 참이나 거짓이 아닌 값.
     ['select mandu.update_task($1, 1, $2)', [taskId, '{"reviewRequired":"x"}']],
     ['select mandu.update_task($1, 1, $2)', [taskId, '{"docsRequired":1}']],
     // 너무 긴 목표.

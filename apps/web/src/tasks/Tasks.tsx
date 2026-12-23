@@ -41,7 +41,7 @@ const VIEWS: Array<{ id: View; label: MessageKey; icon: typeof List; path: strin
   { id: 'calendar', label: 'tasks.view.calendar', icon: CalendarDays, path: '/calendar' },
 ];
 
-/** 프로젝트의 업무. 목록, 칸반, 달력은 같은 자료와 같은 검색·필터를 다르게 보여 준다. */
+/** 프로젝트의 업무. 목록, 칸반, 달력은 같은 자료와 같은 검색과 필터를 다르게 보여 준다. */
 export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; view: View }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
@@ -479,7 +479,7 @@ function Card({
               </a>
               <small>
                 {t(`status.${child.status}` as MessageKey)}
-                {child.owner === null ? null : ` · ${child.owner.displayName}`}
+                {child.owner === null ? null : `, ${child.owner.displayName}`}
               </small>
             </li>
           ))}

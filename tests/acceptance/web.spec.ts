@@ -245,7 +245,7 @@ test('소유자가 보관하면 읽기만 되고 복원하면 다시 초대할 �
   expect(errors).toEqual([]);
 });
 
-test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마다 대시보드·업무·팀·Wiki·설정을 연다', async ({ page }) => {
+test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마다 대시보드, 업무, 팀, Wiki, 설정을 연다', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, 'alice');
   await allowCreating(page);
@@ -686,8 +686,8 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   }
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '구현하기' }).click();
 
-  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
-  const links = page.getByRole('region', { name: '선행·후속 업무' });
+  await page.getByRole('tab', { name: /선행과 후속 업무/ }).click();
+  const links = page.getByRole('region', { name: '선행과 후속 업무' });
   await expect(links).toContainText('선행 업무가 없습니다');
   await links.getByLabel('선행 업무 고르기').selectOption({ label: '설계하기' });
   await links.getByRole('button', { name: '선행 업무 연결' }).click();
@@ -725,13 +725,13 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   // 기다리는 선행 업무는 그림과 숫자로, 정해진 날짜가 없으면 "기간 없음"으로 보인다.
   await expect(page.getByRole('article').filter({ hasText: '구현하기' }).locator('.card__period')).toHaveText('기간 없음');
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
-  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
-  await expect(page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();
-  await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ }).click();
+  await page.getByRole('tab', { name: /선행과 후속 업무/ }).click();
+  await expect(page.getByRole('region', { name: '선행과 후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();
+  await page.getByRole('region', { name: '선행과 후속 업무' }).getByRole('link', { name: /구현하기/ }).click();
 
   // 연결을 지우면 바로 시작할 수 있다.
-  await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
-  await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('button', { name: '설계하기 연결 지우기' }).click();
+  await page.getByRole('tab', { name: /선행과 후속 업무/ }).click();
+  await page.getByRole('region', { name: '선행과 후속 업무' }).getByRole('button', { name: '설계하기 연결 지우기' }).click();
   await expect(page.getByRole('status')).toContainText('설계하기 연결을 지웠습니다');
   await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
   expect(errors).toEqual([]);

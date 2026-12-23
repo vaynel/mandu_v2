@@ -1,5 +1,5 @@
 // 자동 생성 파일. 직접 고치지 않는다.
-// 원본: docs/contracts/mandu-v1.schema.json · 생성: npm run generate
+// 원본: docs/contracts/mandu-v1.schema.json, 생성: npm run generate
 
 export type ManduMessage = ManduRequest | ManduSuccess | ManduError;
 export type ManduRequest =

@@ -76,7 +76,7 @@ describe('단계 표시', () => {
     expect(stepStates(task('done', 3))).toEqual(['done', 'done', 'done']);
   });
 
-  it('카드에는 이전·현재·다음 세 단계를 잘라 보여 준다', () => {
+  it('카드에는 이전, 현재, 다음 세 단계를 잘라 보여 준다', () => {
     const keys = (value: ReturnType<typeof task>) => trackOf(value).map((item) => `${item.step.key}:${item.state}`);
     expect(keys(task('todo', null, DEV))).toEqual(['req:next', 'plan:next', 'dev:next']);
     expect(keys(task('active', 1, DEV))).toEqual(['req:now', 'plan:next', 'dev:next']);
