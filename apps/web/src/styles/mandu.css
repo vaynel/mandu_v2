@@ -1459,3 +1459,27 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
   .sidefold > fieldset, .sidefold > .leave { margin-top: 12px; }
   .taskwait button.tag { height: 44px; padding: 0 12px; }
 }
+
+/* 칸반 카드에서 하위 업무 펼치기. 카드 전체가 링크라서 이 부분은 그 위에 올린다. */
+.card__subs { position: relative; z-index: 1; margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.card__subs summary { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; cursor: pointer; list-style: none; border-radius: var(--r-2); }
+.card__subs summary::-webkit-details-marker { display: none; }
+.card__subs summary:hover { color: var(--text); }
+.card__subs summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.card__subs summary .ic { width: 14px; height: 14px; transition: transform 120ms var(--ease); }
+.card__subs[open] summary .ic { transform: rotate(90deg); }
+.card__subs ul { display: grid; gap: 2px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.card__subs li { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: center; gap: 0 8px; min-height: 32px; padding: 2px 0; }
+.card__subs li a { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.card__subs li a:hover { text-decoration: underline; }
+.card__subs li small { grid-column: 2; font-size: 12px; color: var(--text-3); }
+/* 목록 보기: 하위 업무를 접고 펴는 단추와 하위 업무의 상태 점. 제목의 시작 자리를 줄마다 맞춘다. */
+.tasklist__fold { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; vertical-align: middle; border-radius: var(--r-2); color: var(--text-3); }
+button.tasklist__fold:hover { background: var(--raised); color: var(--text); }
+button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tasklist__dot { display: inline-block; margin: 0 12px 0 8px; vertical-align: middle; }
+@media (max-width: 760px) {
+  .card__subs summary { min-height: 44px; }
+  .card__subs li { min-height: 44px; }
+  .tasklist__fold { width: 44px; height: 44px; margin-right: 0; }
+}
