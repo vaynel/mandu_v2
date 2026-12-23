@@ -16,7 +16,8 @@ http {
         listen @LISTEN@;
         server_name @HOST@;
         if ($host != @HOST@) { return 421; }
-        client_max_body_size 256k;
+        # 업무에 붙이는 그림이 지나갈 수 있게 넉넉히 둔다. 실제 한도는 API가 정한다(JSON 256KB, 그림 5MB).
+        client_max_body_size 10m;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host @HOST@;
