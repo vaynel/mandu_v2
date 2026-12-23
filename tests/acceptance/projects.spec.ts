@@ -132,3 +132,9 @@ test('로그인하지 않았거나 다른 사이트에서 보낸 요청으로는
   });
   await expectError(crossSite, 403, 'forbidden');
 });
+
+test('글자로 저장할 수 없는 값이 들어오면 서버 오류가 아니라 요청 오류로 거절한다', async () => {
+  const alice = await harness.login('alice');
+  await allowCreating(alice.userId);
+  await expectError(await write(alice.context, '/api/v1/projects', { name: `끊긴\u0000이름 ${randomUUID().slice(0, 8)}`, timeZone: 'Asia/Seoul' }), 400, 'invalid_request');
+});

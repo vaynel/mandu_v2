@@ -2,6 +2,7 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { type Pool, ScopeError } from '@mandu/db';
+import { join, sep } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Oidc } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -9,6 +10,7 @@ import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
+import { registerTaskRoutes } from './tasks/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // API와 로그인, 정적 파일 자리에는 화면 파일을 대신 주지 않는다.
@@ -79,6 +81,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const unknownPath = { kind: 'error', code: 'invalid_request', message: 'Unknown path' } as const;
   if (config.webDir !== undefined) {
+    // 설치 경로에 assets라는 폴더 이름이 있어도 화면 파일이 오래 저장되지 않게, 화면 폴더 안의 assets만 본다.
+    const assetsDir = join(config.webDir, 'assets') + sep;
     await app.register(fastifyStatic, {
       root: config.webDir,
       // 화면 안의 주소(/projects/...)는 파일이 아니므로 아래에서 직접 화면 파일을 돌려준다.
@@ -87,14 +91,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       dotfiles: 'deny',
       cacheControl: false,
       setHeaders: (response, path) => {
-        if (path.includes('/assets/')) response.header('cache-control', 'public, max-age=31536000, immutable');
+        if (path.startsWith(assetsDir)) response.header('cache-control', 'public, max-age=31536000, immutable');
       },
     });
   }
   app.setNotFoundHandler({ preHandler: app.rateLimit() }, (request, reply) => {
-    const path = request.url.split('?', 1)[0] ?? '/';
+    const path = normalizePath(request.url);
     const isPage =
       config.webDir !== undefined &&
+      path !== null &&
       (request.method === 'GET' || request.method === 'HEAD') &&
       !RESERVED.test(path) &&
       // 마지막 구간에 확장자가 있으면 파일을 찾는 요청이다. 없는 파일에 화면을 대신 주지 않는다.
@@ -107,7 +112,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
   registerInvitationRoutes(app, deps);
+  registerTaskRoutes(app, deps);
   return app;
+}
+
+/** 대소문자, 겹친 빗금, %XX 표기를 정리한 경로. 풀 수 없는 주소는 null. */
+function normalizePath(url: string): string | null {
+  try {
+    return decodeURIComponent(url.split('?', 1)[0] ?? '/').replace(/\/+/g, '/').toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 /** DB 함수와 범위 적용이 알려 준 거절 사유를 응답 오류로 바꾼다. */
@@ -117,5 +132,7 @@ function translate(error: unknown): unknown {
   if (code === 'MD403') return forbidden();
   if (code === 'MD409') return versionConflict();
   if (code === 'MD400') return invalidRequest((error as { message?: string }).message);
+  // 글자로 저장할 수 없는 값(NUL 등)은 요청 쪽 잘못이다.
+  if (code === '22021' || code === '22P05') return invalidRequest();
   return error;
 }

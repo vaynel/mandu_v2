@@ -280,3 +280,55 @@ test('소유자와 관리자는 보낸 초대를 보고, 관리자는 자기 권
   // 초대받은 사람은 취소할 수 없다. 거절만 한다.
   await expectError(await write(carol.context, `/api/v1/invitations/${adminInvite.id}/cancel`), 403, 'forbidden');
 });
+
+test('관리자는 다시 초대하는 방법으로도 소유자가 보낸 관리자 초대를 바꾸거나 없앨 수 없다', async () => {
+  const [alice, bob, carol] = await Promise.all([harness.login('alice'), harness.login('bob'), harness.login('carol')]);
+  const projectId = await newProject(alice);
+  await join(alice, projectId, bob, 'admin');
+  const byOwner = await invite(alice.context, projectId, carol, 'admin');
+
+  await expectError(await write(bob.context, `/api/v1/projects/${projectId}/invitations`, { accountId: carol.me.id, role: 'viewer' }), 403, 'forbidden');
+
+  const received = (await receivedInvitations(carol.context)).filter((item) => item.projectName.includes('초대 시험') && item.id === byOwner.id);
+  expect(received).toEqual([expect.objectContaining({ role: 'admin', invitedBy: '앨리스 시험' })]);
+  // 소유자는 같은 사람에게 보낸 초대를 새 초대로 바꿀 수 있다.
+  const replaced = await invite(alice.context, projectId, carol, 'member');
+  await expectError(await write(carol.context, `/api/v1/invitations/${byOwner.id}/accept`), 403, 'forbidden');
+  expect((await write(carol.context, `/api/v1/invitations/${replaced.id}/accept`)).status()).toBe(200);
+});
+
+test('정지된 계정이 보낸 초대는 보이지 않고 수락할 수도 없다', async () => {
+  // 다른 시험과 겹치지 않게 전용 계정을 관리자로 쓴다.
+  const [alice, erin, carol] = await Promise.all([harness.login('alice'), harness.login('erin'), harness.login('carol')]);
+  const projectId = await newProject(alice);
+  await join(alice, projectId, erin, 'admin');
+  const invitation = await invite(erin.context, projectId, carol, 'member');
+
+  await harness.owner.query('update mandu.users set disabled_at = now() where id = $1', [erin.userId]);
+  try {
+    expect((await receivedInvitations(carol.context)).map((item) => item.id)).not.toContain(invitation.id);
+    await expectError(await write(carol.context, `/api/v1/invitations/${invitation.id}/accept`), 403, 'forbidden');
+    expect(await projectIds(carol.context)).not.toContain(projectId);
+  } finally {
+    await harness.owner.query('update mandu.users set disabled_at = null where id = $1', [erin.userId]);
+  }
+});
+
+test('보관한 프로젝트에서는 탈퇴와 초대 취소도 막고, 받은 초대는 거절만 할 수 있다', async () => {
+  const [alice, bob, carol] = await Promise.all([harness.login('alice'), harness.login('bob'), harness.login('carol')]);
+  const projectId = await newProject(alice);
+  await join(alice, projectId, bob, 'member');
+  const pending = await invite(alice.context, projectId, carol, 'viewer');
+  let detail = await projectDetail(alice.context, projectId);
+  expect((await write(alice.context, `/api/v1/projects/${projectId}/archive`, {}, { expectedVersion: detail.version })).status()).toBe(200);
+  detail = await projectDetail(alice.context, projectId);
+  const before = await accessVersion(projectId);
+
+  await expectError(await write(bob.context, `/api/v1/projects/${projectId}/leave`, {}, { expectedVersion: detail.version }), 403, 'forbidden');
+  await expectError(await write(alice.context, `/api/v1/invitations/${pending.id}/cancel`), 403, 'forbidden');
+  expect((await receivedInvitations(carol.context)).map((item) => item.id)).not.toContain(pending.id);
+  expect((await projectDetail(alice.context, projectId)).version).toBe(detail.version);
+  expect(await accessVersion(projectId)).toBe(before);
+
+  expect((await write(carol.context, `/api/v1/invitations/${pending.id}/decline`)).status()).toBe(200);
+});

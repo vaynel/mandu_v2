@@ -211,13 +211,16 @@ describe('화면 제공', () => {
 
   it('API와 로그인 경로, 없는 파일에는 화면 파일을 대신 주지 않는다', async () => {
     const instance = await web();
-    for (const url of ['/api/v1/nothing', '/api', '/auth/nothing', '/assets/missing.js', '/healthz/extra.js']) {
+    for (const url of ['/api/v1/nothing', '/api', '/auth/nothing', '/assets/missing.js', '/healthz/extra.js', '/API/v1/me', '//api/v1/me', '/api%2fv1%2fme', '/Auth/login']) {
       const response = await instance.inject({ method: 'GET', url, headers: html });
       expect(response.statusCode, url).toBe(404);
       expect(response.body, url).not.toContain('<div id="root">');
     }
-    const me = await instance.inject({ method: 'GET', url: '/api/v1/me', headers: html });
-    expect(me.statusCode).toBe(401);
+    // 글자를 %XX로 적은 주소는 같은 API 경로로 처리된다.
+    for (const url of ['/api/v1/me', '/%61pi/v1/me']) {
+      const me = await instance.inject({ method: 'GET', url, headers: html });
+      expect(me.statusCode, url).toBe(401);
+    }
   });
 
   it('화면 폴더 밖의 파일이나 숨긴 파일은 내주지 않는다', async () => {
@@ -227,6 +230,18 @@ describe('화면 제공', () => {
       expect(response.body, url).not.toContain('hunter2');
       expect(response.body, url).not.toContain('root:');
     }
+  });
+
+  it('화면 폴더의 경로에 assets가 들어 있어도 화면 파일은 저장하지 않게 한다', async () => {
+    const nested = join(base, 'assets', 'site');
+    mkdirSync(join(nested, 'assets'), { recursive: true });
+    writeFileSync(join(nested, 'index.html'), '<!doctype html><div id="root"></div>');
+    writeFileSync(join(nested, 'assets', 'app-abc123.js'), 'console.log("mandu")');
+    const instance = await app({ MANDU_WEB_DIR: nested });
+
+    expect((await instance.inject({ method: 'GET', url: '/', headers: html })).headers['cache-control']).toBe('no-store');
+    expect((await instance.inject({ method: 'GET', url: '/projects', headers: html })).headers['cache-control']).toBe('no-store');
+    expect((await instance.inject({ method: 'GET', url: '/assets/app-abc123.js' })).headers['cache-control']).toBe('public, max-age=31536000, immutable');
   });
 
   it('화면 폴더를 지정하지 않으면 API만 제공한다', async () => {

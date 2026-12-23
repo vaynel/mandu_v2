@@ -53,7 +53,7 @@ export function listAccounts(connection: pg.ClientConfig = {}): Promise<AccountR
   });
 }
 
-/** 넘긴 항목만 바꾼다. 계정을 정지하면 그 계정의 세션도 함께 지운다. */
+/** 넘긴 항목만 바꾼다. 계정을 정지하면 그 계정의 세션을 지우고 보낸 초대를 닫는다. */
 export function setAccountRights(connection: pg.ClientConfig, accountId: string, rights: AccountRights): Promise<void> {
   return connected(connection, async (client) => {
     await client.query('begin');
@@ -69,7 +69,11 @@ export function setAccountRights(connection: pg.ClientConfig, accountId: string,
       );
       const row = rows[0];
       if (row === undefined) throw new Error('No such account');
-      if (rights.disabled === true) await client.query('delete from mandu.sessions where user_id = $1', [row.id]);
+      if (rights.disabled === true) {
+        await client.query('delete from mandu.sessions where user_id = $1', [row.id]);
+        // 정지된 계정이 보낸 초대는 더 쓸 수 없게 닫는다.
+        await client.query("update mandu.invitations set state = 'canceled', closed_at = now() where invited_by = $1 and state = 'open'", [row.id]);
+      }
       await client.query('commit');
     } catch (error) {
       await client.query('rollback');

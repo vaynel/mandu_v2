@@ -303,3 +303,24 @@ test('운영자는 계정 코드로 프로젝트 생성 권한과 관리 권한�
   await expect(setAccountRights(migratorDb, randomUUID(), { canCreateProjects: true })).rejects.toThrow(/No such account/);
   await expect(setAccountRights(appDb, account.publicId, { isInstallAdmin: true })).rejects.toThrow(/permission denied/);
 });
+
+test('예상 버전을 비워 보내도 버전 확인을 건너뛰지 못한다', async () => {
+  const f = await seed();
+  const accounts = await owner.query<{ id: string; public_id: string }>('select id, public_id from mandu.users where id = any($1)', [[f.alice, f.carol]]);
+  const carolCode = accounts.rows.find((row) => row.id === f.carol)!.public_id;
+  const calls: Array<[string, unknown[]]> = [
+    ['select mandu.change_role($1, $2, $3, null)', [f.aliceProject.publicId, carolCode, 'viewer']],
+    ['select mandu.remove_member($1, $2, null)', [f.aliceProject.publicId, carolCode]],
+    ['select mandu.set_project_state($1, $2, null)', [f.aliceProject.publicId, 'archived']],
+    ['select mandu.set_project_state($1, null, 1)', [f.aliceProject.publicId]],
+  ];
+  for (const [text, params] of calls) {
+    await expect(withScope(app, { userId: f.alice, access: 'write' }, (tx) => tx.query(text, params)), text).rejects.toMatchObject({
+      code: expect.stringMatching(/^MD40[09]$/),
+    });
+  }
+  await expect(
+    withScope(app, { userId: f.carol, access: 'write' }, (tx) => tx.query('select mandu.leave_project($1, null)', [f.aliceProject.publicId])),
+  ).rejects.toMatchObject({ code: 'MD409' });
+  expect(await projectNames(f.carol)).toEqual([f.aliceProject.name]);
+});
