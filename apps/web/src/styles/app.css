@@ -6,7 +6,6 @@
 .projects__account { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .projects__name { overflow: hidden; max-width: 16em; font-size: 13px; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .projects__account .av--me { margin-left: 0; }
-.langsw--inline { display: inline-flex; }
 
 .panel--next { margin-top: 16px; }
 .panel--before { margin-bottom: 16px; }
@@ -40,6 +39,32 @@
 .dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .dialog p { margin: 8px 0 0; font-size: 14px; color: var(--text-2); }
 .dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+/* 프로젝트 틀과 업무 */
+.projects__body--wide { max-width: 1264px; }
+.pagehead__tabs { margin-left: auto; }
+.toolbar__end { margin-left: auto; }
+.quickadd { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.quickadd__input { flex: 1; max-width: none; height: 36px; }
+.panel__body--add { padding: 12px 16px; border-top: 1px solid var(--line); }
+.panel__body--add .quickadd { margin: 0; }
+.tasklist__sub { margin-left: 8px; }
+.card .pop--menu { left: auto; right: 8px; top: 36px; min-width: 216px; }
+
+.taskhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; }
+.taskhead__title { font-size: 18px; font-weight: 700; line-height: 1.4; }
+.taskhead__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.taskmeta { margin: 0 0 16px; font-size: 12px; color: var(--text-3); }
+.taskmeta a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+.notice--quiet { background: var(--sunken, rgba(24, 24, 27, 0.05)); color: var(--text-2); }
+fieldset.plain { min-width: 0; margin: 0; padding: 0; border: 0; }
+.inp--wide { max-width: none; }
+.frow__ctl.field { justify-items: stretch; }
+.field textarea { resize: vertical; font: inherit; }
+.field textarea:disabled, .inp:disabled { background: var(--sunken, rgba(24, 24, 27, 0.04)); color: var(--text-2); }
+.form__actions--page { margin: 16px 0 0; }
+.dialog__field { margin-top: 16px; }
+.dialog__field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 
 @media (max-width: 900px) {
   /* 열이 셋뿐이라 좁은 화면에서도 옆으로 밀지 않고 한 화면에 담는다. */

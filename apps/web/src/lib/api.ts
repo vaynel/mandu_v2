@@ -45,6 +45,58 @@ export interface SentInvitation {
   expiresAt: string;
 }
 
+export type TaskStatus = 'todo' | 'active' | 'review' | 'done' | 'canceled';
+export type Priority = 'urgent' | 'high' | 'normal' | 'low';
+
+export interface Person {
+  id: string;
+  displayName: string;
+}
+
+export interface TaskCard {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  priority: Priority;
+  owner: Person | null;
+  start: string | null;
+  due: string | null;
+  parentId: string | null;
+  reviewRequired: boolean;
+  docsRequired: boolean;
+  version: number;
+  subtasks: { total: number; open: number };
+}
+
+export interface TaskDetail extends TaskCard {
+  projectId: string;
+  goal: string;
+  criteria: string;
+  statusReason: string | null;
+  createdBy: Person | null;
+  createdAt: string;
+  updatedAt: string;
+  parent: { id: string; title: string } | null;
+  children: TaskCard[];
+  canEdit: boolean;
+  canManage: boolean;
+}
+
+/** 수정할 때 보낼 수 있는 항목. 넘긴 것만 바뀐다. */
+export interface TaskChanges {
+  title?: string;
+  goal?: string;
+  criteria?: string;
+  ownerId?: string | null;
+  priority?: Priority;
+  start?: string | null;
+  due?: string | null;
+  reviewRequired?: boolean;
+  docsRequired?: boolean;
+  status?: Exclude<TaskStatus, 'canceled'>;
+  before?: string | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -79,9 +131,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** 상태를 바꾸는 요청. 새로 만드는 요청의 예상 버전은 0이다. */
-function write<T>(path: string, params: Record<string, unknown> = {}, expectedVersion = 0): Promise<T> {
+function write<T>(path: string, params: object = {}, expectedVersion = 0, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
   return request<T>(path, {
-    method: 'POST',
+    method,
     headers: { accept: 'application/json', 'content-type': 'application/json' },
     body: JSON.stringify({ update: { operationId: crypto.randomUUID(), expectedVersion }, params }),
   });
@@ -89,6 +141,7 @@ function write<T>(path: string, params: Record<string, unknown> = {}, expectedVe
 
 const project = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 const invitation = (id: string) => `/api/v1/invitations/${encodeURIComponent(id)}`;
+const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
 export const api = {
   me: () => request<{ user: Me }>('/api/v1/me').then((body) => body.user),
@@ -113,6 +166,17 @@ export const api = {
   leave: (projectId: string, version: number) => write<object>(`${project(projectId)}/leave`, {}, version),
   archive: (projectId: string, version: number) => write<object>(`${project(projectId)}/archive`, {}, version),
   restore: (projectId: string, version: number) => write<object>(`${project(projectId)}/restore`, {}, version),
+
+  tasks: (projectId: string) => request<{ tasks: TaskCard[] }>(`${project(projectId)}/tasks`).then((body) => body.tasks),
+  task: (id: string) => request<{ task: TaskDetail }>(task(id)).then((body) => body.task),
+  createTask: (projectId: string, params: { title: string; parentId?: string }) =>
+    write<{ task: TaskDetail }>(`${project(projectId)}/tasks`, params).then((body) => body.task),
+  updateTask: (target: { id: string; version: number }, changes: TaskChanges) =>
+    write<{ task: TaskDetail }>(task(target.id), changes, target.version, 'PATCH').then((body) => body.task),
+  cancelTask: (target: { id: string; version: number }, reason: string) =>
+    write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
+  reopenTask: (target: { id: string; version: number }, reason: string) =>
+    write<{ task: TaskDetail }>(`${task(target.id)}/reopen`, { reason }, target.version).then((body) => body.task),
 
   logout: () => request<{ redirectTo: string }>('/auth/logout', { method: 'POST' }).then((body) => body.redirectTo),
 };

@@ -53,6 +53,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       date: (iso) => dates.format(new Date(iso)),
       errorText: (error) => {
         const code = error instanceof ApiError ? error.code : 'unknown';
+        // 서버가 거절 사유를 고정된 이름으로 알려 주면 그 문구를 쓴다.
+        if (error instanceof ApiError && code === 'invalid_request') {
+          const reason = `reason.${error.message}` as MessageKey;
+          if (reason in catalogs[lang]) return t(reason);
+        }
         const key = `error.${code}` as MessageKey;
         return key in catalogs[lang] ? t(key) : t('error.unknown');
       },

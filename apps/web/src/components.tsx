@@ -10,20 +10,6 @@ export function BrandMark() {
   );
 }
 
-export function LangSwitch({ floating = false }: { floating?: boolean }) {
-  const { lang, setLang, t } = useI18n();
-  return (
-    <div className={floating ? 'langsw langsw--float' : 'langsw langsw--inline'} role="group" aria-label={t('lang.label')}>
-      <button type="button" aria-pressed={lang === 'ko'} onClick={() => setLang('ko')} translate="no">
-        한국어
-      </button>
-      <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')} translate="no">
-        EN
-      </button>
-    </div>
-  );
-}
-
 /** 이름의 첫 글자로 만든 표시. 이름이 비어 있으면 물음표를 쓴다. */
 export function initial(name: string): string {
   const first = [...name.trim()][0];

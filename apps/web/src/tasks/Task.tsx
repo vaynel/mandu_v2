@@ -1,0 +1,423 @@
+import { ChevronLeft } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { LoadState, useLoad, useToast } from '../components.js';
+import { api, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
+import { useI18n } from '../lib/i18n.js';
+import type { MessageKey } from '../lib/messages.js';
+import { onLinkClick } from '../lib/router.js';
+import { moves, todayIn } from './rules.js';
+import { Due, moveLabel, Owner, QuickAdd } from './Tasks.js';
+
+const PRIORITIES: Priority[] = ['urgent', 'high', 'normal', 'low'];
+
+interface Draft {
+  title: string;
+  goal: string;
+  criteria: string;
+  ownerId: string;
+  priority: Priority;
+  start: string;
+  due: string;
+  reviewRequired: boolean;
+  docsRequired: boolean;
+}
+
+function draftOf(task: TaskDetail): Draft {
+  return {
+    title: task.title,
+    goal: task.goal,
+    criteria: task.criteria,
+    ownerId: task.owner?.id ?? '',
+    priority: task.priority,
+    start: task.start ?? '',
+    due: task.due ?? '',
+    reviewRequired: task.reviewRequired,
+    docsRequired: task.docsRequired,
+  };
+}
+
+/** 저장할 때 바뀐 항목만 보낸다. 같은 업무의 다른 항목을 남이 고친 것을 덮어쓰지 않기 위해서다. */
+export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
+  const before = draftOf(task);
+  const changes: TaskChanges = {};
+  if (draft.title.trim() !== before.title) changes.title = draft.title.trim();
+  if (draft.goal !== before.goal) changes.goal = draft.goal;
+  if (draft.criteria !== before.criteria) changes.criteria = draft.criteria;
+  if (draft.ownerId !== before.ownerId) changes.ownerId = draft.ownerId === '' ? null : draft.ownerId;
+  if (draft.priority !== before.priority) changes.priority = draft.priority;
+  if (draft.start !== before.start) changes.start = draft.start === '' ? null : draft.start;
+  if (draft.due !== before.due) changes.due = draft.due === '' ? null : draft.due;
+  if (draft.reviewRequired !== before.reviewRequired) changes.reviewRequired = draft.reviewRequired;
+  if (draft.docsRequired !== before.docsRequired) changes.docsRequired = draft.docsRequired;
+  return changes;
+}
+
+/** 업무 상세: 내용, 담당과 일정, 상태 이동, 하위 업무, 취소와 다시 열기. */
+export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
+  const { t, date, errorText } = useI18n();
+  const toast = useToast();
+  const { result, reload } = useLoad(() => api.task(taskId), taskId);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reasonFor, setReasonFor] = useState<'cancel' | 'reopen' | null>(null);
+  const ids = { title: useId(), goal: useId(), criteria: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
+  const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
+
+  const task = result.state === 'ready' ? result.data : null;
+  // 서버에서 새로 읽을 때마다 입력란을 그 내용으로 맞춘다.
+  const loaded = task === null ? '' : `${task.id}:${task.version}`;
+  useEffect(() => {
+    if (task !== null) setDraft(draftOf(task));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 버전이 바뀔 때만 다시 맞춘다
+  }, [loaded]);
+
+  const back = (
+    <p className="backlink">
+      <a href={`/projects/${project.id}`} onClick={onLinkClick}>
+        <ChevronLeft className="ic" aria-hidden="true" />
+        {t('task.back')}
+      </a>
+    </p>
+  );
+  if (task === null || draft === null) {
+    return (
+      <>
+        {back}
+        {result.state === 'ready' ? null : <LoadState result={result} retry={() => void reload()} />}
+      </>
+    );
+  }
+
+  const open = task.status !== 'done' && task.status !== 'canceled';
+  const editable = task.canEdit && open;
+  // 책임자는 열람자가 아닌 구성원 가운데서 고른다.
+  const owners = project.members.filter((member) => member.role !== 'viewer');
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
+
+  /** 요청 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었거나 거절되면 이유를 알리고 최신 내용을 보여 준다. */
+  async function send(run: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    try {
+      await run();
+      toast(done);
+    } catch (error) {
+      toast(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+    await reload();
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const changes = changesOf(task!, draft!);
+    if (Object.keys(changes).length === 0) {
+      toast(t('task.unchanged'));
+      return;
+    }
+    await send(() => api.updateTask(task!, changes), t('task.saved'));
+  }
+
+  return (
+    <>
+      {back}
+      <div className="taskhead">
+        <h2 className="taskhead__title">{task.title}</h2>
+        <span className={`tag ${task.status === 'done' ? 'tag--ok' : task.status === 'canceled' ? 'tag--line' : ''}`}>{t(`status.${task.status}` as MessageKey)}</span>
+        {editable ? (
+          <div className="taskhead__actions" role="group" aria-label={t('task.status.label')}>
+            {moves(task).map((status) => (
+              <button
+                key={status}
+                className={status === 'done' || (task.status === 'todo' && status === 'active') ? 'btn btn--primary' : 'btn'}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void send(
+                    // 저장하지 않은 입력이 있으면 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
+                    () => api.updateTask(task, { ...changesOf(task, draft), status }),
+                    t('task.moved', { title: task.title, status: t(`status.${status}` as MessageKey) }),
+                  )
+                }
+              >
+                {t(moveLabel(task.status, status))}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <p className="taskmeta">
+        {task.createdBy === null ? null : t('task.meta', { name: task.createdBy.displayName, date: date(task.createdAt) })}
+        {task.parent === null ? null : (
+          <>
+            {' · '}
+            {t('task.parent')}:{' '}
+            <a href={`/projects/${project.id}/tasks/${task.parent.id}`} onClick={onLinkClick}>
+              {task.parent.title}
+            </a>
+          </>
+        )}
+      </p>
+      {task.statusReason === null || open ? null : (
+        <p className="notice" role="note">
+          {t('task.statusReason', { reason: task.statusReason })}
+        </p>
+      )}
+      {task.canEdit || !open ? null : (
+        <p className="notice notice--quiet" role="note">
+          {t('task.readonly')}
+        </p>
+      )}
+
+      <form onSubmit={(event) => void save(event)} noValidate>
+        <fieldset className="plain" disabled={!editable || busy}>
+          <section className="panel formpanel" aria-labelledby="task-detail-title">
+            <header className="panel__head">
+              <h3 id="task-detail-title">{t('task.section.detail')}</h3>
+            </header>
+            <div className="panel__body form">
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.title}>
+                  {t('task.field.title')}
+                </label>
+                <div className="frow__ctl">
+                  <input id={ids.title} className="inp inp--wide" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => set('title', event.target.value)} />
+                </div>
+              </div>
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.goal}>
+                  {t('task.field.goal')}
+                </label>
+                <div className="frow__ctl field">
+                  <textarea id={ids.goal} rows={3} value={draft.goal} maxLength={10000} onChange={(event) => set('goal', event.target.value)} />
+                  <small>{t('task.field.goal.hint')}</small>
+                </div>
+              </div>
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.criteria}>
+                  {t('task.field.criteria')}
+                </label>
+                <div className="frow__ctl field">
+                  <textarea id={ids.criteria} rows={3} value={draft.criteria} maxLength={10000} onChange={(event) => set('criteria', event.target.value)} />
+                  <small>{t('task.field.criteria.hint')}</small>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="panel formpanel panel--next" aria-labelledby="task-plan-title">
+            <header className="panel__head">
+              <h3 id="task-plan-title">{t('task.section.plan')}</h3>
+            </header>
+            <div className="panel__body form form--cols">
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.owner}>
+                  {t('task.field.owner')}
+                </label>
+                <div className="frow__ctl">
+                  <select id={ids.owner} className="inp" value={draft.ownerId} onChange={(event) => set('ownerId', event.target.value)}>
+                    <option value="">{t('task.owner.none')}</option>
+                    {owners.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.displayName}
+                      </option>
+                    ))}
+                    {/* 프로젝트를 떠난 사람이 책임자로 남아 있으면 그 이름도 보여 준다. */}
+                    {task.owner !== null && !owners.some((member) => member.id === task.owner!.id) ? <option value={task.owner.id}>{task.owner.displayName}</option> : null}
+                  </select>
+                </div>
+              </div>
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.priority}>
+                  {t('task.field.priority')}
+                </label>
+                <div className="frow__ctl">
+                  <select id={ids.priority} className="inp" value={draft.priority} onChange={(event) => set('priority', event.target.value as Priority)}>
+                    {PRIORITIES.map((priority) => (
+                      <option key={priority} value={priority}>
+                        {t(`priority.${priority}` as MessageKey)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.start}>
+                  {t('task.field.start')}
+                </label>
+                <div className="frow__ctl">
+                  <input id={ids.start} className="inp" type="date" value={draft.start} max={draft.due === '' ? undefined : draft.due} onChange={(event) => set('start', event.target.value)} />
+                </div>
+              </div>
+              <div className="frow">
+                <label className="frow__label" htmlFor={ids.due}>
+                  {t('task.field.due')}
+                </label>
+                <div className="frow__ctl">
+                  <input id={ids.due} className="inp" type="date" value={draft.due} min={draft.start === '' ? undefined : draft.start} onChange={(event) => set('due', event.target.value)} />
+                </div>
+              </div>
+              <label className="chk">
+                <input type="checkbox" checked={draft.reviewRequired} onChange={(event) => set('reviewRequired', event.target.checked)} />
+                <span>
+                  {t('task.field.review')}
+                  <small>{t('task.field.review.hint')}</small>
+                </span>
+              </label>
+              <label className="chk">
+                <input type="checkbox" checked={draft.docsRequired} onChange={(event) => set('docsRequired', event.target.checked)} />
+                <span>
+                  {t('task.field.docs')}
+                  <small>{t('task.field.docs.hint')}</small>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          {editable ? (
+            <p className="form__actions form__actions--page">
+              <button className="btn btn--primary" type="submit">
+                {t('task.save')}
+              </button>
+            </p>
+          ) : null}
+        </fieldset>
+      </form>
+
+      {task.parentId === null ? (
+        <section className="panel panel--next" aria-labelledby="task-sub-title">
+          <header className="panel__head">
+            <h3 id="task-sub-title">{t('task.subtasks.title')}</h3>
+            {task.children.length === 0 ? null : (
+              <span className="panel__note">
+                {task.subtasks.total - task.subtasks.open}/{task.subtasks.total}
+              </span>
+            )}
+          </header>
+          {task.children.length === 0 ? (
+            <div className="panel__body emptynote">
+              <p>{t('task.subtasks.empty')}</p>
+            </div>
+          ) : (
+            <ul className="rows">
+              {task.children.map((child) => (
+                <li key={child.id}>
+                  <a href={`/projects/${project.id}/tasks/${child.id}`} onClick={onLinkClick}>
+                    <span className="rows__main">
+                      <strong>{child.title}</strong>
+                      <small>{t(`status.${child.status}` as MessageKey)}</small>
+                    </span>
+                    <Owner task={child} />
+                    <span className="count">
+                      <Due task={child} today={today} />
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {editable ? (
+            <div className="panel__body panel__body--add">
+              <QuickAdd projectId={project.id} parentId={task.id} onAdded={() => void reload()} />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {task.canManage ? (
+        <p className="leave">
+          {open ? (
+            <button className="btn btn--quiet btn--stop" type="button" disabled={busy} onClick={() => setReasonFor('cancel')}>
+              {t('task.cancel')}
+            </button>
+          ) : (
+            <button className="btn" type="button" disabled={busy} onClick={() => setReasonFor('reopen')}>
+              {t('task.reopen')}
+            </button>
+          )}
+        </p>
+      ) : null}
+
+      {reasonFor === null ? null : (
+        <ReasonDialog
+          kind={reasonFor}
+          onClose={() => setReasonFor(null)}
+          onSubmit={(reason) => {
+            const kind = reasonFor;
+            setReasonFor(null);
+            void send(() => (kind === 'cancel' ? api.cancelTask(task, reason) : api.reopenTask(task, reason)), t(kind === 'cancel' ? 'task.canceled' : 'task.reopened'));
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** 취소하거나 다시 열 때 사유를 받는다. */
+function ReasonDialog({ kind, onClose, onSubmit }: { kind: 'cancel' | 'reopen'; onClose(): void; onSubmit(reason: string): void }) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLDialogElement>(null);
+  const inputId = useId();
+  const errorId = useId();
+  const [reason, setReason] = useState('');
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    if (ref.current !== null && !ref.current.open) ref.current.showModal();
+  }, []);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (reason.trim() === '') {
+      setMissing(true);
+      return;
+    }
+    onSubmit(reason.trim());
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby="reason-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <form onSubmit={submit} noValidate>
+        <h2 id="reason-title">{t(kind === 'cancel' ? 'task.cancel.title' : 'task.reopen.title')}</h2>
+        <p>{t(kind === 'cancel' ? 'task.cancel.body' : 'task.reopen.body')}</p>
+        <div className="field dialog__field">
+          <label htmlFor={inputId}>{t('task.reason')}</label>
+          <textarea
+            id={inputId}
+            rows={3}
+            value={reason}
+            maxLength={2000}
+            autoFocus
+            aria-invalid={missing}
+            aria-describedby={missing ? errorId : undefined}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setMissing(false);
+            }}
+          />
+          {missing ? (
+            <p className="formerror" id={errorId} role="alert">
+              {t('task.reason.required')}
+            </p>
+          ) : null}
+        </div>
+        <div className="dialog__actions">
+          <button className="btn" type="button" onClick={onClose}>
+            {t('confirm.cancel')}
+          </button>
+          <button className={kind === 'cancel' ? 'btn btn--danger' : 'btn btn--primary'} type="submit">
+            {t(kind === 'cancel' ? 'task.cancel' : 'task.reopen')}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

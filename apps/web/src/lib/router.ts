@@ -30,13 +30,23 @@ export function onLinkClick(event: { button: number; metaKey: boolean; ctrlKey: 
   navigate(event.currentTarget.pathname);
 }
 
-export type Route = { page: 'projects' } | { page: 'project'; id: string } | { page: 'not-found' };
+export type ProjectView = 'board' | 'list' | 'members';
+export type Route =
+  | { page: 'projects' }
+  | { page: 'settings' }
+  | { page: 'project'; id: string; view: ProjectView }
+  | { page: 'task'; id: string; taskId: string }
+  | { page: 'not-found' };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '/projects') return { page: 'projects' };
-  const project = /^\/projects\/([^/]+)\/?$/.exec(path)?.[1];
-  if (project !== undefined && UUID.test(project)) return { page: 'project', id: project };
+  if (path === '/settings') return { page: 'settings' };
+  const [, root, project, section, item, ...rest] = path.replace(/\/+$/, '').split('/');
+  if (root !== 'projects' || project === undefined || !UUID.test(project) || rest.length > 0) return { page: 'not-found' };
+  if (section === undefined) return { page: 'project', id: project, view: 'board' };
+  if (item === undefined && (section === 'list' || section === 'members')) return { page: 'project', id: project, view: section };
+  if (section === 'tasks' && item !== undefined && UUID.test(item)) return { page: 'task', id: project, taskId: item };
   return { page: 'not-found' };
 }

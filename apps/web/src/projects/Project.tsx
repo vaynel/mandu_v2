@@ -1,10 +1,10 @@
-import { ChevronLeft, Clock } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
-import { initial, LoadState, useConfirm, useLoad, useToast } from '../components.js';
+import { initial, useConfirm, useLoad, useToast } from '../components.js';
 import { api, ApiError, type GrantableRole, type Me, type Member, type ProjectDetail, type Role, type SentInvitation } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
-import { navigate, onLinkClick } from '../lib/router.js';
+import { navigate } from '../lib/router.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -15,28 +15,21 @@ function grantable(role: Role): GrantableRole[] {
   return [];
 }
 
-/** 프로젝트 화면. 업무와 Wiki가 생기기 전까지는 구성원과 초대를 다룬다. */
-export function Project({ me, projectId }: { me: Me; projectId: string }) {
+/** 구성원과 초대, 보관. 프로젝트 틀(ProjectLayout) 안에서 그린다. */
+export function Members({ me, project, onChanged }: { me: Me; project: ProjectDetail; onChanged(): Promise<void> }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
   const { ask, dialog } = useConfirm();
-  const { result, reload } = useLoad(async () => {
-    const project = await api.project(projectId);
-    // 보낸 초대는 소유자와 관리자만 볼 수 있다.
-    const sent = grantable(project.role).length > 0 ? await api.sentInvitations(projectId) : [];
-    return { project, sent };
-  }, projectId);
+  // 보낸 초대는 소유자와 관리자만 볼 수 있다.
+  const { result, reload: reloadSent } = useLoad(
+    async () => (grantable(project.role).length > 0 ? api.sentInvitations(project.id) : []),
+    `${project.id}:${project.role}`,
+  );
   const [busy, setBusy] = useState(false);
-
-  if (result.state !== 'ready') {
-    return (
-      <>
-        <BackLink />
-        <LoadState result={result} retry={() => void reload()} />
-      </>
-    );
-  }
-  const { project, sent } = result.data;
+  const sent: SentInvitation[] = result.state === 'ready' ? result.data : [];
+  const reload = async () => {
+    await Promise.all([onChanged(), reloadSent()]);
+  };
   const roles = grantable(project.role);
   const editable = project.state === 'active';
 
@@ -82,21 +75,6 @@ export function Project({ me, projectId }: { me: Me; projectId: string }) {
 
   return (
     <>
-      <BackLink />
-      <div className="pagehead">
-        <span className="switcher__glyph switcher__glyph--lg" aria-hidden="true">
-          {initial(project.name)}
-        </span>
-        <h1>{project.name}</h1>
-        <span className="tag">{t(`role.${project.role}` as MessageKey)}</span>
-        {project.state === 'archived' ? <span className="tag tag--line">{t('projects.archived')}</span> : null}
-      </div>
-      {project.state === 'archived' ? (
-        <p className="notice" role="note">
-          {t('project.archived.note')}
-        </p>
-      ) : null}
-
       <section className="panel" aria-labelledby="members-title">
         <header className="panel__head">
           <h2 id="members-title">{t('members.title')}</h2>
@@ -178,15 +156,6 @@ export function Project({ me, projectId }: { me: Me; projectId: string }) {
         />
       ) : null}
 
-      <section className="panel panel--next" aria-labelledby="pending-title">
-        <header className="panel__head">
-          <h2 id="pending-title">{t('project.pending.title')}</h2>
-        </header>
-        <div className="panel__body emptynote">
-          <p>{t('project.pending.body')}</p>
-        </div>
-      </section>
-
       {project.role === 'owner' ? (
         <section className="panel formpanel panel--next" aria-labelledby="archive-title">
           <header className="panel__head">
@@ -224,18 +193,6 @@ export function Project({ me, projectId }: { me: Me; projectId: string }) {
       )}
       {dialog}
     </>
-  );
-}
-
-function BackLink() {
-  const { t } = useI18n();
-  return (
-    <p className="backlink">
-      <a href="/" onClick={onLinkClick}>
-        <ChevronLeft className="ic" aria-hidden="true" />
-        {t('project.back')}
-      </a>
-    </p>
   );
 }
 
