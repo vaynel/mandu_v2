@@ -518,7 +518,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           {requesting ? (
             <div className="requestbar">
               <label htmlFor={noteId}>{t('requests.note.own')}</label>
-              <input id={noteId} className="inp" form={formId} value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} onChange={(event) => setRequestNote(event.target.value)} />
+              <textarea id={noteId} className="inp requests__input" form={formId} rows={3} value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} onChange={(event) => setRequestNote(event.target.value)} />
               <button className="btn btn--primary" type="submit" form={formId}>
                 {t('requests.send')}
               </button>
