@@ -324,3 +324,27 @@ test('예상 버전을 비워 보내도 버전 확인을 건너뛰지 못한다'
   ).rejects.toMatchObject({ code: 'MD409' });
   expect(await projectNames(f.carol)).toEqual([f.aliceProject.name]);
 });
+
+test('업무 함수는 형식이 어긋난 인자를 받지 않는다', async () => {
+  const f = await seed();
+  const created = await withScope(app, { userId: f.alice, access: 'write' }, (tx) =>
+    tx.query<{ id: string }>('select mandu.create_task($1, $2) as id', [f.aliceProject.publicId, JSON.stringify({ title: '형식 시험' })]),
+  );
+  const taskId = created.rows[0]!.id;
+  const calls: Array<[string, unknown[]]> = [
+    // 다시 열지 취소할지 알 수 없는 요청.
+    ['select mandu.close_or_reopen_task($1, 1, $2, null)', [taskId, '사유']],
+    // 객체가 아닌 변경, 빈 변경.
+    ['select mandu.update_task($1, 1, $2)', [taskId, '"title"']],
+    ['select mandu.update_task($1, 1, $2)', [taskId, '[]']],
+    ['select mandu.update_task($1, 1, $2)', [taskId, '{}']],
+    // 참·거짓이 아닌 값.
+    ['select mandu.update_task($1, 1, $2)', [taskId, '{"reviewRequired":"x"}']],
+    ['select mandu.update_task($1, 1, $2)', [taskId, '{"docsRequired":1}']],
+    // 너무 긴 목표.
+    ['select mandu.create_task($1, $2)', [f.aliceProject.publicId, JSON.stringify({ title: '긴 목표', goal: 'x'.repeat(10001) })]],
+  ];
+  for (const [text, params] of calls) {
+    await expect(withScope(app, { userId: f.alice, access: 'write' }, (tx) => tx.query(text, params)), `${text} ${String(params[1]).slice(0, 30)}`).rejects.toMatchObject({ code: 'MD400' });
+  }
+});

@@ -553,8 +553,10 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await actions.getByRole('button', { name: '시작' }).click();
   await actions.getByRole('button', { name: '다음 단계: 작업' }).click();
   await actions.getByRole('button', { name: '다음 단계: 리뷰' }).click();
-  await actions.getByRole('button', { name: '통과하고 완료' }).click();
-  await expect(page.getByRole('status')).toContainText('끝나지 않은 하위 업무가 있어 완료할 수 없습니다');
+  // 하위 업무가 남아 있으면 완료 버튼을 내놓지 않고 이유를 알려 준다. 되돌리는 것은 할 수 있다.
+  await expect(page.getByRole('note').filter({ hasText: '끝나지 않은 하위 업무가 있어 완료할 수 없습니다' })).toBeVisible();
+  await expect(actions.getByRole('button', { name: '통과하고 완료' })).toHaveCount(0);
+  await expect(actions.getByRole('button')).toHaveCount(1);
 
   // 칸반에는 상위 업무만 카드로 나오고 하위 업무는 진행 수로 보인다. 목록에서는 상위 업무 아래에 들여 쓴다.
   await page.getByRole('link', { name: '업무 목록' }).click();

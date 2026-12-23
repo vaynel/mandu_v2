@@ -443,3 +443,112 @@ test('목록의 업무마다 내가 고칠 수 있는지 알려 준다', async (
   expect((await write(t.alice.context, `/api/v1/projects/${t.projectId}/archive`, {}, { expectedVersion: project.version })).status()).toBe(200);
   expect(Object.values(await editable(t.alice))).toEqual([false, false, false]);
 });
+
+/** 리뷰 필수 업무를 코드 리뷰 단계까지 올린다. 캐럴이 책임자이고 캐럴이 리뷰를 요청한다. */
+async function atCodeReview(t: Team): Promise<Task> {
+  let task = await createTask(t.alice.context, t.projectId, { title: `리뷰 대기 ${randomUUID().slice(0, 6)}`, ownerId: t.carol.me.id, reviewRequired: true });
+  task = await changed(await patch(t.carol.context, task, { status: 'active' }));
+  for (let step = 0; step < 3; step += 1) task = await changed(await next(t.carol.context, task));
+  expect(at(task)).toBe('review');
+  return task;
+}
+
+test('책임자를 바꾸는 방법으로는 자기 코드 리뷰를 통과시킬 수 없다', async () => {
+  const t = await team();
+  let task = await atCodeReview(t);
+
+  // 같은 요청에서 책임자를 바꾸거나 비우면서 통과시키려는 시도.
+  for (const ownerId of [t.bob.me.id, null]) {
+    const response = await patch(t.carol.context, task, { step: 'next', ownerId });
+    expect(response.status(), await response.text()).toBe(400);
+  }
+  // 시작한 리뷰 필수 업무의 책임자는 소유자와 관리자만 바꾼다.
+  expect(await reason(await patch(t.carol.context, task, { ownerId: t.bob.me.id }), 400, 'invalid_request')).toBe('task.owner_locked');
+  expect(at((await listTasks(t.alice.context, t.projectId)).find((item) => item.id === task.id)!)).toBe('review');
+
+  // 관리자가 책임자를 바꿔 줘도, 리뷰를 요청한 사람은 그 리뷰를 통과시킬 수 없다.
+  task = await changed(await patch(t.bob.context, task, { ownerId: t.bob.me.id }));
+  expect(await reason(await next(t.carol.context, task), 400, 'invalid_request')).toBe('task.review_by_other');
+  // 새 책임자 본인도 통과시킬 수 없다.
+  expect(await reason(await next(t.bob.context, task), 400, 'invalid_request')).toBe('task.review_by_other');
+  // 책임자도 요청자도 아닌 사람이 통과시킨다.
+  task = await changed(await next(t.alice.context, task));
+  expect(at(task)).toBe('doc');
+});
+
+test('리뷰 필수는 맡은 사람이 끌 수 없다', async () => {
+  const t = await team();
+  const task = await createTask(t.alice.context, t.projectId, { title: '리뷰를 끄려는 업무', ownerId: t.carol.me.id, reviewRequired: true });
+
+  expect(await reason(await patch(t.carol.context, task, { reviewRequired: false }), 400, 'invalid_request')).toBe('task.review_off_by_admin');
+  expect(await reason(await patch(t.carol.context, task, { reviewRequired: false, status: 'active' }), 400, 'invalid_request')).toBe('task.review_off_by_admin');
+  // 소유자와 관리자는 시작 전에 끌 수 있고, 구성원도 켜는 것은 할 수 있다.
+  const off = await changed(await patch(t.bob.context, task, { reviewRequired: false }));
+  expect(off.steps).toHaveLength(3);
+  expect((await changed(await patch(t.carol.context, off, { reviewRequired: true }))).steps).toHaveLength(7);
+});
+
+test('남의 업무 아래에는 하위 업무를 만들 수 없다', async () => {
+  const t = await team();
+  const byAlice = await createTask(t.alice.context, t.projectId, { title: '앨리스의 상위 업무', ownerId: t.alice.me.id });
+  const byCarol = await createTask(t.carol.context, t.projectId, { title: '캐럴의 상위 업무' });
+
+  // 남이 끼워 넣은 필수 하위 업무가 그 업무의 완료를 막는 일이 없게 한다.
+  await expectError(await write(t.carol.context, `/api/v1/projects/${t.projectId}/tasks`, { title: '끼워 넣은 하위 업무', parentId: byAlice.id }), 403, 'forbidden');
+  await createTask(t.carol.context, t.projectId, { title: '내 하위 업무', parentId: byCarol.id });
+  await createTask(t.bob.context, t.projectId, { title: '관리자가 넣은 하위 업무', parentId: byAlice.id });
+  const parent = (await listTasks(t.alice.context, t.projectId)).find((item) => item.id === byAlice.id)!;
+  expect(parent.subtasks.total).toBe(1);
+});
+
+test('고칠 수 없는 사람은 아무것도 바꾸지 않는 요청으로도 버전을 올릴 수 없다', async () => {
+  const t = await team();
+  let task = await createTask(t.alice.context, t.projectId, { title: '앨리스의 업무', ownerId: t.alice.me.id });
+  await expectError(await patch(t.carol.context, task, { status: 'todo' }), 403, 'forbidden');
+  task = await changed(await patch(t.alice.context, task, { status: 'active' }));
+  await expectError(await patch(t.carol.context, task, { status: 'active' }), 403, 'forbidden');
+  // 고칠 수 있는 사람이 보내도 바뀌는 것이 없으면 저장하지 않는다.
+  expect(await reason(await patch(t.alice.context, task, { status: 'active' }), 400, 'invalid_request')).toBe('task.no_changes');
+  expect((await listTasks(t.alice.context, t.projectId))[0]!.version).toBe(task.version);
+});
+
+test('끝난 업무는 고칠 수 없다고 알려 주고, 순서를 아무리 바꿔도 순서가 흐트러지지 않는다', async () => {
+  const t = await team();
+  let done = await createTask(t.alice.context, t.projectId, { title: '끝낼 업무', ownerId: t.alice.me.id });
+  done = await changed(await patch(t.alice.context, done, { status: 'active' }));
+  for (let step = 0; step < 3; step += 1) done = await changed(await next(t.alice.context, done));
+  expect([done.status, done.canEdit, done.canAdvance]).toEqual(['done', false, false]);
+
+  let a = await createTask(t.alice.context, t.projectId, { title: 'A' });
+  let b = await createTask(t.alice.context, t.projectId, { title: 'B' });
+  await createTask(t.alice.context, t.projectId, { title: 'C' });
+  // A와 B를 번갈아 서로의 앞으로 옮긴다. 자리 값의 간격이 바닥나도 순서가 유지돼야 한다.
+  for (let round = 0; round < 60; round += 1) {
+    if (round % 2 === 0) b = await changed(await patch(t.alice.context, b, { before: a.id }));
+    else a = await changed(await patch(t.alice.context, a, { before: b.id }));
+  }
+  const titles = (await listTasks(t.alice.context, t.projectId)).filter((item) => item.status === 'todo').map((item) => item.title);
+  expect(titles).toEqual(['A', 'B', 'C']);
+  const positions = await harness.owner.query<{ position: number }>(
+    "select k.position from mandu.tasks k join mandu.projects p on p.id = k.project_id where p.public_id = $1 and k.status = 'todo'",
+    [t.projectId],
+  );
+  expect(new Set(positions.rows.map((row) => row.position)).size).toBe(3);
+});
+
+test('형식이 어긋난 값은 서버 오류가 아니라 요청 오류로 거절한다', async () => {
+  const t = await team();
+  const task = await createTask(t.alice.context, t.projectId, { title: '형식 시험' });
+  const send = (data: unknown) => t.alice.context.patch(`/api/v1/tasks/${task.id}`, { headers: { origin: apiUrl }, data });
+  const update = { operationId: randomUUID(), expectedVersion: 1 };
+
+  await expectError(await send({ update: { ...update, expectedVersion: 1e30 }, params: { title: '큰 버전' } }), 400, 'invalid_request');
+  await expectError(await send({ update: { ...update, expectedVersion: 9223372036854775808 }, params: { title: '넘치는 버전' } }), 400, 'invalid_request');
+  // 짝이 맞지 않는 글자 조각은 저장할 수 없다.
+  const broken = await t.alice.context.patch(`/api/v1/tasks/${task.id}`, {
+    headers: { origin: apiUrl, 'content-type': 'application/json' },
+    data: `{"update":{"operationId":"${randomUUID()}","expectedVersion":1},"params":{"title":"\\ud800"}}`,
+  });
+  await expectError(broken, 400, 'invalid_request');
+  expect((await listTasks(t.alice.context, t.projectId))[0]).toMatchObject({ title: '형식 시험', version: 1 });
+});

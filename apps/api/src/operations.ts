@@ -31,7 +31,8 @@ export function writeBody(kind: 'create' | 'change', params: { required?: string
         required: ['operationId', 'expectedVersion'],
         properties: {
           operationId: { type: 'string', pattern: UUID },
-          expectedVersion: kind === 'create' ? { const: 0 } : { type: 'integer', minimum: 1 },
+          // 버전은 DB의 정수 범위 안에서만 받는다.
+          expectedVersion: kind === 'create' ? { const: 0 } : { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
         },
       },
       params: { type: 'object', additionalProperties: false, required: params.required ?? [], properties: params.properties ?? {} },

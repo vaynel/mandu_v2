@@ -7,7 +7,7 @@ import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Calendar } from './Calendar.js';
 import { activeCount, type DueFilter, EMPTY, type Filters, matchTask, parseFilters, toSearch } from './filters.js';
-import { type Action, actionsOf, COLUMNS, daysLate, type Movable, todayIn } from './rules.js';
+import { type Action, actionsOf, COLUMNS, daysLate, type Movable, TASK_DRAG, todayIn } from './rules.js';
 import { Track, useActionText } from './steps.js';
 
 // 시안의 상태 점 색 이름. 진행 중만 이름이 다르다.
@@ -177,7 +177,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
                   setOver(null);
                   // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
                   const target = (event.target as HTMLElement).closest('[data-task]');
-                  void drop(event.dataTransfer.getData('text/plain'), column, target?.getAttribute('data-task') ?? null);
+                  void drop(event.dataTransfer.getData(TASK_DRAG), column, target?.getAttribute('data-task') ?? null);
                 }}
               >
                 <header className="col__head">
@@ -309,7 +309,7 @@ function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; hr
       // 옮기거나 순서를 바꿀 수 있는 카드만 끌 수 있다. 끌지 않아도 메뉴로 같은 일을 할 수 있다.
       draggable={writable && (actions.length > 0 || task.canEdit)}
       onDragStart={(event) => {
-        event.dataTransfer.setData('text/plain', task.id);
+        event.dataTransfer.setData(TASK_DRAG, task.id);
         event.dataTransfer.effectAllowed = 'move';
       }}
     >

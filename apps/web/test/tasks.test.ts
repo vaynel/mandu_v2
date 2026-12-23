@@ -35,6 +35,14 @@ describe('actionsOf', () => {
     ]);
   });
 
+  it('하위 업무가 남아 있으면 마지막 단계에서 되돌리기만 할 수 있다', () => {
+    const open = { ...task('review', 3), subtasks: { total: 2, open: 1 } };
+    expect(actionsOf(open).map((action) => action.kind)).toEqual(['back']);
+    // 마지막이 아닌 단계는 하위 업무가 남아 있어도 넘길 수 있다.
+    expect(actionsOf({ ...open, status: 'active', stepPosition: 2 }).map((action) => action.kind)).toEqual(['next']);
+    expect(actionsOf({ ...open, subtasks: { total: 2, open: 0 } }).map((action) => action.kind)).toEqual(['next', 'back']);
+  });
+
   it('리뷰 필수 흐름의 코드 리뷰는 문서화로 넘기거나 개발로 되돌린다', () => {
     expect(kinds(task('review', 4, DEV))).toEqual(['next:doc:review', 'back:dev:active']);
     expect(kinds(task('review', 7, DEV))).toEqual(['next:-:done', 'back:dev:active']);

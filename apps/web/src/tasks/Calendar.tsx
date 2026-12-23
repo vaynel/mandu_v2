@@ -4,7 +4,7 @@ import type { TaskCard } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { onLinkClick } from '../lib/router.js';
 import { monthGrid, shiftMonth } from './calendar-days.js';
-import { daysLate } from './rules.js';
+import { daysLate, TASK_DRAG } from './rules.js';
 
 /**
  * 마감일 기준 달력. 마감일이 없는 업무는 옆의 목록에 모은다.
@@ -83,7 +83,7 @@ export function Calendar({
                 onDrop={(event) => {
                   event.preventDefault();
                   setOver(null);
-                  const task = tasks.find((item) => item.id === event.dataTransfer.getData('text/plain'));
+                  const task = tasks.find((item) => item.id === event.dataTransfer.getData(TASK_DRAG));
                   if (task !== undefined && movable(task) && task.due !== day.date) onMoveDue(task, day.date);
                 }}
               >
@@ -98,7 +98,7 @@ export function Calendar({
                       onClick={onLinkClick}
                       draggable={movable(task)}
                       onDragStart={(event) => {
-                        event.dataTransfer.setData('text/plain', task.id);
+                        event.dataTransfer.setData(TASK_DRAG, task.id);
                         event.dataTransfer.effectAllowed = 'move';
                       }}
                     >

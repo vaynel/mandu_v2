@@ -94,6 +94,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const editable = task.canEdit && open;
   // 판단 단계는 고칠 수 없는 사람도 넘길 수 있어, 동작은 고치기와 따로 판단한다.
   const actions = project.state === 'active' ? actionsOf(task) : [];
+  // 마지막 단계인데 하위 업무가 남아 완료할 수 없으면, 버튼을 빼는 대신 이유를 알려 준다.
+  const waitsForSubtasks = project.state === 'active' && task.canAdvance && task.stepPosition === task.steps.length && task.subtasks.open > 0;
   // 책임자는 열람자가 아닌 구성원 가운데서 고른다.
   const owners = project.members.filter((member) => member.role !== 'viewer');
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
@@ -172,6 +174,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           {t('task.readonly')}
         </p>
       )}
+      {waitsForSubtasks ? (
+        <p className="infonote" role="note">
+          {t('reason.task.subtasks_open')}
+        </p>
+      ) : null}
 
       <section className="panel flow" aria-labelledby="task-flow-title">
         <header className="panel__head">

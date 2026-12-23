@@ -1,9 +1,11 @@
 import type { Step, TaskCard, TaskStatus } from '../lib/api.js';
 
 export type Movable = Exclude<TaskStatus, 'canceled'>;
+/** 끌어 옮길 때 싣는 자료의 형식. 다른 곳에서 끌어온 글자가 업무 번호로 읽히지 않게 따로 둔다. */
+export const TASK_DRAG = 'application/x-mandu-task';
 export const COLUMNS: Movable[] = ['todo', 'active', 'review', 'done'];
 
-type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'>;
+type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks'>>;
 
 /** 사람이 지금 고를 수 있는 동작 하나. 서버가 같은 규칙으로 다시 확인한다. */
 export interface Action {
@@ -38,7 +40,10 @@ export function actionsOf(task: Flowing): Action[] {
   const actions: Action[] = [];
   if (task.canAdvance) {
     const next = steps[stepPosition];
-    actions.push({ kind: 'next', target: next ?? null, pass: current.shape === 'gate', column: columnOf(next, steps) });
+    // 하위 업무가 남아 있으면 마지막 단계를 넘겨 완료할 수 없다. 되돌리는 것은 할 수 있다.
+    if (next !== undefined || (task.subtasks?.open ?? 0) === 0) {
+      actions.push({ kind: 'next', target: next ?? null, pass: current.shape === 'gate', column: columnOf(next, steps) });
+    }
     if (current.shape === 'gate' && current.backTo !== null) {
       const target = steps[current.backTo - 1];
       if (target !== undefined) actions.push({ kind: 'back', target, pass: false, column: columnOf(target, steps) });
