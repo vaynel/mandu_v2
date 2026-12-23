@@ -1508,11 +1508,78 @@ test('390px 손가락 기기에서 내 결정함의 줄을 눌러 리뷰를 통�
   await inbox.tap();
   await expect(page.getByText('지금 처리할 것이 없습니다')).toBeVisible();
   await expect(page.getByText('AI의 결정 요청은 아직 모이지 않습니다')).toBeVisible();
+  // 내가 넘긴 리뷰가 왜 여기에 없는지와 어디서 보는지도 알려 준다.
+  await expect(page.getByText('내가 넘긴 리뷰와 내가 책임자인 업무는 여기에 모이지 않습니다. 업무 화면의 리뷰 열에서 봅니다')).toBeVisible();
   await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
   expect(phone.errors).toEqual([]);
   await phone.context.close();
   await Promise.all([lead, carol, dave].map((who) => who.api.dispose()));
+});
+
+test('내가 넘긴 리뷰는 위쪽 줄의 개수에 들어가지 않고, 다른 사람이 처리한 것은 탭을 다시 볼 때, 보관과 복원은 바로 개수에 반영된다', async ({ browser }) => {
+  const [lead, carol] = await Promise.all([inboxPerson('팀장'), inboxPerson('캐럴')]);
+  const project = await addProject(owner, unique('개수 다시 읽기'), lead.user.id, { [carol.user.id]: 'member' });
+  // 캐럴이 넘긴 리뷰 둘은 팀장의 차례이고, 팀장이 직접 넘긴 리뷰는 팀장의 차례가 아니다.
+  const first = await seedTask(carol, project.publicId, { title: '첫째 리뷰', ownerId: carol.user.publicId });
+  await seedReview(carol, first);
+  await seedReview(carol, await seedTask(carol, project.publicId, { title: '둘째 리뷰', ownerId: carol.user.publicId }));
+  const own = await seedTask(lead, project.publicId, { title: '내가 넘긴 리뷰', ownerId: lead.user.publicId });
+  await seedReview(lead, own);
+
+  const desk = await inboxPage(browser, lead, { viewport: { width: 1280, height: 900 } });
+  const { page } = desk;
+  await page.goto('/decisions');
+  const inbox = page.getByRole('link', { name: /^내 결정함/ });
+  await expect(inbox).toHaveAccessibleName('내 결정함, 2건');
+  const reviews = page.getByRole('region', { name: '리뷰를 기다리는 업무' });
+  await expect(reviews.getByRole('link')).toHaveCount(2);
+  await expect(reviews.getByRole('link', { name: /내가 넘긴 리뷰/ })).toHaveCount(0);
+  // 처리할 것이 있을 때도 내 리뷰가 왜 없는지 알려 준다.
+  await expect(page.getByText('내가 넘긴 리뷰와 내가 책임자인 업무는 여기에 모이지 않습니다')).toBeVisible();
+  // 결정함에 없어도 권한은 그대로다. 내가 넘긴 업무를 열면 통과 단추가 있다.
+  await page.goto(`/projects/${project.publicId}/tasks/${own.id}`);
+  await expect(page.getByRole('button', { name: /^통과/ })).toBeVisible();
+
+  // 다른 사람이 한 건을 처리한다(일반 업무의 리뷰는 책임자도 넘길 수 있다). 이 탭은 가만히 있으므로 개수는 그대로다.
+  const current = (await (await carol.api.get(`/api/v1/tasks/${first.id}`)).json()).task as SeededTask;
+  const passed = await carol.api.patch(`/api/v1/tasks/${first.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params: { step: 'next' } } });
+  expect(passed.status(), await passed.text()).toBe(200);
+  await expect(inbox).toHaveAccessibleName('내 결정함, 2건');
+  // 탭을 가렸다가 다시 보면 개수를 다시 읽는다. 연달아 부르지 않도록 방금 읽었으면 건너뛰므로, 될 때까지 가렸다 보기를 되풀이한다.
+  const counts: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.url().endsWith('/api/v1/decisions/count')) counts.push(sent.url());
+  });
+  const show = (state: 'hidden' | 'visible') =>
+    page.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }); document.dispatchEvent(new Event('visibilitychange'));`);
+  await expect(async () => {
+    await show('hidden');
+    await show('visible');
+    await expect(inbox).toHaveAccessibleName('내 결정함, 1건', { timeout: 1000 });
+  }).toPass();
+  // 가리지 않은 채 보인다는 사건만 거듭 와도, 방금 읽은 뒤에 곧바로 가렸다 봐도 다시 읽지 않는다.
+  const before = counts.length;
+  await show('visible');
+  await show('visible');
+  await show('hidden');
+  await show('visible');
+  await page.waitForTimeout(300);
+  expect(counts.length).toBe(before);
+
+  // 프로젝트를 보관하면 그 프로젝트의 것이 빠지고, 복원하면 돌아온다. 화면을 옮기지 않아도 개수가 바뀐다.
+  await page.goto(`/projects/${project.publicId}/settings`);
+  await expect(inbox).toHaveAccessibleName('내 결정함, 1건');
+  await page.getByRole('button', { name: '보관', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '보관' }).click();
+  await expect(page.getByRole('note')).toContainText('보관된 프로젝트입니다');
+  await expect(inbox).toHaveAccessibleName('내 결정함');
+  await page.getByRole('button', { name: '복원' }).click();
+  await expect(page.getByRole('note')).toHaveCount(0);
+  await expect(inbox).toHaveAccessibleName('내 결정함, 1건');
+  expect(desk.errors).toEqual([]);
+  await desk.context.close();
+  await Promise.all([lead, carol].map((who) => who.api.dispose()));
 });
 
 test('내가 올린 수정 요청은 내 결정함의 답을 기다리는 묶음에 나오고 개수에는 들어가지 않는다', async ({ browser }) => {
