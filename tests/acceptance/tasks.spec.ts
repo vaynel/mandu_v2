@@ -864,7 +864,13 @@ test('그림이 아닌 내용, 형식을 속인 내용, 너무 큰 내용은 받
   }
   // 5MB를 넘으면 거절한다.
   const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
-  expect((await upload(t.alice.context, task, big, 'image/png')).status()).toBe(413);
+  // 서버는 크기만 보고 본문을 다 받기 전에 거절하고 연결을 닫는다. 보내는 쪽이 아직 쓰는 중이면 응답 대신 끊긴 연결을 만난다.
+  // 둘 다 거절이다. 붙지 않았는지는 아래에서 파일 수로 확인한다.
+  const refused = await upload(t.alice.context, task, big, 'image/png').then(
+    (response) => response.status(),
+    (error: Error) => (/EPIPE|ECONNRESET/.test(error.message) ? 413 : Promise.reject(error)),
+  );
+  expect(refused).toBe(413);
   // 이름의 폴더 구분자는 지우고 저장 경로에는 쓰지 않는다.
   const named = await upload(t.alice.context, task, PNG, 'image/png', '../../etc/passwd\n.png');
   expect(named.status(), await named.text()).toBe(201);
