@@ -275,3 +275,34 @@ test('서버 상태 확인은 로그인 없이 되고 내부 정보를 싣지 �
   expect(response.status()).toBe(200);
   expect(await response.json()).toEqual({ status: 'ok' });
 });
+
+test('API 문서는 로그인한 사람에게만 보이고, 모든 API가 묶음별로 들어 있다', async () => {
+  // 로그인하지 않으면 화면도 문서 파일도 내려오지 않는다.
+  const anonymous = await newContext();
+  for (const path of ['/api/docs', '/api/docs/', '/api/docs/json', '/api/docs/yaml']) {
+    expect((await anonymous.get(path, { maxRedirects: 0 })).status(), path).toBe(401);
+  }
+
+  const alice = await login('alice');
+  const page = await alice.context.get('/api/docs/');
+  expect(page.status()).toBe(200);
+  expect(page.headers()['content-type']).toContain('text/html');
+  // 문서 화면에서만 스타일 제한을 풀고, 스크립트는 여전히 같은 출처의 것만 허용한다.
+  expect(page.headers()['content-security-policy']).toContain("style-src 'self' 'unsafe-inline'");
+  expect(page.headers()['content-security-policy']).not.toContain('script-src');
+  expect((await alice.context.get('/api/v1/me')).headers()['content-security-policy']).not.toContain('unsafe-inline');
+
+  const response = await alice.context.get('/api/docs/json');
+  expect(response.status()).toBe(200);
+  const spec = (await response.json()) as { openapi: string; paths: Record<string, Record<string, { tags?: string[] }>> };
+  expect(spec.openapi).toMatch(/^3\./);
+  const tagOf = (path: string, method: string) => spec.paths[path]?.[method]?.tags;
+  expect(tagOf('/api/v1/projects', 'get')).toEqual(['프로젝트']);
+  expect(tagOf('/api/v1/projects/{project}/tasks', 'post')).toEqual(['업무']);
+  expect(tagOf('/api/v1/tasks/{task}', 'patch')).toEqual(['업무']);
+  expect(tagOf('/api/v1/change-requests/{request}/approve', 'post')).toEqual(['업무']);
+  expect(tagOf('/api/v1/projects/{project}/invitations', 'post')).toEqual(['초대']);
+  expect(tagOf('/api/v1/invitations/{invitation}/accept', 'post')).toEqual(['초대']);
+  // 문서 자체의 경로는 문서에 넣지 않는다.
+  expect(Object.keys(spec.paths).filter((path) => path.startsWith('/api/docs'))).toEqual([]);
+});

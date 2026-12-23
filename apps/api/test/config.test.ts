@@ -19,8 +19,11 @@ describe('loadConfig', () => {
       trustProxy: false,
       sessionTtlSeconds: 8 * 60 * 60,
       logLevel: 'info',
+      // API 문서는 따로 켜야 나온다.
+      apiDocs: false,
       rateLimit: { perMinute: 600, authPerMinute: 30 },
     });
+    expect(loadConfig({ ...base, MANDU_API_DOCS: '1' }).apiDocs).toBe(true);
     expect(config.publicUrl.origin).toBe('https://mandu.example');
     expect(config.oidc.issuer.href).toBe('https://login.example/realms/mandu');
   });
