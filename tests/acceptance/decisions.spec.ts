@@ -7,6 +7,7 @@ import { expectError, projectDetail, write } from './http.js';
 
 /* 내 결정함. 내가 처리할 리뷰와 수정 요청이 참여 중인 모든 프로젝트에서 모이는지,
    업무 상세가 알려 주는 것(통과시킬 수 있는지, 승인할 수 있는지)과 어긋나지 않는지,
+   내가 넘겼거나 내가 책임자인 리뷰는 넘길 수 있어도 모이지 않는지,
    구성원이 아닌 프로젝트와 보관한 프로젝트의 것은 나오지 않는지 확인한다.
    한 사람의 결정함 전체를 보므로, 다른 시험과 함께 쓰는 계정 대신 이 시험만 쓰는 계정을 만든다. */
 
@@ -218,7 +219,46 @@ test('하위 업무의 리뷰와 할 일 상태인 업무의 수정 요청도 �
   expect([(await decisions(t.carol)).request.total, (await decisions(t.dave)).sent.total]).toEqual([0, 0]);
 });
 
-test('결정함에 나온 것과 업무 상세가 처리할 수 있다고 알려 주는 것이 사람마다 같다', async () => {
+test('리뷰 필수가 아닌 업무를 리뷰로 넘기면 넘긴 본인과 책임자의 결정함에는 없고 다른 구성원에게만 나온다', async () => {
+  const t = await team();
+  // 데이브가 만들어 캐럴에게 맡긴 일반 업무. 만든 사람도 단계를 넘길 수 있으므로 넘긴 사람과 책임자가 다르다.
+  let task = await createTask(t.dave, t.project, { title: '안내 문구 다듬기', ownerId: t.carol.user.publicId });
+  task = await toReview(t.dave, task);
+  expect(task.steps[task.stepPosition! - 1]).toMatchObject({ key: 'check', shape: 'gate' });
+
+  // 넘긴 본인과 책임자의 결정함과 개수에는 없다.
+  for (const who of [t.dave, t.carol]) {
+    expect([titles((await decisions(who)).review), await count(who)], who.user.displayName).toEqual([[], 0]);
+  }
+  // 다른 구성원에게는 있고, 누가 넘겼는지와 책임자가 함께 나온다.
+  for (const who of [t.lead, t.bob]) {
+    const mine = await decisions(who);
+    expect(mine.review.items, who.user.displayName).toMatchObject([{ id: task.id, owner: { id: t.carol.user.publicId }, by: { id: t.dave.user.publicId } }]);
+    expect(await count(who)).toBe(1);
+  }
+  // 권한은 그대로다. 넘긴 본인과 책임자도 업무 상세에서는 통과시킬 수 있다고 나온다.
+  expect([(await detail(t.dave, task.id)).canAdvance, (await detail(t.carol, task.id)).canAdvance]).toEqual([true, true]);
+
+  // 되돌린 뒤 책임자가 다시 넘기면 넘긴 사람이 바뀐다. 처음 넘겼던 데이브는 이제 다른 구성원이므로 데이브에게 나온다.
+  task = await changed(await patch(t.bob, task, { step: 'back' }));
+  expect([await count(t.lead), await count(t.bob), await count(t.carol), await count(t.dave)]).toEqual([0, 0, 0, 0]);
+  task = await changed(await patch(t.carol, task, { step: 'next' }));
+  expect((await decisions(t.dave)).review.items).toMatchObject([{ id: task.id, by: { id: t.carol.user.publicId } }]);
+  expect([await count(t.lead), await count(t.bob), await count(t.carol), await count(t.dave)]).toEqual([1, 1, 0, 1]);
+
+  // 리뷰 필수 업무는 전과 같다. 책임자와 넘긴 사람은 통과시킬 수도 없고 결정함에도 없다.
+  const strict = await toReview(t.dave, await createTask(t.dave, t.project, { title: '결제 금액 검증', ownerId: t.carol.user.publicId, reviewRequired: true }));
+  expect([(await detail(t.dave, strict.id)).canAdvance, (await detail(t.carol, strict.id)).canAdvance]).toEqual([false, false]);
+  expect([await count(t.lead), await count(t.bob), await count(t.carol), await count(t.dave)]).toEqual([2, 2, 0, 1]);
+  expect(titles((await decisions(t.bob)).review)).toEqual(['안내 문구 다듬기', '결제 금액 검증']);
+
+  // 결정함에 없어도 책임자 본인이 일반 업무의 리뷰를 실제로 통과시킬 수 있다. 통과시키면 모두에게서 사라진다.
+  task = await changed(await patch(t.carol, task, { step: 'next' }));
+  expect(task.status).toBe('done');
+  expect([await count(t.lead), await count(t.bob), await count(t.carol), await count(t.dave)]).toEqual([1, 1, 0, 0]);
+});
+
+test('결정함의 리뷰는 업무 상세가 넘길 수 있다고 알려 주는 것에서 내가 책임자이거나 넘긴 것을 뺀 것과 같고, 수정 요청은 그대로 같다', async () => {
   const t = await team();
   // 여러 상태의 업무를 섞어 둔다.
   const plain = await toReview(t.carol, await createTask(t.carol, t.project, { title: '일반 업무의 리뷰', ownerId: t.carol.user.publicId }));
@@ -233,12 +273,28 @@ test('결정함에 나온 것과 업무 상세가 처리할 수 있다고 알려
   await askChange(t.dave, working, { priority: 'high' });
   await askChange(t.carol, todo, { priority: 'low' });
   await askChange(t.dave, todo, { title: '팀장의 할 일 고침' });
-  const all = [plain, strict, working, todo, held, done];
+  // 넘긴 사람과 책임자가 다른 일반 업무. 넘긴 데이브와 책임자 캐럴에게는 나오지 않아야 한다.
+  const handed = await toReview(t.dave, await createTask(t.dave, t.project, { title: '남이 넘긴 일반 업무', ownerId: t.carol.user.publicId }));
+  const all = [plain, strict, working, todo, held, done, handed];
+  // 업무마다 책임자와 지금의 판단 단계로 넘긴 사람. 결정함은 이 둘을 리뷰 묶음에서 뺀다.
+  const own = new Map<string, string[]>([
+    [plain.id, [t.carol.user.publicId]],
+    [strict.id, [t.dave.user.publicId]],
+    [working.id, [t.carol.user.publicId]],
+    [todo.id, [t.bob.user.publicId]],
+    [held.id, [t.carol.user.publicId]],
+    [done.id, [t.carol.user.publicId, t.bob.user.publicId]],
+    [handed.id, [t.carol.user.publicId, t.dave.user.publicId]],
+  ]);
 
   for (const who of [t.lead, t.bob, t.carol, t.dave]) {
     const details = await Promise.all(all.map((task) => detail(who, task.id)));
     // 업무 상세의 판단: 지금 판단 단계에 있고 내가 넘길 수 있는 업무, 내가 승인할 수 있는 수정 요청, 내가 거둘 수 있는 요청.
-    const reviewable = details.filter((task) => task.canAdvance && task.stepPosition !== null && task.steps[task.stepPosition - 1]!.shape === 'gate' && task.status !== 'done').map((task) => task.id);
+    const advanceable = details.filter((task) => task.canAdvance && task.stepPosition !== null && task.steps[task.stepPosition - 1]!.shape === 'gate' && task.status !== 'done');
+    // 리뷰 묶음은 그 가운데 내가 책임자도 넘긴 사람도 아닌 것이다.
+    const reviewable = advanceable.filter((task) => !own.get(task.id)!.includes(who.user.publicId)).map((task) => task.id);
+    // 빠진 것은 넘길 수 없어서가 아니라 내 것이어서 빠진 것이다.
+    if (who === t.carol) expect(advanceable.map((task) => task.title).sort()).toEqual(['남이 넘긴 일반 업무', '리뷰 필수 업무의 코드 리뷰', '일반 업무의 리뷰']);
     const decidable = details.flatMap((task) => task.changeRequests.filter((item) => item.canDecide).map((item) => item.id));
     const cancelable = details.flatMap((task) => task.changeRequests.filter((item) => item.canCancel).map((item) => item.id));
 
@@ -248,13 +304,15 @@ test('결정함에 나온 것과 업무 상세가 처리할 수 있다고 알려
     expect(mine.sent.items.map((item) => item.id).sort(), who.user.displayName).toEqual(cancelable.sort());
     expect(await count(who)).toBe(reviewable.length + decidable.length);
   }
-  // 시험이 빈 것끼리 비교하지 않았는지: 팀장은 리뷰 둘과 수정 요청 셋을 처리할 수 있다.
+  // 시험이 빈 것끼리 비교하지 않았는지: 팀장은 리뷰 셋과 수정 요청 셋을 처리할 수 있다.
   const bob = await decisions(t.bob);
-  expect([titles(bob.review), bob.request.total]).toEqual([['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰'], 3]);
+  expect([titles(bob.review), bob.request.total]).toEqual([['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰', '남이 넘긴 일반 업무'], 3]);
+  // 캐럴은 자기 업무 둘을 넘길 수 있지만 결정함에는 데이브의 리뷰 필수 업무만, 데이브는 캐럴이 넘긴 일반 업무만 나온다.
+  expect([titles((await decisions(t.carol)).review), titles((await decisions(t.dave)).review)]).toEqual([['리뷰 필수 업무의 코드 리뷰'], ['일반 업무의 리뷰']]);
   // 보류한 업무는 풀기 전까지 넘길 수 없으므로 나오지 않고, 풀면 리뷰로 넘어온 순서의 자리에 다시 나온다.
   const heldNow = await detail(t.bob, held.id);
   expect((await write(t.bob.context, `/api/v1/tasks/${held.id}/unhold`, {}, { expectedVersion: heldNow.version })).status()).toBe(200);
-  expect(titles((await decisions(t.bob)).review)).toEqual(['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰', '보류한 리뷰']);
+  expect(titles((await decisions(t.bob)).review)).toEqual(['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰', '보류한 리뷰', '남이 넘긴 일반 업무']);
 });
 
 test('구성원이 아닌 프로젝트, 나간 프로젝트와 보관한 프로젝트의 것은 결정함에 나오지 않는다', async () => {

@@ -2,6 +2,7 @@ import { Clock } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type GrantableRole, type Me, type Member, type ProjectDetail, type Role, type SentInvitation } from '../lib/api.js';
+import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { useLoad } from '../lib/load.js';
@@ -49,6 +50,8 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
     try {
       await run();
       toast(done);
+      // 역할을 바꾸거나 구성원을 내보내거나 내가 나가면 처리할 수 있는 것이 달라진다. 위쪽 줄의 내 결정함 개수를 다시 읽는다.
+      decisionsChanged();
       if (after !== undefined) {
         after();
         return;
