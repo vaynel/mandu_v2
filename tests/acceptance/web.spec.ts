@@ -889,5 +889,9 @@ test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있
   const bottom = await page.getByRole('region', { name: '할 일' }).evaluate((node) => Math.round(node.getBoundingClientRect().bottom));
   expect(bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
   await expect(page.getByRole('region', { name: '할 일' }).locator('.col__cards')).toHaveCSS('overflow-y', 'auto');
+  // 좁은 화면에서는 열 안 스크롤을 두지 않고 화면 전체를 민다.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('region', { name: '할 일' }).locator('.col__cards')).toHaveCSS('overflow-y', 'visible');
+  await page.setViewportSize({ width: 1280, height: 720 });
   expect(errors).toEqual([]);
 });

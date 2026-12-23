@@ -1513,6 +1513,10 @@ button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-of
 .statuspick__item[aria-pressed="true"] { background: var(--text); color: #fff; box-shadow: none; font-weight: 500; }
 .statuspick__item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 @media (max-width: 760px) {
-  .board .col { max-height: calc(100dvh - 200px); }
-  .statuspick__item { height: 44px; }
+  /* 좁은 화면에서는 화면 전체를 위아래로 민다. 열 안에서 또 스크롤하면 손가락으로 밀 때 두 스크롤이 겹친다. */
+  .board .col { max-height: none; }
+  .board .col__cards { overflow-y: visible; }
+  /* 상태 선택은 한 줄에 두고 넘치면 옆으로 민다. 필터가 화면을 많이 차지하지 않게 한다. */
+  .statuspick { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+  .statuspick__item { flex: none; height: 44px; }
 }
