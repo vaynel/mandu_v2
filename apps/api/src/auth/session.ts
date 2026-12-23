@@ -62,10 +62,19 @@ export async function stopSession(pool: Pool, config: Config, request: FastifyRe
   reply.clearCookie(cookies.session, cookies.options(0));
 }
 
+// 기록에 사용자를 이미 붙인 요청. 한 요청에서 계정을 두 번 찾아도 한 번만 붙인다.
+const identified = new WeakSet<FastifyRequest>();
+
 /** 요청의 세션 쿠키로 로그인한 계정을 찾는다. 없거나 만료됐거나 정지된 계정이면 null. */
 export async function currentUser(pool: Pool, config: Config, request: FastifyRequest): Promise<SessionUser | null> {
   const hash = tokenHash(config.sessionSecret, request.cookies[sessionCookies(config).session]);
-  return hash === null ? null : findSession(pool, hash);
+  const user = hash === null ? null : await findSession(pool, hash);
+  // 이 요청의 남은 기록(거절, 오류, 요청 끝)에 누구의 요청인지 남긴다. 공개 id만 적고 세션 값이나 이름은 적지 않는다.
+  if (user !== null && !identified.has(request)) {
+    identified.add(request);
+    request.log = request.log.child({ user: user.publicId });
+  }
+  return user;
 }
 
 /** 로그인한 계정을 돌려준다. 로그인하지 않았으면 401로 거절한다. */

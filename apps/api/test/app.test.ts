@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { Oidc } from '../src/auth/oidc.js';
 import { loadConfig } from '../src/config.js';
+import { dbError, fakePool, SESSION_COOKIE, USER_PUBLIC_ID } from './fake-pool.js';
 
 /* DB와 로그인 서버 없이 확인할 수 있는 공통 처리: 오류 형식, 요청 출처 확인, 응답 헤더. */
 
@@ -87,6 +88,93 @@ describe('공통 응답', () => {
     const response = await (await app()).inject({ method: 'GET', url: '/api/v1/me' });
     expect(response.statusCode).toBe(401);
     expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'unauthenticated' });
+  });
+});
+
+describe('요청 기록', () => {
+  type Line = Record<string, unknown>;
+  const TASK_URL = '/api/v1/tasks/22222222-2222-4222-8222-222222222222';
+
+  /** 기록을 켜고 띄운 앱과, 거기에 쌓이는 기록. */
+  async function logged(overrides: Record<string, string> = {}, db: Pool = pool) {
+    const lines: Line[] = [];
+    const raw: string[] = [];
+    const instance = await buildApp({
+      config: loadConfig({ ...env, MANDU_LOG_LEVEL: 'info', ...overrides }),
+      pool: db,
+      oidc: brokenOidc,
+      logStream: {
+        write: (line) => {
+          raw.push(line);
+          lines.push(JSON.parse(line) as Line);
+        },
+      },
+    });
+    apps.push(instance);
+    return { instance, lines, raw, denied: () => lines.filter((line) => line.security === 'denied') };
+  }
+  // DB가 "없거나 볼 수 없는 업무"라고 답하는 로그인한 사용자.
+  const memberOfNothing = () =>
+    fakePool((text) => {
+      if (text.includes('mandu.task_detail')) throw dbError('MD403', 'Not found or not allowed');
+      return undefined;
+    });
+
+  it('로그인하지 않은 요청의 거절(401)을 찾을 수 있는 표시와 함께 경고로 남긴다', async () => {
+    const { instance, denied } = await logged();
+    await instance.inject({ method: 'GET', url: `${TASK_URL}?probe=1` });
+    expect(denied()).toHaveLength(1);
+    expect(denied()[0]).toMatchObject({ level: 40, security: 'denied', reason: 'unauthenticated', statusCode: 401, method: 'GET', path: TASK_URL, route: '/api/v1/tasks/:task' });
+    // 누구인지 모르는 요청에는 사용자를 적지 않는다.
+    expect(denied()[0]).not.toHaveProperty('user');
+  });
+
+  it('권한이 없는 요청의 거절(403)에는 로그인한 사용자의 공개 id가 함께 남는다', async () => {
+    const { instance, lines, denied } = await logged({}, memberOfNothing());
+    const response = await instance.inject({ method: 'GET', url: TASK_URL, headers: { cookie: SESSION_COOKIE } });
+    expect(response.statusCode).toBe(403);
+    expect(denied()).toHaveLength(1);
+    expect(denied()[0]).toMatchObject({ level: 40, security: 'denied', reason: 'forbidden', statusCode: 403, user: USER_PUBLIC_ID });
+    // 요청이 끝났다는 기록에도 사용자가 남는다. 같은 요청의 기록은 요청 번호로 묶인다.
+    const completed = lines.find((line) => line.msg === 'request completed');
+    expect(completed).toMatchObject({ user: USER_PUBLIC_ID, reqId: denied()[0]!.reqId });
+  });
+
+  it('다른 사이트에서 온 쓰기 요청의 거절(403)도 남긴다', async () => {
+    const { instance, denied } = await logged();
+    await instance.inject({ method: 'POST', url: '/auth/logout', headers: { origin: 'https://evil.example' } });
+    expect(denied().map((line) => [line.reason, line.statusCode, line.path])).toEqual([['forbidden', 403, '/auth/logout']]);
+  });
+
+  it('요청 수 제한에 걸린 응답(429)을 남긴다', async () => {
+    const { instance, denied } = await logged({ MANDU_RATE_LIMIT_PER_MINUTE: '2' });
+    for (let attempt = 0; attempt < 3; attempt += 1) await instance.inject({ method: 'GET', url: '/api/v1/nothing' });
+    expect(denied().map((line) => [line.level, line.reason, line.statusCode])).toEqual([[40, 'rate_limited', 429]]);
+  });
+
+  it('통과한 요청에는 거절 표시를 붙이지 않고, 로그인한 사용자는 남긴다', async () => {
+    const { instance, lines, denied } = await logged({}, fakePool(() => undefined));
+    expect((await instance.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
+    expect((await instance.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: SESSION_COOKIE } })).statusCode).toBe(200);
+    expect(denied()).toEqual([]);
+    const completed = lines.filter((line) => line.msg === 'request completed');
+    expect(completed.map((line) => line.user)).toEqual([undefined, USER_PUBLIC_ID]);
+  });
+
+  it('세션 값, 쿠키, 본문, 주소의 질의 값은 기록에 넣지 않는다', async () => {
+    const { instance, raw } = await logged({}, memberOfNothing());
+    const token = SESSION_COOKIE.split('=')[1]!;
+    await instance.inject({ method: 'GET', url: `${TASK_URL}?code=query-secret-1`, headers: { cookie: SESSION_COOKIE, authorization: 'Bearer header-secret-2' } });
+    await instance.inject({ method: 'GET', url: '/auth/callback?code=query-secret-3&state=query-secret-4', headers: { cookie: `__Host-mandu_login=${token}` } });
+    await instance.inject({
+      method: 'POST',
+      url: `${TASK_URL}/delete`,
+      headers: { origin: 'https://evil.example', cookie: SESSION_COOKIE, 'content-type': 'application/json' },
+      payload: { update: { operationId: 'body-secret-5', expectedVersion: 1 }, params: {} },
+    });
+    const all = raw.join('');
+    expect(all).toContain('request completed');
+    for (const secret of [token, 'query-secret', 'header-secret', 'body-secret', 'session-secret-value', 'secret-value']) expect(all, secret).not.toContain(secret);
   });
 });
 
