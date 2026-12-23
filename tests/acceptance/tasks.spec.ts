@@ -36,6 +36,8 @@ interface Task {
   /** 지금 있는 단계의 순서(1부터). 시작 전이면 null. */
   stepPosition: number | null;
   closedAt: string | null;
+  /** 아직 끝나지 않은 선행 업무의 수. */
+  waitingOn: number;
   subtasks: { total: number; open: number };
 }
 
@@ -548,4 +550,75 @@ test('형식이 어긋난 값은 서버 오류가 아니라 요청 오류로 거
   });
   await expectError(broken, 400, 'invalid_request');
   expect((await listTasks(t.alice.context, t.projectId))[0]).toMatchObject({ title: '형식 시험', version: 1 });
+});
+
+type Linked = Task & { predecessors: Array<{ id: string; title: string; status: string }>; successors: Array<{ id: string; title: string; status: string }> };
+const link = (context: APIRequestContext, task: { id: string; version: number }, predecessor: { id: string }, remove = false) =>
+  write(context, `/api/v1/tasks/${task.id}/predecessors${remove ? '/remove' : ''}`, { taskId: predecessor.id }, { expectedVersion: task.version });
+const detailOf = async (context: APIRequestContext, task: { id: string }) => (await (await context.get(`/api/v1/tasks/${task.id}`)).json()).task as Linked;
+
+test('선행 업무가 끝나야 후속 업무를 시작할 수 있고, 서로 물리는 연결은 만들 수 없다', async () => {
+  const t = await team();
+  const design = await createTask(t.alice.context, t.projectId, { title: '설계', ownerId: t.alice.me.id });
+  let build = await createTask(t.alice.context, t.projectId, { title: '구현', ownerId: t.alice.me.id });
+  let release = await createTask(t.alice.context, t.projectId, { title: '배포', ownerId: t.alice.me.id });
+
+  // 설계 → 구현 → 배포 순으로 잇는다.
+  build = (await changed(await link(t.alice.context, build, design))) as Linked;
+  release = (await changed(await link(t.alice.context, release, build))) as Linked;
+  expect((await detailOf(t.alice.context, build)).predecessors.map((item) => [item.title, item.status])).toEqual([['설계', 'todo']]);
+  expect((await detailOf(t.alice.context, build)).successors.map((item) => item.title)).toEqual(['배포']);
+  expect(build.waitingOn).toBe(1);
+
+  // 같은 연결, 자기 자신, 서로 물리는 연결(직접이든 여러 단계를 거치든)은 거절한다.
+  expect(await reason(await link(t.alice.context, build, design), 400, 'invalid_request')).toBe('task.link_exists');
+  expect(await reason(await link(t.alice.context, build, build), 400, 'invalid_request')).toBe('task.link_not_allowed');
+  const designNow = await detailOf(t.alice.context, design);
+  expect(await reason(await link(t.alice.context, designNow, build), 400, 'invalid_request')).toBe('task.link_cycle');
+  expect(await reason(await link(t.alice.context, designNow, release), 400, 'invalid_request')).toBe('task.link_cycle');
+  // 없는 업무와 다른 프로젝트의 업무는 같은 사유로 거절한다.
+  const other = await team();
+  const foreign = await createTask(other.alice.context, other.projectId, { title: '다른 프로젝트의 업무' });
+  expect(await reason(await link(t.alice.context, designNow, foreign), 400, 'invalid_request')).toBe('task.link_not_allowed');
+  expect(await reason(await link(t.alice.context, designNow, { id: randomUUID() }), 400, 'invalid_request')).toBe('task.link_not_allowed');
+  // 예전 버전으로는 잇지 못한다.
+  await expectError(await link(t.alice.context, { id: build.id, version: build.version - 1 }, release), 409, 'version_conflict');
+
+  // 선행 업무가 끝나기 전에는 시작할 수 없다.
+  expect(await reason(await patch(t.alice.context, build, { status: 'active' }), 400, 'invalid_request')).toBe('task.predecessors_open');
+  let done = await changed(await patch(t.alice.context, designNow, { status: 'active' }));
+  for (let step = 0; step < 3; step += 1) done = await changed(await next(t.alice.context, done));
+  expect(done.status).toBe('done');
+  build = await detailOf(t.alice.context, build);
+  expect(build.waitingOn).toBe(0);
+  build = (await changed(await patch(t.alice.context, build, { status: 'active' }))) as Linked;
+  expect(build.status).toBe('active');
+  // 이미 시작한 업무에는 선행 업무를 새로 걸 수 없다.
+  const extra = await createTask(t.alice.context, t.projectId, { title: '뒤늦은 선행 업무' });
+  expect(await reason(await link(t.alice.context, build, extra), 400, 'invalid_request')).toBe('task.link_after_start');
+});
+
+test('선행 업무가 취소돼도 저절로 풀리지 않고, 연결은 후속 업무를 고칠 수 있는 사람만 바꾼다', async () => {
+  const t = await team();
+  const first = await createTask(t.alice.context, t.projectId, { title: '먼저 할 일' });
+  let second = await createTask(t.carol.context, t.projectId, { title: '캐럴의 다음 일', ownerId: t.carol.me.id });
+
+  // 데이브는 캐럴의 업무를 고칠 수 없어 연결도 바꾸지 못한다.
+  await expectError(await link(t.dave.context, second, first), 403, 'forbidden');
+  second = (await changed(await link(t.carol.context, second, first))) as Linked;
+  await expectError(await link(t.dave.context, second, first, true), 403, 'forbidden');
+
+  // 선행 업무를 취소해도 후속 업무는 계속 기다린다. 책임자가 연결을 지워야 시작할 수 있다.
+  const canceled = await write(t.alice.context, `/api/v1/tasks/${first.id}/cancel`, { reason: '하지 않기로 함' }, { expectedVersion: first.version });
+  expect(canceled.status(), await canceled.text()).toBe(200);
+  expect(await reason(await patch(t.carol.context, second, { status: 'active' }), 400, 'invalid_request')).toBe('task.predecessors_open');
+  expect((await detailOf(t.carol.context, second)).predecessors.map((item) => item.status)).toEqual(['canceled']);
+  // 취소한 업무는 새로 선행 업무로 걸 수 없다.
+  const third = await createTask(t.carol.context, t.projectId, { title: '캐럴의 또 다른 일' });
+  expect(await reason(await link(t.carol.context, third, first), 400, 'invalid_request')).toBe('task.link_not_allowed');
+
+  second = (await changed(await link(t.carol.context, second, first, true))) as Linked;
+  expect([second.waitingOn, (second as Linked).predecessors]).toEqual([0, []]);
+  expect(await reason(await link(t.carol.context, second, first, true), 400, 'invalid_request')).toBe('task.link_not_allowed');
+  expect((await changed(await patch(t.carol.context, second, { status: 'active' }))).status).toBe('active');
 });

@@ -632,3 +632,39 @@ test('없는 주소에서는 목록으로 돌아갈 길을 보여 준다', async
   await page.getByRole('link', { name: '프로젝트 목록으로' }).click();
   await expect(page.getByRole('heading', { name: '프로젝트', level: 1 })).toBeVisible();
 });
+
+test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, 연결을 지우면 시작할 수 있다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('선행 업무 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  for (const title of ['설계하기', '구현하기']) {
+    await page.getByLabel('새 업무 제목').fill(title);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: '할 일' }).getByRole('link', { name: title })).toBeVisible();
+  }
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '구현하기' }).click();
+
+  const links = page.getByRole('region', { name: '선행·후속 업무' });
+  await expect(links).toContainText('선행 업무가 없습니다');
+  await links.getByLabel('선행 업무 고르기').selectOption({ label: '설계하기' });
+  await links.getByRole('button', { name: '선행 업무 연결' }).click();
+  await expect(links.getByRole('link', { name: /설계하기/ })).toBeVisible();
+  await expect(links).toContainText('선행 업무 1건 대기');
+  // 끝나지 않은 선행 업무가 있으면 시작 버튼이 없다.
+  await expect(page.getByRole('group', { name: '상태' })).toHaveCount(0);
+
+  // 칸반 카드에도 기다리는 중이라고 나오고, 선행 업무 쪽에서는 후속 업무로 보인다.
+  await page.getByRole('link', { name: '업무 목록' }).click();
+  await expect(page.getByRole('article').filter({ hasText: '구현하기' })).toContainText('선행 업무 1건 대기');
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
+  await expect(page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();
+  await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ }).click();
+
+  // 연결을 지우면 바로 시작할 수 있다.
+  await page.getByRole('region', { name: '선행·후속 업무' }).getByRole('button', { name: '설계하기 연결 지우기' }).click();
+  await expect(page.getByRole('status')).toContainText('설계하기 연결을 지웠습니다');
+  await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
