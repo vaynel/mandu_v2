@@ -11,9 +11,9 @@ export function Input({ code = false, ...rest }: { code?: boolean } & Clean<Inpu
   return <input className={cx(controlClass, 'h-ctl-md px-3 pointer-coarse:h-touch', code && 'font-mono text-sm')} {...rest} />;
 }
 
-/** 여러 줄 입력. */
-export function Textarea(rest: Clean<TextareaHTMLAttributes<HTMLTextAreaElement>>) {
-  return <textarea className={cx(controlClass, 'min-h-16 resize-y px-3 py-2 leading-normal')} rows={3} {...rest} />;
+/** 여러 줄 입력. code는 줄과 칸을 맞춰 적는 자료를 넣는 칸이다. */
+export function Textarea({ code = false, ...rest }: { code?: boolean } & Clean<TextareaHTMLAttributes<HTMLTextAreaElement>>) {
+  return <textarea className={cx(controlClass, 'min-h-16 resize-y px-3 py-2 leading-normal', code ? 'font-mono text-sm' : 'font-sans')} rows={3} {...rest} />;
 }
 
 /** 여럿 가운데 하나 고르기. */

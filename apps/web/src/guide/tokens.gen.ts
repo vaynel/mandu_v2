@@ -364,6 +364,15 @@ export const TOKENS: Token[] = [
     "sample": "w-rail"
   },
   {
+    "kind": "spacing",
+    "group": "업무 상세에서 오른쪽에 두는 세부 정보 칸의 폭",
+    "name": "aside",
+    "value": "320px",
+    "light": "320px",
+    "dark": "320px",
+    "sample": "w-aside"
+  },
+  {
     "kind": "font",
     "group": "글자",
     "name": "sans",

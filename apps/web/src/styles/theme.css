@@ -7,7 +7,8 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "..";
 @source not "../components.tsx";
-@source not "../tasks";
+@source not "../tasks/Tasks.tsx";
+@source not "../tasks/Calendar.tsx";
 
 /* 옛 화면(mandu.css)은 밝은 화면만 있다. 화면을 모두 옮길 때까지 어두운 값은 data-theme을 붙인 곳에서만 쓴다. */
 [data-theme="light"] { color-scheme: light; }
@@ -101,6 +102,9 @@
   --spacing-topbar: 52px;
   --spacing-side: 224px;
   --spacing-rail: 56px;
+
+  /* 업무 상세에서 오른쪽에 두는 세부 정보 칸의 폭 */
+  --spacing-aside: 320px;
 
   /* 글자 */
   --font-sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
