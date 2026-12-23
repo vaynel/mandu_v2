@@ -57,7 +57,7 @@ export function ProjectLayout({
         </nav>
       </div>
       {project.state === 'archived' ? (
-        <p className="notice" role="note">
+        <p className="infonote" role="note">
           {t('project.archived.note')}
         </p>
       ) : null}

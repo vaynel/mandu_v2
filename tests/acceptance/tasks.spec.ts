@@ -28,6 +28,7 @@ interface Task {
   reviewRequired: boolean;
   docsRequired: boolean;
   version: number;
+  canEdit: boolean;
   subtasks: { total: number; open: number };
 }
 
@@ -334,4 +335,25 @@ test('같은 요청 번호로 다시 등록해도 업무는 한 건만 생긴다
   expect([first.status(), again.status()]).toEqual([201, 201]);
   expect((await again.json()).task.id).toBe((await first.json()).task.id);
   expect(await listTasks(t.alice.context, t.projectId)).toHaveLength(1);
+});
+
+test('목록의 업무마다 내가 고칠 수 있는지 알려 준다', async () => {
+  const t = await team();
+  const byAlice = await createTask(t.alice.context, t.projectId, { title: '앨리스의 업무' });
+  const byCarol = await createTask(t.carol.context, t.projectId, { title: '캐럴의 업무' });
+  const assigned = await createTask(t.alice.context, t.projectId, { title: '캐럴이 맡은 업무', ownerId: t.carol.me.id });
+  const editable = async (who: LoggedIn) =>
+    Object.fromEntries((await listTasks(who.context, t.projectId)).map((task) => [task.title, task.canEdit]));
+
+  // 소유자와 관리자는 모두, 구성원은 자기가 만들었거나 맡은 것만, 열람자는 아무것도 고치지 못한다.
+  expect(await editable(t.alice)).toEqual({ '앨리스의 업무': true, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
+  expect(await editable(t.bob)).toEqual({ '앨리스의 업무': true, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
+  expect(await editable(t.carol)).toEqual({ '앨리스의 업무': false, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
+  expect(await editable(t.dave)).toEqual({ '앨리스의 업무': false, '캐럴의 업무': false, '캐럴이 맡은 업무': false });
+  expect([byAlice.canEdit, byCarol.canEdit, assigned.canEdit]).toEqual([true, true, true]);
+
+  // 보관한 프로젝트에서는 누구도 고치지 못한다.
+  const project = await projectDetail(t.alice.context, t.projectId);
+  expect((await write(t.alice.context, `/api/v1/projects/${t.projectId}/archive`, {}, { expectedVersion: project.version })).status()).toBe(200);
+  expect(Object.values(await editable(t.alice))).toEqual([false, false, false]);
 });

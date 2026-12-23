@@ -24,8 +24,10 @@ describe('particle', () => {
 
 describe('format', () => {
   it('자리에 값을 넣고 한국어 조사는 앞말에 맞춘다', () => {
-    expect(format('ko', 'projects.invitation.detail', { inviter: '박도현', role: '구성원', date: '12월 25일' })).toBe('박도현이 구성원으로 초대. 12월 25일 만료');
-    expect(format('ko', 'members.remove.title', { name: '서윤아' })).toBe('서윤아를 제외할까요?');
+    expect(format('ko', 'projects.invitation.detail', { inviter: '박도현', role: '구성원', date: '12월 25일' })).toBe('박도현 님이 구성원으로 초대. 12월 25일 만료');
+    expect(format('ko', 'members.remove.title', { name: '서윤아' })).toBe('서윤아 님을 제외할까요?');
+    // 영문 이름 뒤에도 조사가 어색하지 않다.
+    expect(format('ko', 'task.meta', { name: 'Alex Kim', date: '12월 23일' })).toBe('Alex Kim 님이 12월 23일에 등록');
     expect(format('en', 'members.remove.title', { name: 'Yuna' })).toBe('Remove Yuna?');
   });
 

@@ -137,7 +137,7 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   // 받은 사람 화면
   await bob.page.reload();
   const invitation = bob.page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: name });
-  await expect(invitation).toContainText('앨리스 시험이 열람자로 초대');
+  await expect(invitation).toContainText('앨리스 시험 님이 열람자로 초대');
   await invitation.getByRole('button', { name: '수락' }).click();
   await expect(bob.page.getByRole('heading', { name, level: 1 })).toBeVisible();
   await openMembers(bob.page);
@@ -145,16 +145,34 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   await expect(bob.page.getByRole('button', { name: '초대 보내기' })).toHaveCount(0);
   await expect(bob.page.getByRole('button', { name: '제외' })).toHaveCount(0);
 
+  // 구성원이 된 뒤: 남이 만든 업무의 카드에는 상태 메뉴가 없고, 자기가 등록한 업무에는 있다.
+  await alice.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await alice.page.getByRole('button', { name: '업무 등록' }).click();
+  await alice.page.getByLabel('새 업무 제목').fill('소유자가 만든 업무');
+  await alice.page.keyboard.press('Enter');
+  await expect(alice.page.getByRole('region', { name: '할 일' }).getByRole('article')).toHaveCount(1);
+  await openMembers(alice.page);
+
   // 소유자가 역할을 바꾼다.
   await alice.page.reload();
   await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '구성원' });
-  await expect(alice.page.getByRole('status')).toContainText('밥 시험의 역할을 구성원으로 바꿨습니다');
+  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 구성원으로 바꿨습니다');
   await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('member');
+
+  // 역할이 바뀐 뒤 화면을 새로 읽는다.
+  await bob.page.reload();
+  await bob.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await expect(bob.page.getByRole('region', { name: '할 일' }).getByRole('article')).toContainText('소유자가 만든 업무');
+  await expect(bob.page.getByRole('button', { name: '소유자가 만든 업무 상태 바꾸기' })).toHaveCount(0);
+  await bob.page.getByRole('button', { name: '업무 등록' }).click();
+  await bob.page.getByLabel('새 업무 제목').fill('구성원이 만든 업무');
+  await bob.page.keyboard.press('Enter');
+  await expect(bob.page.getByRole('button', { name: '구성원이 만든 업무 상태 바꾸기' })).toBeVisible();
 
   // 제외는 한 번 더 묻고, Esc로 닫으면 아무 일도 일어나지 않는다.
   const bobRow = alice.page.getByRole('row', { name: /밥 시험/ });
   await bobRow.getByRole('button', { name: '제외' }).click();
-  const dialog = alice.page.getByRole('dialog', { name: '밥 시험을 제외할까요?' });
+  const dialog = alice.page.getByRole('dialog', { name: '밥 시험 님을 제외할까요?' });
   await expect(dialog).toBeVisible();
   await alice.page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

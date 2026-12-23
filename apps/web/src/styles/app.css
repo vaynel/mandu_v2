@@ -15,7 +15,8 @@
 
 .emptynote { display: grid; gap: 4px; padding: 20px 16px; font-size: 14px; color: var(--text-2); }
 .loadnote { display: grid; justify-items: start; gap: 12px; padding: 48px 24px; font-size: 14px; color: var(--text-2); }
-.notice { margin: 0 0 16px; padding: 10px 14px; border-radius: var(--r-3); background: var(--turn-bg); font-size: 13px; color: var(--turn-ink); }
+/* 상태를 알리는 안내. 주황색은 사람의 확인을 기다릴 때만 쓰므로 여기서는 쓰지 않는다. */
+.infonote { margin: 0 0 16px; padding: 10px 14px; border-radius: var(--r-3); background: rgba(24, 24, 27, 0.05); font-size: 13px; color: var(--text-2); }
 .backlink { margin: 0 0 12px; font-size: 13px; }
 .backlink a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .backlink a:hover { color: var(--text); }
@@ -58,7 +59,6 @@
 .taskhead__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .taskmeta { margin: 0 0 16px; font-size: 12px; color: var(--text-3); }
 .taskmeta a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
-.notice--quiet { background: var(--sunken, rgba(24, 24, 27, 0.05)); color: var(--text-2); }
 fieldset.plain { min-width: 0; margin: 0; padding: 0; border: 0; }
 .inp--wide { max-width: none; }
 .frow__ctl.field { justify-items: stretch; }

@@ -159,12 +159,12 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         )}
       </p>
       {task.statusReason === null || open ? null : (
-        <p className="notice" role="note">
+        <p className="infonote" role="note">
           {t('task.statusReason', { reason: task.statusReason })}
         </p>
       )}
       {task.canEdit || !open ? null : (
-        <p className="notice notice--quiet" role="note">
+        <p className="infonote" role="note">
           {t('task.readonly')}
         </p>
       )}
