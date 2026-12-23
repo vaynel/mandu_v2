@@ -43,6 +43,7 @@ const cardProperties = {
   stepPosition: nullable({ type: 'integer' }),
   canEdit: { type: 'boolean' },
   canAdvance: { type: 'boolean' },
+  waitingOn: { type: 'integer' },
   subtasks: {
     type: 'object',
     additionalProperties: false,
@@ -52,6 +53,14 @@ const cardProperties = {
 } as const;
 
 const cardSchema = { type: 'object', additionalProperties: false, required: Object.keys(cardProperties), properties: cardProperties } as const;
+
+// 선행·후속으로 이어진 업무. 제목과 상태만 싣는다.
+const linkedSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'title', 'status'],
+  properties: { id: { type: 'string' }, title: { type: 'string' }, status: { enum: STATUSES } },
+} as const;
 
 const detailProperties = {
   ...cardProperties,
@@ -69,6 +78,8 @@ const detailProperties = {
     properties: { id: { type: 'string' }, title: { type: 'string' } },
   }),
   children: { type: 'array', items: cardSchema },
+  predecessors: { type: 'array', items: linkedSchema },
+  successors: { type: 'array', items: linkedSchema },
   canEdit: { type: 'boolean' },
   canManage: { type: 'boolean' },
 } as const;
@@ -188,6 +199,36 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
       return reply.code(outcome.status).send(outcome.body);
     },
   );
+
+  // 선행 업무를 잇거나 끊는다. 고리가 되는지와 허용 여부는 DB 함수가 판단한다.
+  for (const [path, action, fn] of [
+    ['predecessors', 'link_task', 'mandu.link_task'],
+    ['predecessors/remove', 'unlink_task', 'mandu.unlink_task'],
+  ] as const) {
+    app.post<{ Body: WriteBody<{ taskId: string }> }>(
+      `/api/v1/tasks/:task/${path}`,
+      {
+        schema: {
+          params: taskParams,
+          body: writeBody('change', { required: ['taskId'], properties: { taskId: { type: 'string', pattern: UUID } } }),
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        const { task } = request.params as { task: string };
+        const { update, params } = request.body;
+        const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+          runOperation(tx, update, action, task, params, async () => {
+            await tx.query(`select ${fn}($1, $2, $3)`, [task, params.taskId, update.expectedVersion]);
+            const detail = await detailOf(tx, task);
+            return { status: 200, body: { task: detail }, project: detail.projectId };
+          }),
+        );
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+  }
 
   for (const [verb, reopen] of [['cancel', false], ['reopen', true]] as const) {
     app.post<{ Body: WriteBody<{ reason: string }> }>(

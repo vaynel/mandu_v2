@@ -5,6 +5,7 @@ import { api, type Priority, type ProjectDetail, type TaskChanges, type TaskDeta
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
+import { Links } from './Links.js';
 import { actionsOf, todayIn } from './rules.js';
 import { Flow, useActionText } from './steps.js';
 import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
@@ -355,6 +356,14 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           ) : null}
         </section>
       ) : null}
+
+      <Links
+        task={task}
+        editable={editable}
+        busy={busy}
+        onLink={(predecessorId) => void send(() => api.linkTask(task, predecessorId), t('task.links.added'))}
+        onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
+      />
 
       {task.canManage ? (
         <p className="leave">
