@@ -5,8 +5,8 @@ import { api, type Me } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
 import { onLinkClick } from './lib/router.js';
 
-/** 로그인한 뒤의 공통 틀: 위쪽 줄에 제품 이름, 내 계정, 설정과 로그아웃. */
-export function Shell({ me, wide = false, children }: { me: Me; wide?: boolean; children: ReactNode }) {
+/** 프로젝트 밖의 화면(프로젝트 목록, 내 설정)이 쓰는 틀: 위쪽 줄에 제품 이름, 내 계정, 내 설정과 로그아웃. */
+export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
 
@@ -42,7 +42,7 @@ export function Shell({ me, wide = false, children }: { me: Me; wide?: boolean; 
             </button>
           </div>
         </header>
-        <div className={wide ? 'projects__body projects__body--wide' : 'projects__body'}>{children}</div>
+        <div className="projects__body">{children}</div>
       </div>
     </main>
   );

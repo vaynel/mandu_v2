@@ -30,6 +30,7 @@ const cardProperties = {
   reviewRequired: { type: 'boolean' },
   docsRequired: { type: 'boolean' },
   version: { type: 'integer' },
+  canEdit: { type: 'boolean' },
   subtasks: {
     type: 'object',
     additionalProperties: false,

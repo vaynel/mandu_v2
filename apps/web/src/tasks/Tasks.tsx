@@ -53,7 +53,8 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
 
   return (
     <>
-      <div className="toolbar">
+      <div className="pagehead">
+        <h1>{t('nav.tasks')}</h1>
         <nav className="seg" aria-label={t('tasks.view.label')}>
           <a href={href('list')} onClick={onLinkClick} aria-current={view === 'list' ? 'page' : undefined}>
             <List className="ic" aria-hidden="true" />
@@ -65,10 +66,12 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
           </a>
         </nav>
         {canWrite && !adding ? (
-          <button className="btn btn--primary toolbar__end" type="button" onClick={() => setAdding(true)}>
-            <Plus className="ic" aria-hidden="true" />
-            {t('tasks.add')}
-          </button>
+          <div className="pagehead__actions">
+            <button className="btn btn--primary" type="button" onClick={() => setAdding(true)}>
+              <Plus className="ic" aria-hidden="true" />
+              {t('tasks.add')}
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -96,7 +99,7 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
                     <p className="col__empty">{t('tasks.col.empty')}</p>
                   ) : (
                     items.map((task) => (
-                      <Card key={task.id} task={task} href={taskHref(task)} today={today} canMove={canWrite} busy={busy} onMove={(status) => void move(task, status)} />
+                      <Card key={task.id} task={task} href={taskHref(task)} today={today} busy={busy} onMove={(status) => void move(task, status)} />
                     ))
                   )}
                 </div>
@@ -202,9 +205,10 @@ export function Due({ task, today }: { task: TaskCard; today: string }) {
   return <span>{date(task.due)}</span>;
 }
 
-function Card({ task, href, today, canMove, busy, onMove }: { task: TaskCard; href: string; today: string; canMove: boolean; busy: boolean; onMove(status: Movable): void }) {
+function Card({ task, href, today, busy, onMove }: { task: TaskCard; href: string; today: string; busy: boolean; onMove(status: Movable): void }) {
   const { t } = useI18n();
-  const options = canMove ? moves(task) : [];
+  // 내가 고칠 수 없는 업무에는 상태 메뉴를 보이지 않는다.
+  const options = task.canEdit ? moves(task) : [];
   return (
     <article className="card">
       <h3 className="card__title">

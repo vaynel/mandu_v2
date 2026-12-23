@@ -65,6 +65,8 @@ export interface TaskCard {
   reviewRequired: boolean;
   docsRequired: boolean;
   version: number;
+  /** 내가 이 업무를 고치거나 옮길 수 있는지. 서버가 역할과 담당 범위로 판단한다. */
+  canEdit: boolean;
   subtasks: { total: number; open: number };
 }
 
@@ -78,7 +80,6 @@ export interface TaskDetail extends TaskCard {
   updatedAt: string;
   parent: { id: string; title: string } | null;
   children: TaskCard[];
-  canEdit: boolean;
   canManage: boolean;
 }
 
