@@ -34,6 +34,9 @@ jobs:
       - name: 가운뎃점 검사
         run: python3 scripts/check_middle_dot.py
       - run: npm ci
+      # 실행에 들어가는 의존성에 알려진 약점(높음 이상)이 있으면 실패한다. 숨기지 않고 고치거나 버전을 올린다.
+      - name: 의존성 약점 검사
+        run: npm audit --omit=dev --audit-level=high
       - name: 공유 스키마와 예시 검사 (Python)
         run: uv run scripts/check_contracts.py
       - name: 보관한 생성물이 스키마와 같은지 검사
