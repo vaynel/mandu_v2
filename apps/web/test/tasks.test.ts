@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Step } from '../src/lib/api.js';
-import { actionsOf, daysLate, stepStates, todayIn, trackOf } from '../src/tasks/rules.js';
+import type { Step, TaskRevision } from '../src/lib/api.js';
+import { actionsOf, daysLate, stepRecords, stepStates, todayIn, trackOf } from '../src/tasks/rules.js';
 
 const step = (key: string, shape: 'step' | 'gate' = 'step', backTo: number | null = null): Step => ({ key, label: key, shape, backTo });
 const GENERAL = [step('req'), step('work'), step('check', 'gate', 2)];
@@ -100,5 +100,90 @@ describe('마감 지연', () => {
     expect(daysLate('2026-12-24', '2027-01-03')).toBe(10);
     expect(daysLate('2026-12-24', '2026-12-20')).toBe(0);
     expect(daysLate(null, '2026-12-25')).toBe(0);
+  });
+});
+
+describe('stepRecords', () => {
+  const ref = (key: string | null) => (key === null ? null : { key, label: key });
+  let version = 1;
+  /** 단계를 옮긴 기록 한 건. 시각은 버전 순서대로 한 분씩 늦다. */
+  const move = (by: string | null, from: string | null, to: string | null, status?: string): TaskRevision => {
+    version += 1;
+    return {
+      version,
+      at: `2026-12-23T00:${String(version).padStart(2, '0')}:00Z`,
+      by,
+      requestedBy: null,
+      changes: { step: { from: ref(from), to: ref(to) }, ...(status === undefined ? {} : { status: { from: 'x', to: status } }) },
+    };
+  };
+  /** 마지막 단계를 넘겨 완료한 기록. 서버는 단계를 그대로 두고 상태만 완료로 바꾼다. */
+  const finish = (by: string | null): TaskRevision => {
+    version += 1;
+    return { version, at: `2026-12-23T00:${String(version).padStart(2, '0')}:00Z`, by, requestedBy: null, changes: { status: { from: 'review', to: 'done' } } };
+  };
+  /** 오래된 것부터 적고, 서버처럼 최근 것부터 돌려준다. */
+  const history = (...items: TaskRevision[]) => items.reverse();
+  const summary = (steps: Step[], items: TaskRevision[]) => stepRecords(steps, items).map((record) => record.moves.map((item) => `${item.kind}:${item.by}:${item.to?.key ?? '-'}`));
+
+  it('단계 이동이 없으면 단계마다 빈 기록을 준다', () => {
+    const other: TaskRevision = { version: 1, at: '2026-12-23T00:00:00Z', by: 'alice', requestedBy: null, changes: { title: { from: 'a', to: 'b' } } };
+    expect(stepRecords(GENERAL, [other])).toEqual([
+      { moves: [], arrivedAt: null },
+      { moves: [], arrivedAt: null },
+      { moves: [], arrivedAt: null },
+    ]);
+  });
+
+  it('작업 단계는 넘긴 사람과 시각을, 판단 단계는 통과를 남긴다', () => {
+    const items = history(move('alice', null, 'req', 'active'), move('alice', 'req', 'work'), move('alice', 'work', 'check', 'review'), finish('bob'));
+    expect(summary(GENERAL, items)).toEqual([['next:alice:work'], ['next:alice:check'], ['pass:bob:-']]);
+    const records = stepRecords(GENERAL, items);
+    expect(records[1]!.moves[0]!.at).toBe(items[1]!.at);
+    // 들어온 시각은 그 단계로 옮긴 기록의 시각이다.
+    expect(records[2]!.arrivedAt).toBe(items[1]!.at);
+    expect(records[0]!.arrivedAt).toBe(items[3]!.at);
+  });
+
+  it('판단 단계에서 돌려보낸 뒤 다시 통과하면 둘 다 최근 것부터 남는다', () => {
+    const items = history(
+      move('alice', null, 'req', 'active'),
+      move('alice', 'req', 'work'),
+      move('alice', 'work', 'check', 'review'),
+      move('bob', 'check', 'work', 'active'),
+      move('alice', 'work', 'check', 'review'),
+      finish('carol'),
+    );
+    expect(summary(GENERAL, items)).toEqual([['next:alice:work'], ['next:alice:check', 'next:alice:check'], ['pass:carol:-', 'back:bob:work']]);
+    const records = stepRecords(GENERAL, items);
+    // 다시 들어온 시각이 먼저 들어온 시각을 덮는다.
+    expect(records[2]!.arrivedAt).toBe(items[1]!.at);
+    expect(records[1]!.arrivedAt).toBe(items[2]!.at);
+  });
+
+  it('여러 단계를 건너 돌려보낸 것도 돌려보낸 기록이다', () => {
+    const items = history(move('alice', 'docreview', 'approve'), move('dave', 'approve', 'dev', 'active'));
+    expect(summary(DEV, items)).toEqual([[], [], [], [], [], ['pass:alice:approve'], ['back:dave:dev']]);
+  });
+
+  it('시작을 취소하거나 다시 열면 시작 전으로 돌아간 기록이다', () => {
+    const items = history(move('alice', null, 'req', 'active'), move('alice', 'req', null, 'todo'));
+    expect(summary(GENERAL, items)).toEqual([['reset:alice:-'], [], []]);
+    // 완료한 업무를 다시 열면 마지막 단계에서 시작 전으로 돌아간다.
+    expect(summary(GENERAL, history(finish('bob'), move('alice', 'check', null, 'todo')))).toEqual([[], [], ['reset:alice:-', 'pass:bob:-']]);
+  });
+
+  it('마지막 단계가 작업이면 완료는 넘긴 기록이다', () => {
+    expect(summary([step('req'), step('work')], [finish('alice')])).toEqual([[], ['next:alice:-']]);
+  });
+
+  it('넘긴 사람을 모르면 null로 두고, 지금 흐름에 없는 단계의 기록은 버린다', () => {
+    const items = history(move(null, 'req', 'work'), move('alice', 'gone', 'work'), move('alice', 'work', 'gone'));
+    expect(summary(GENERAL, items)).toEqual([['next:null:work'], [], []]);
+  });
+
+  it('모양이 맞지 않는 기록은 건너뛴다', () => {
+    const broken: TaskRevision = { version: 9, at: '2026-12-23T01:00:00Z', by: 'alice', requestedBy: null, changes: { step: { from: 'req', to: 3 } } };
+    expect(summary(GENERAL, [broken])).toEqual([[], [], []]);
   });
 });

@@ -304,7 +304,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
           <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
-            <Flow task={task} />
+            {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
+            <Flow key={task.id} task={task} />
           </Panel>
 
           <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />

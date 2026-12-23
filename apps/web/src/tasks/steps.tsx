@@ -1,13 +1,17 @@
-import type { Step, TaskCard } from '../lib/api.js';
+import { useId, useMemo, useState } from 'react';
+import type { Step, TaskCard, TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { en } from '../lib/messages.js';
-import { Flow as FlowChart } from '../ui/Flow.js';
+import { Who } from '../ui/Avatar.js';
+import { Entries, Entry } from '../ui/Changes.js';
+import { Flow as FlowChart, FlowDetail, FlowFact, FlowFacts, FlowHint } from '../ui/Flow.js';
+import { Tag, type TagTone } from '../ui/Tag.js';
 import { Track as TrackLine } from '../ui/Track.js';
-import { type Action, stepStates, trackOf } from './rules.js';
+import { type Action, type StepMove, type StepRecord, type StepState, stepRecords, stepStates, trackOf } from './rules.js';
 
 /** 단계 이름. 기본 흐름의 단계는 표시 언어에 맞는 말로, 사람이 고친 단계는 적은 그대로 보여 준다. */
-export function useStepName(): (step: Step | null) => string {
+export function useStepName(): (step: Pick<Step, 'key' | 'label'> | null) => string {
   const { t } = useI18n();
   return (step) => {
     if (step === null) return t('step.done');
@@ -59,13 +63,16 @@ export function Track({ task }: { task: TaskCard }) {
 
 /**
  * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰, 승인), 점선은 리뷰에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
- * 그림과 같은 내용을 글로도 읽을 수 있게 단계 목록을 함께 둔다.
+ * 단계를 고르면 그 단계를 누가 맡고 있는지, 누가 언제 넘겼는지를 그림 아래에 펼친다. 같은 단계를 다시 고르면 닫힌다.
  */
-export function Flow({ task }: { task: TaskCard }) {
+export function Flow({ task }: { task: TaskDetail }) {
   const { t } = useI18n();
   const name = useStepName();
+  const detailId = useId();
+  const [picked, setPicked] = useState<string | null>(null);
   const states = stepStates(task);
   const steps = task.steps;
+  const records = useMemo(() => stepRecords(task.steps, task.history), [task.steps, task.history]);
   const current = task.stepPosition === null ? null : (steps[task.stepPosition - 1] ?? null);
   const alt =
     task.status === 'done'
@@ -73,6 +80,8 @@ export function Flow({ task }: { task: TaskCard }) {
       : current === null
         ? t('flow.alt.todo', { count: steps.length })
         : t('flow.alt', { count: steps.length, now: name(current) });
+  const index = steps.findIndex((step) => step.key === picked);
+  const step = steps[index];
 
   return (
     <FlowChart
@@ -81,15 +90,78 @@ export function Flow({ task }: { task: TaskCard }) {
       // 좁은 화면에서는 그림이 옆으로 넘친다. 지금 단계가 가운데 오도록 옮겨 두어, 열자마자 어디까지 왔는지 보이게 한다.
       focus={task.status === 'done' ? steps.length : Math.max(0, (task.stepPosition ?? 1) - 1)}
       end={{ name: t('step.done'), done: task.status === 'done' }}
-      steps={steps.map((step, index) => ({
-        key: step.key,
-        name: name(step),
-        shape: step.shape,
-        state: states[index] ?? 'next',
-        backTo: step.backTo,
-        backLabel: t(step.key === 'approve' ? 'flow.back.approve' : 'flow.back.review'),
-        text: `${name(step)}${step.shape === 'gate' ? ` (${t('step.gate')})` : ''}: ${t(`step.state.${states[index] ?? 'next'}` as MessageKey)}`,
+      selected={step === undefined ? null : step.key}
+      onSelect={(key) => setPicked((now) => (now === key ? null : key))}
+      detailId={detailId}
+      steps={steps.map((item, at) => ({
+        key: item.key,
+        name: name(item),
+        shape: item.shape,
+        state: states[at] ?? 'next',
+        backTo: item.backTo,
+        backLabel: t(item.key === 'approve' ? 'flow.back.approve' : 'flow.back.review'),
+        text: `${name(item)}${item.shape === 'gate' ? ` (${t('step.gate')})` : ''}: ${t(`step.state.${states[at] ?? 'next'}` as MessageKey)}`,
       }))}
-    />
+    >
+      {step === undefined ? null : <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner?.displayName ?? null} />}
+    </FlowChart>
+  );
+}
+
+const STATE_TONE: Record<StepState, TagTone> = { done: 'ok', now: 'neutral', next: 'line' };
+
+/** 고른 단계의 정보: 종류와 상태, 지금 단계의 책임자, 이 단계를 넘기거나 돌려보낸 기록(최근 것부터). */
+function StepDetail({ id, step, state, record, owner }: { id: string; step: Step; state: StepState; record: StepRecord; owner: string | null }) {
+  const { t, dateTime } = useI18n();
+  const name = useStepName();
+  const gate = step.shape === 'gate';
+  const backLabel = t(step.key === 'approve' ? 'flow.back.approve' : 'flow.back.review');
+  const tag = (move: StepMove) => {
+    if (move.kind === 'pass') return <Tag tone="ok">{t('flow.move.pass')}</Tag>;
+    if (move.kind === 'back') return <Tag tone="line">{backLabel}</Tag>;
+    return <Tag tone={move.kind === 'reset' ? 'line' : 'neutral'}>{t(move.kind === 'reset' ? 'flow.move.reset' : 'flow.move.next')}</Tag>;
+  };
+  const where = (move: StepMove) => {
+    if (move.kind === 'reset') return null;
+    if (move.to === null) return t('flow.move.to.done');
+    return t(move.kind === 'back' ? 'flow.move.to.back' : 'flow.move.to.next', { step: name(move.to) });
+  };
+
+  return (
+    <FlowDetail
+      id={id}
+      label={t('flow.detail.label', { step: name(step) })}
+      title={name(step)}
+      tags={
+        <>
+          <Tag>{t(gate ? 'flow.kind.gate' : 'flow.kind.step')}</Tag>
+          {/* 판단 단계가 지금이면 사람이 볼 차례다. */}
+          <Tag tone={state === 'now' && gate ? 'turn' : STATE_TONE[state]}>{t(`step.state.${state}` as MessageKey)}</Tag>
+        </>
+      }
+    >
+      {state === 'now' ? (
+        <FlowFacts>
+          <FlowFact label={t('task.field.owner')}>
+            <Who name={owner} none={t('task.owner.none')} />
+          </FlowFact>
+          {record.arrivedAt === null ? null : (
+            <FlowFact label={t('flow.detail.arrived')} at={record.arrivedAt}>
+              {dateTime(record.arrivedAt)}
+            </FlowFact>
+          )}
+        </FlowFacts>
+      ) : null}
+      {record.moves.length > 0 ? null : state === 'now' ? null : <FlowHint>{t(state === 'done' ? 'flow.detail.norecord' : 'flow.detail.next')}</FlowHint>}
+      {record.moves.length === 0 ? null : (
+        <Entries ordered>
+          {record.moves.map((move) => (
+            <Entry key={`${move.version}:${move.at}`} tag={tag(move)} who={move.by ?? t('history.system')} extra={where(move)} at={move.at} time={dateTime(move.at)}>
+              {null}
+            </Entry>
+          ))}
+        </Entries>
+      )}
+    </FlowDetail>
   );
 }
