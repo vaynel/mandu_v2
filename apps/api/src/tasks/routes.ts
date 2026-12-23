@@ -58,7 +58,7 @@ const cardProperties = {
 
 const cardSchema = { type: 'object', additionalProperties: false, required: Object.keys(cardProperties), properties: cardProperties } as const;
 
-// 선행·후속으로 이어진 업무. 제목과 상태만 싣는다.
+// 선행이나 후속으로 이어진 업무. 제목과 상태만 싣는다.
 const linkedSchema = {
   type: 'object',
   additionalProperties: false,

@@ -33,7 +33,7 @@ http {
         absolute_redirect off;
         add_header Referrer-Policy no-referrer always;
 
-        # Google·GitHub에 등록된 콜백 주소를 Keycloak의 연동 주소로 넘긴다.
+        # Google과 GitHub에 등록된 콜백 주소를 Keycloak의 연동 주소로 넘긴다.
         location ~ ^/api/auth/callback/(google|github)$ {
             add_header Cache-Control no-store always;
             add_header Referrer-Policy no-referrer always;

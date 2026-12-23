@@ -34,27 +34,27 @@
         <rect x="54" y="31" width="336" height="94" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="54" y="31" width="336" height="94" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="222" y="74" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">사용자</text>
-        <text x="222" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">SSH · 원격 IDE · 로컬 터미널</text>
+        <text x="222" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">SSH, 원격 IDE, 로컬 터미널</text>
         <rect x="572" y="31" width="332" height="94" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="572" y="31" width="332" height="94" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="2" fill-opacity="0.08"/>
         <text x="738" y="74" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu 서버</text>
-        <text x="738" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">업무 · 결정 · 검수 · Wiki</text>
+        <text x="738" y="98" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">업무, 결정, 검수, Wiki</text>
         <rect x="162" y="154" width="120" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <text x="222" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">직접 시작</text>
         <rect x="634" y="154" width="96" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
-        <text x="682" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">배정 · 중지</text>
+        <text x="682" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#bf4520" text-anchor="middle">배정, 중지</text>
         <rect x="748" y="154" width="96" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
-        <text x="796" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">진행 · 결과</text>
+        <text x="796" y="171" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">진행, 결과</text>
         <rect x="54" y="278" width="336" height="122" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="54" y="278" width="336" height="122" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="222" y="335" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">공식 AI 도구</text>
-        <text x="222" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">Codex · Claude Code · Antigravity</text>
+        <text x="222" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">Codex, Claude Code, Antigravity</text>
         <rect x="572" y="278" width="332" height="122" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="572" y="278" width="332" height="122" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="2" fill-opacity="0.08"/>
         <text x="738" y="335" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu 워커</text>
-        <text x="738" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">세션 연결 · 허용된 자동 실행</text>
+        <text x="738" y="359" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">세션 연결, 허용된 자동 실행</text>
         <rect x="409" y="293" width="142" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
-        <text x="480" y="310" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">MCP · 상태 보고</text>
+        <text x="480" y="310" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">MCP, 상태 보고</text>
         <rect x="417" y="345" width="126" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <text x="480" y="362" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">업무와 결정</text>
         <rect x="54" y="461" width="336" height="92" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
@@ -63,6 +63,6 @@
         <text x="222" y="527" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 도구가 인증 정보를 관리</text>
         <rect x="572" y="461" width="332" height="92" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="572" y="461" width="332" height="92" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
-        <text x="738" y="503" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">개인 API 키 · BYOK</text>
+        <text x="738" y="503" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">개인 API 키(BYOK)</text>
         <text x="738" y="527" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">사용자가 선택한 경우에만 OpenBao 사용</text>
       </svg>

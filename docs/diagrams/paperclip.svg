@@ -28,32 +28,32 @@
         <rect x="273" y="31" width="414" height="90" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="273" y="31" width="414" height="90" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="2" fill-opacity="0.08"/>
         <text x="480" y="72" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Mandu AI Orchestrator</text>
-        <text x="480" y="96" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">배정 · 승인 · 중지 · 인계 · 사용 한도</text>
+        <text x="480" y="96" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">배정, 승인, 중지, 인계, 사용 한도</text>
         <rect x="394" y="160" width="172" height="24" rx="0" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <text x="480" y="177" font-family="'Geist Mono', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">사용자가 연결한 도구</text>
         <rect x="41" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="41" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="176" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Codex</text>
-        <text x="176" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · App Server</text>
+        <text x="176" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI, App Server</text>
         <rect x="345" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="345" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="480" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Claude Code</text>
-        <text x="480" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · MCP</text>
+        <text x="480" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI, MCP</text>
         <rect x="649" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="649" y="226" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="784" y="266" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Antigravity</text>
-        <text x="784" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI · agy acp</text>
+        <text x="784" y="290" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">공식 CLI, agy acp</text>
         <line x1="42" y1="370" x2="306" y2="370" stroke="#bfc0c0"/>
         <line x1="654" y1="370" x2="918" y2="370" stroke="#bfc0c0"/>
         <text x="480" y="376" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Paperclip에서 참고할 구현</text>
         <rect x="41" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="41" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="176" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Codex CLI 파서</text>
-        <text x="176" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">JSONL 해석 · 세션 오류 구분</text>
+        <text x="176" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">JSONL 해석, 세션 오류 구분</text>
         <rect x="345" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="345" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="480" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Claude Code CLI 파서</text>
-        <text x="480" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">스트림 해석 · 사용 한도 오류 구분</text>
+        <text x="480" y="481" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="400" fill="#4f5d75" text-anchor="middle">스트림 해석, 사용 한도 오류 구분</text>
         <rect x="649" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="none" stroke-width="1"/>
         <rect x="649" y="417" width="270" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
         <text x="784" y="457" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="600" fill="#2d3142" text-anchor="middle">Runner의 ACPX 설정</text>

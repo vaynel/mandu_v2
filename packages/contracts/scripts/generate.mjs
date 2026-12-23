@@ -22,7 +22,7 @@ const addFormats = addFormatsModule.default;
 const PACKAGE = new URL('../', import.meta.url);
 const SCHEMA_PATH = new URL('../../docs/contracts/mandu-v1.schema.json', PACKAGE);
 const SCHEMA_ID = 'https://mandu.invalid/contracts/mandu-v1.schema.json';
-const BANNER = '// 자동 생성 파일. 직접 고치지 않는다.\n// 원본: docs/contracts/mandu-v1.schema.json · 생성: npm run generate\n';
+const BANNER = '// 자동 생성 파일. 직접 고치지 않는다.\n// 원본: docs/contracts/mandu-v1.schema.json, 생성: npm run generate\n';
 
 const outputs = {
   types: new URL('src/generated/types.ts', PACKAGE),

@@ -11,7 +11,7 @@ export interface PoolOptions {
   database?: string;
   user?: string;
   password?: string;
-  /** 동시에 여는 연결 수. API·작업 큐·Keycloak의 합이 PostgreSQL 한도 안에 들어야 한다. */
+  /** 동시에 여는 연결 수. API, 작업 큐, Keycloak의 합이 PostgreSQL 한도 안에 들어야 한다. */
   max?: number;
   applicationName?: string;
 }

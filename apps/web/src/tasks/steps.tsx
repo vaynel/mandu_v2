@@ -36,7 +36,7 @@ export function useActionText(): { label(action: Action): string; done(action: A
   };
 }
 
-/** 카드의 단계 줄: 흐름도에서 이전·현재·다음 세 단계를 잘라 보여 준다. 마름모는 판단 단계다. */
+/** 카드의 단계 줄: 흐름도에서 이전, 현재, 다음 세 단계를 잘라 보여 준다. 마름모는 판단 단계다. */
 export function Track({ task }: { task: TaskCard }) {
   const { t } = useI18n();
   const name = useStepName();
@@ -60,7 +60,7 @@ const Y = 92;
 const SIZE = { step: [46, 18], gate: [52, 26], end: [30, 16] } as const;
 
 /**
- * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰·승인), 점선은 리뷰에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
+ * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰, 승인), 점선은 리뷰에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
  * 그림과 같은 내용을 글로도 읽을 수 있게 단계 목록을 함께 둔다.
  */
 export function Flow({ task }: { task: TaskCard }) {
@@ -100,7 +100,7 @@ export function Flow({ task }: { task: TaskCard }) {
             <path d="M0 0L8 4L0 8Z" fill="#a0a0aa" />
           </marker>
         </defs>
-        {/* 수정 요청·반려 시 돌아가는 단계: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
+        {/* 수정 요청이나 반려 시 돌아가는 단계: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
         {steps.map((step, index) => {
           if (step.shape !== 'gate' || step.backTo === null) return null;
           const from = x(index);

@@ -69,7 +69,7 @@ export function stepStates(task: Pick<TaskCard, 'status' | 'steps' | 'stepPositi
   });
 }
 
-/** 칸반 카드에 보이는 세 단계(이전·현재·다음). 흐름도에서 잘라 온다. */
+/** 칸반 카드에 보이는 세 단계(이전, 현재, 다음). 흐름도에서 잘라 온다. */
 export function trackOf(task: Pick<TaskCard, 'status' | 'steps' | 'stepPosition'>): Array<{ step: Step; state: StepState }> {
   const states = stepStates(task);
   const at = task.status === 'done' ? task.steps.length - 1 : (task.stepPosition ?? 1) - 1;

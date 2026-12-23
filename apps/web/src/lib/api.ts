@@ -60,7 +60,7 @@ export interface Step {
   /** 기본 흐름의 단계 이름표. 화면이 이 값으로 표시 언어에 맞는 말을 고른다. */
   key: string;
   label: string;
-  /** step은 작업, gate는 판단(리뷰·승인). */
+  /** step은 작업, gate는 판단(리뷰, 승인). */
   shape: 'step' | 'gate';
   /** 판단 단계에서 되돌릴 때 가는 단계의 순서. */
   backTo: number | null;
