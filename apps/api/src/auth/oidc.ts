@@ -20,6 +20,8 @@ export interface Oidc {
   start(): Promise<LoginStart>;
   /** 콜백 주소의 code를 교환하고 ID 토큰을 검증한다. 어긋나면 예외를 던진다. */
   finish(callbackUrl: URL, expected: { state: string; nonce: string; codeVerifier: string }): Promise<VerifiedLogin>;
+  /** 로그인 서버의 세션까지 끝내는 주소. 끝나면 Mandu 첫 화면으로 돌아온다. */
+  logoutUrl(): string;
 }
 
 /** Keycloak의 발급자 정보를 읽어 인증 코드 흐름(PKCE)을 준비한다. */
@@ -70,6 +72,10 @@ export async function connectOidc(config: Config): Promise<Oidc> {
       const email = text(claims.email);
       if (email !== undefined && claims.email_verified === true && email.length <= 320) login.email = email;
       return login;
+    },
+
+    logoutUrl() {
+      return client.buildEndSessionUrl(configuration, { post_logout_redirect_uri: new URL('/', config.publicUrl).href }).href;
     },
   };
 }

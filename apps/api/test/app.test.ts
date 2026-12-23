@@ -22,6 +22,7 @@ const pool = new Proxy({}, { get: () => () => Promise.reject(new Error('db passw
 const brokenOidc: Oidc = {
   start: () => Promise.reject(new Error('issuer secret=hunter2 unreachable')),
   finish: () => Promise.reject(new Error('unused')),
+  logoutUrl: () => 'https://login.example/realms/mandu/protocol/openid-connect/logout?client_id=mandu-web',
 };
 
 const apps: Array<Awaited<ReturnType<typeof buildApp>>> = [];
@@ -122,7 +123,8 @@ describe('상태를 바꾸는 요청의 출처 확인', () => {
 
   it('Mandu 화면에서 보낸 요청은 통과한다', async () => {
     const response = await (await app()).inject({ method: 'POST', url: '/auth/logout', headers: { origin: 'https://mandu.example' } });
-    expect(response.statusCode).toBe(204);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ redirectTo: 'https://login.example/realms/mandu/protocol/openid-connect/logout?client_id=mandu-web' });
     expect(String(response.headers['set-cookie'])).toContain('__Host-mandu_session=;');
   });
 

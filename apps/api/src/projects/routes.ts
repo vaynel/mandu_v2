@@ -1,11 +1,11 @@
-import { type Pool, ScopeError, withScope } from '@mandu/db';
+import { type Pool, ScopeError, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
-import { forbidden } from '../errors.js';
+import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 
-const UUID = '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$';
-const ROLES = ['owner', 'admin', 'member', 'viewer'];
+export const ROLES = ['owner', 'admin', 'member', 'viewer'];
+export const GRANTABLE_ROLES = ['admin', 'member', 'viewer'];
 
 // 응답 형식을 경로마다 정해 두어, 조회 결과에 다른 열이 섞여도 밖으로 나가지 않게 한다.
 const userSchema = {
@@ -23,12 +23,14 @@ const userSchema = {
 const projectSummarySchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'name', 'timeZone', 'role'],
+  required: ['id', 'name', 'timeZone', 'role', 'state', 'version'],
   properties: {
     id: { type: 'string' },
     name: { type: 'string' },
     timeZone: { type: 'string' },
     role: { enum: ROLES },
+    state: { enum: ['active', 'archived'] },
+    version: { type: 'integer' },
   },
 } as const;
 
@@ -49,7 +51,41 @@ const projectDetailSchema = {
   },
 } as const;
 
-const wrap = (key: string, schema: object) => ({ type: 'object', additionalProperties: false, required: [key], properties: { [key]: schema } });
+const versionSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'version'],
+  properties: { id: { type: 'string' }, version: { type: 'integer' } },
+} as const;
+
+export const wrap = (key: string, schema: object) => ({ type: 'object', additionalProperties: false, required: [key], properties: { [key]: schema } });
+export const emptySchema = { type: 'object', additionalProperties: false, properties: {} } as const;
+export const projectParams = { type: 'object', required: ['project'], properties: { project: { type: 'string', pattern: UUID } } } as const;
+
+interface Summary {
+  id: string;
+  name: string;
+  timeZone: string;
+  role: string;
+  state: string;
+  version: number;
+}
+
+const SUMMARY = `select p.public_id as id, p.name, p.time_zone, m.role, p.state, p.version
+  from mandu.projects p
+  join mandu.memberships m on m.project_id = p.id and m.user_id = mandu.current_user_id() and m.state = 'active'`;
+
+function toSummary(row: { id: string; name: string; time_zone: string; role: string; state: string; version: string }): Summary {
+  return { id: row.id, name: row.name, timeZone: row.time_zone, role: row.role, state: row.state, version: Number(row.version) };
+}
+
+/** 내가 구성원인 프로젝트 하나의 요약. 행 보안이 구성원이 아닌 프로젝트를 걸러 낸다. */
+async function summaryOf(tx: Transaction, projectRef: string): Promise<Summary> {
+  const { rows } = await tx.query<Parameters<typeof toSummary>[0]>(`${SUMMARY} where p.public_id = $1`, [projectRef]);
+  const row = rows[0];
+  if (row === undefined) throw new ScopeError('project_not_found');
+  return toSummary(row);
+}
 
 export function registerProjectRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
   const { config, pool } = deps;
@@ -61,64 +97,119 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
     };
   });
 
-  // 내가 참여한 프로젝트. 행 보안이 구성원이 아닌 프로젝트를 걸러 낸다.
+  // 내가 참여한 프로젝트.
   app.get('/api/v1/projects', { schema: { response: { 200: wrap('projects', { type: 'array', items: projectSummarySchema }) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     const projects = await withScope(pool, { userId: user.id }, async (tx) => {
-      const { rows } = await tx.query<{ id: string; name: string; time_zone: string; role: string }>(
-        `select p.public_id as id, p.name, p.time_zone, m.role
-         from mandu.projects p
-         join mandu.memberships m on m.project_id = p.id and m.user_id = mandu.current_user_id() and m.state = 'active'
-         order by p.name, p.id`,
-      );
-      return rows.map((row) => ({ id: row.id, name: row.name, timeZone: row.time_zone, role: row.role }));
+      const { rows } = await tx.query<Parameters<typeof toSummary>[0]>(`${SUMMARY} order by p.state, p.name, p.id`);
+      return rows.map(toSummary);
     });
     return { projects };
   });
 
-  app.get(
-    '/api/v1/projects/:project',
+  // 프로젝트 만들기. 허용된 계정인지는 DB 함수가 판단한다.
+  app.post<{ Body: WriteBody<{ name: string; timeZone: string }> }>(
+    '/api/v1/projects',
     {
       schema: {
-        params: { type: 'object', required: ['project'], properties: { project: { type: 'string', pattern: UUID } } },
-        response: { 200: wrap('project', projectDetailSchema) },
+        body: writeBody('create', {
+          required: ['name', 'timeZone'],
+          properties: { name: { type: 'string', maxLength: 200 }, timeZone: { type: 'string', minLength: 1, maxLength: 64 } },
+        }),
+        response: { 201: wrap('project', projectSummarySchema) },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const user = await requireUser(pool, config, request);
-      const { project: projectRef } = request.params as { project: string };
-      try {
-        const project = await withScope(pool, { userId: user.id, project: projectRef }, async (tx) => {
-          const found = await tx.query<{ id: string; name: string; time_zone: string; role: string }>(
-            `select p.public_id as id, p.name, p.time_zone, m.role
-             from mandu.projects p
-             join mandu.memberships m on m.project_id = p.id and m.user_id = mandu.current_user_id() and m.state = 'active'
-             where p.id = mandu.current_project_id()`,
-          );
-          const row = found.rows[0];
-          if (row === undefined) throw new ScopeError('project_not_found');
-          const members = await tx.query<{ id: string; display_name: string; role: string }>(
-            `select u.public_id as id, u.display_name, m.role
-             from mandu.memberships m
-             join mandu.users u on u.id = m.user_id
-             where m.project_id = mandu.current_project_id() and m.state = 'active'
-             -- 소유자, 관리자, 구성원, 열람자 순. 같은 역할 안에서는 이름 순.
-             order by array_position(array['owner', 'admin', 'member', 'viewer'], m.role), u.display_name, u.id`,
-          );
-          return {
-            id: row.id,
-            name: row.name,
-            timeZone: row.time_zone,
-            role: row.role,
-            members: members.rows.map((member) => ({ id: member.id, displayName: member.display_name, role: member.role })),
-          };
-        });
-        return { project };
-      } catch (error) {
-        // 참여하지 않은 프로젝트와 없는 프로젝트를 같은 응답으로 거절한다.
-        if (error instanceof ScopeError && error.code === 'project_not_found') throw forbidden();
-        throw error;
-      }
+      const { update, params } = request.body;
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, update, 'create_project', null, params, async () => {
+          const created = await tx.query<{ id: string }>('select mandu.create_project($1, $2) as id', [params.name, params.timeZone]);
+          const project = await summaryOf(tx, created.rows[0]!.id);
+          return { status: 201, body: { project }, project: project.id };
+        }),
+      );
+      return reply.code(outcome.status).send(outcome.body);
     },
   );
+
+  app.get('/api/v1/projects/:project', { schema: { params: projectParams, response: { 200: wrap('project', projectDetailSchema) } } }, async (request) => {
+    const user = await requireUser(pool, config, request);
+    const { project: projectRef } = request.params as { project: string };
+    const project = await withScope(pool, { userId: user.id, project: projectRef }, async (tx) => {
+      const summary = await summaryOf(tx, projectRef);
+      const members = await tx.query<{ id: string; display_name: string; role: string }>(
+        `select u.public_id as id, u.display_name, m.role
+         from mandu.memberships m
+         join mandu.users u on u.id = m.user_id
+         where m.project_id = mandu.current_project_id() and m.state = 'active'
+         -- 소유자, 관리자, 구성원, 열람자 순. 같은 역할 안에서는 이름 순.
+         order by array_position(array['owner', 'admin', 'member', 'viewer'], m.role), u.display_name, u.id`,
+      );
+      return { ...summary, members: members.rows.map((member) => ({ id: member.id, displayName: member.display_name, role: member.role })) };
+    });
+    return { project };
+  });
+
+  // 구성원과 프로젝트 상태를 바꾸는 요청. 허용 여부와 버전 대조는 DB 함수가 한다.
+  const memberParams = {
+    type: 'object',
+    required: ['project', 'account'],
+    properties: { project: { type: 'string', pattern: UUID }, account: { type: 'string', pattern: UUID } },
+  } as const;
+
+  function change(
+    path: string,
+    action: string,
+    options: { params?: typeof memberParams | typeof projectParams; body?: Parameters<typeof writeBody>[1]; result: 'version' | 'none' },
+    sql: (route: { project: string; account?: string }, body: WriteBody<Record<string, string>>) => [string, unknown[]],
+  ): void {
+    app.post<{ Body: WriteBody<Record<string, string>> }>(
+      path,
+      {
+        schema: {
+          params: options.params ?? projectParams,
+          body: writeBody('change', options.body),
+          response: { 200: options.result === 'version' ? wrap('project', versionSchema) : emptySchema },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        const route = request.params as { project: string; account?: string };
+        const { update, params } = request.body;
+        const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+          runOperation(tx, update, action, route, params, async () => {
+            const [text, values] = sql(route, request.body);
+            const { rows } = await tx.query<{ version: string | null }>(text, values);
+            if (options.result === 'none') return { status: 200, body: {} };
+            return { status: 200, body: { project: { id: route.project, version: Number(rows[0]!.version) } }, project: route.project };
+          }),
+        );
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+  }
+
+  change(
+    '/api/v1/projects/:project/members/:account/role',
+    'change_role',
+    { params: memberParams, body: { required: ['role'], properties: { role: { type: 'string', maxLength: 32 } } }, result: 'version' },
+    (route, body) => ['select mandu.change_role($1, $2, $3, $4) as version', [route.project, route.account, body.params.role, body.update.expectedVersion]],
+  );
+  change('/api/v1/projects/:project/members/:account/remove', 'remove_member', { params: memberParams, result: 'version' }, (route, body) => [
+    'select mandu.remove_member($1, $2, $3) as version',
+    [route.project, route.account, body.update.expectedVersion],
+  ]);
+  change('/api/v1/projects/:project/leave', 'leave_project', { result: 'none' }, (route, body) => [
+    'select mandu.leave_project($1, $2)',
+    [route.project, body.update.expectedVersion],
+  ]);
+  change('/api/v1/projects/:project/archive', 'archive_project', { result: 'version' }, (route, body) => [
+    "select mandu.set_project_state($1, 'archived', $2) as version",
+    [route.project, body.update.expectedVersion],
+  ]);
+  change('/api/v1/projects/:project/restore', 'restore_project', { result: 'version' }, (route, body) => [
+    "select mandu.set_project_state($1, 'active', $2) as version",
+    [route.project, body.update.expectedVersion],
+  ]);
 }

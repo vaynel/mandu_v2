@@ -62,10 +62,15 @@ export async function stopSession(pool: Pool, config: Config, request: FastifyRe
   reply.clearCookie(cookies.session, cookies.options(0));
 }
 
-/** 요청의 세션 쿠키로 로그인한 계정을 찾는다. 없거나 만료됐으면 401로 거절한다. */
-export async function requireUser(pool: Pool, config: Config, request: FastifyRequest): Promise<SessionUser> {
+/** 요청의 세션 쿠키로 로그인한 계정을 찾는다. 없거나 만료됐거나 정지된 계정이면 null. */
+export async function currentUser(pool: Pool, config: Config, request: FastifyRequest): Promise<SessionUser | null> {
   const hash = tokenHash(config.sessionSecret, request.cookies[sessionCookies(config).session]);
-  const user = hash === null ? null : await findSession(pool, hash);
+  return hash === null ? null : findSession(pool, hash);
+}
+
+/** 로그인한 계정을 돌려준다. 로그인하지 않았으면 401로 거절한다. */
+export async function requireUser(pool: Pool, config: Config, request: FastifyRequest): Promise<SessionUser> {
+  const user = await currentUser(pool, config, request);
   if (user === null) throw unauthenticated();
   return user;
 }

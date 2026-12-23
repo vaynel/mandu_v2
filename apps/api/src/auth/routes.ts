@@ -4,7 +4,7 @@ import type { Config } from '../config.js';
 import { forbidden, invalidRequest } from '../errors.js';
 import type { Oidc } from './oidc.js';
 import { safeReturnTo } from './return-to.js';
-import { newToken, sessionCookies, startSession, stopSession, tokenHash } from './session.js';
+import { currentUser, newToken, sessionCookies, startSession, stopSession, tokenHash } from './session.js';
 
 const LOGIN_ATTEMPT_SECONDS = 10 * 60;
 
@@ -32,7 +32,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
     reply.clearCookie(cookies.login, cookies.options(0, '/auth'));
     // 시도는 성공하든 실패하든 한 번만 쓸 수 있다.
     const attempt = hash === null ? null : await takeLogin(pool, hash);
-    if (attempt === null) throw invalidRequest('Login could not be completed. Start again.');
+    if (attempt === null) {
+      // 이미 끝난 로그인의 주소를 브라우저가 다시 연 경우(뒤로 가기, 새로 고침)는 오류 대신 첫 화면으로 보낸다.
+      // 새 세션을 만들지 않으므로 지금 로그인돼 있는 사람에게만 해당한다.
+      if ((await currentUser(pool, config, request)) !== null) return reply.redirect('/', 302);
+      throw invalidRequest('Login could not be completed. Start again.');
+    }
 
     let login;
     try {
@@ -50,9 +55,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
     return reply.redirect(attempt.returnTo, 302);
   });
 
-  // 로그아웃: 이 세션만 끝낸다. 출처 확인은 app.ts의 공통 검사에서 한다.
+  // 로그아웃: 이 세션을 끝내고, 로그인 서버의 세션도 끝낼 수 있는 주소를 알려 준다.
+  // 그 주소로 가지 않으면 같은 브라우저에서 다시 로그인할 때 비밀번호를 묻지 않는다.
+  // 출처 확인은 app.ts의 공통 검사에서 한다.
   app.post('/auth/logout', limited, async (request, reply) => {
     await stopSession(pool, config, request, reply);
-    return reply.code(204).send();
+    return reply.code(200).send({ redirectTo: oidc.logoutUrl() });
   });
 }
