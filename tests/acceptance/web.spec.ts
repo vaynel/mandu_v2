@@ -583,9 +583,19 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   // 리뷰 단계에서 완료가 막혔으므로 상위 업무는 리뷰 중 열에 있다.
   const parentCard = page.getByRole('region', { name: '리뷰 중' }).getByRole('article');
   await expect(parentCard).toContainText('하위 업무 0/1');
-  await expect(page.getByRole('article').filter({ hasText: '데이터 옮기기' })).toHaveCount(0);
+  // 하위 업무는 따로 카드가 되지 않는다. 상위 업무의 카드에서 펼치면 제목과 상태가 보인다.
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(parentCard.getByRole('link', { name: '데이터 옮기기' })).toBeHidden();
+  await parentCard.getByText('하위 업무 0/1').click();
+  await expect(parentCard.getByRole('link', { name: '데이터 옮기기' })).toBeVisible();
+  await expect(parentCard.getByRole('listitem').filter({ hasText: '데이터 옮기기' })).toContainText('할 일');
   await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).click();
   await expect(page.getByRole('row').filter({ hasText: '데이터 옮기기' })).toContainText('할 일');
+  // 목록에서는 상위 업무 줄에서 하위 업무를 접고 펼 수 있다.
+  await page.getByRole('button', { name: '결제 서비스 이전의 하위 업무 접기' }).click();
+  await expect(page.getByRole('row').filter({ hasText: '데이터 옮기기' })).toHaveCount(0);
+  await page.getByRole('button', { name: '결제 서비스 이전의 하위 업무 펼치기' }).click();
+  await expect(page.getByRole('row').filter({ hasText: '데이터 옮기기' })).toBeVisible();
   await page.getByRole('link', { name: '결제 서비스 이전' }).click();
 
   // 취소는 사유를 받아야 한다.

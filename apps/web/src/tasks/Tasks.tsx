@@ -1,4 +1,4 @@
-import { CalendarDays, Columns3, Ellipsis, List, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, List, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
@@ -36,6 +36,8 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<Movable | null>(null);
+  // 목록에서 하위 업무를 접어 둔 상위 업무.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const search = useSearch();
   const filters = useMemo(() => parseFilters(search), [search]);
   const canWrite = project.state === 'active';
@@ -190,7 +192,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
                     <p className="col__empty">{t('tasks.col.empty')}</p>
                   ) : (
                     items.map((task) => (
-                      <Card key={task.id} task={task} href={taskHref(task)} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
+                      <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
                     ))
                   )}
                 </div>
@@ -221,9 +223,32 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
                     </td>
                   </tr>,
                   ...items.flatMap((task) =>
-                    [task, ...children(task)].map((row) => (
+                    [task, ...(folded.has(task.id) ? [] : children(task))].map((row) => (
                       <tr key={row.id} className={row.parentId === null ? undefined : 'tasklist__child'}>
                         <td>
+                          {/* 하위 업무가 있는 줄은 접고 펼 수 있다. 없는 줄도 같은 폭을 비워 제목의 시작 자리를 맞춘다. */}
+                          {row.parentId !== null ? (
+                            <i className={`stdot stdot--${DOT[row.status as Movable] ?? 'todo'} tasklist__dot`} aria-hidden="true" />
+                          ) : children(row).length > 0 ? (
+                            <button
+                              className="tasklist__fold"
+                              type="button"
+                              aria-expanded={!folded.has(row.id)}
+                              aria-label={t(folded.has(row.id) ? 'task.subtasks.show' : 'task.subtasks.hide', { title: row.title })}
+                              onClick={() =>
+                                setFolded((current) => {
+                                  const next = new Set(current);
+                                  if (next.has(row.id)) next.delete(row.id);
+                                  else next.add(row.id);
+                                  return next;
+                                })
+                              }
+                            >
+                              {folded.has(row.id) ? <ChevronRight className="ic" aria-hidden="true" /> : <ChevronDown className="ic" aria-hidden="true" />}
+                            </button>
+                          ) : (
+                            <span className="tasklist__fold" aria-hidden="true" />
+                          )}
                           <a className="table__title" href={taskHref(row)} onClick={onLinkClick}>
                             {row.title}
                           </a>
@@ -298,7 +323,25 @@ export function Due({ task, today, quiet = false }: { task: TaskCard; today: str
   return <span>{date(task.due)}</span>;
 }
 
-function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; href: string; today: string; busy: boolean; writable: boolean; onAct(action: Action): void }) {
+function Card({
+  task,
+  subtasks,
+  href,
+  hrefOf,
+  today,
+  busy,
+  writable,
+  onAct,
+}: {
+  task: TaskCard;
+  subtasks: TaskCard[];
+  href: string;
+  hrefOf(task: TaskCard): string;
+  today: string;
+  busy: boolean;
+  writable: boolean;
+  onAct(action: Action): void;
+}) {
   const { t } = useI18n();
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
@@ -324,9 +367,27 @@ function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; hr
       {task.openRequests > 0 ? <p className="card__state card__state--turn">{t('requests.open', { count: task.openRequests })}</p> : null}
       {task.waitingOn > 0 && task.status === 'todo' ? <p className="card__state card__state--idle">{t('task.links.waiting', { count: task.waitingOn })}</p> : null}
       {task.subtasks.total > 0 ? (
-        <p className="card__state card__state--idle">
-          {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
-        </p>
+        // 상위 업무를 열지 않고도 하위 업무와 그 상태를 볼 수 있게 카드에서 펼친다.
+        <details className="card__subs">
+          <summary>
+            <ChevronRight className="ic" aria-hidden="true" />
+            {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
+          </summary>
+          <ul>
+            {subtasks.map((child) => (
+              <li key={child.id}>
+                <i className={`stdot stdot--${DOT[child.status as Movable] ?? 'todo'}`} aria-hidden="true" />
+                <a href={hrefOf(child)} onClick={onLinkClick}>
+                  {child.title}
+                </a>
+                <small>
+                  {t(`status.${child.status}` as MessageKey)}
+                  {child.owner === null ? null : ` · ${child.owner.displayName}`}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {/* 정해지지 않은 값(미배정, 마감 미정)은 카드마다 되풀이하지 않고, 있는 값만 보여 준다. */}
       <div className="card__foot">
