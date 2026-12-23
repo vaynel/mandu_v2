@@ -104,16 +104,16 @@
 
 ## 5. 첫 개발 작업의 변경 단위
 
-- 작업 1은 아래 세 PR로 나눠 순서대로 검토. 제안 경로는 [모노레포 구성안](04-개발-도구-조사서.md#81-모노레포-구성안)을 기준으로 하며 아직 생성되지 않음
+- 작업 1은 아래 세 PR로 나눠 순서대로 검토. 제안 경로는 [모노레포 구성안](04-개발-도구-조사서.md#81-모노레포-구성안)을 기준으로 하며 첫 PR의 `packages/contracts`까지 생성
 - 각 PR은 업무별 브랜치에서 실패하는 시험을 먼저 확인하고 구현 후 같은 시험과 기존 검사를 반복. 정상 상태를 커밋하고 통과 근거를 PR에 첨부
 
 ### 5.1 첫 PR — 공유 계약과 CI
 
-- [ ] `uv run scripts/check_contracts.py`와 `python3 scripts/toc.py --check`로 기존 기준 확인
-- [ ] 루트 `package.json`에 TypeScript 작업 공간과 시험 명령 구성. `packages/contracts/test/messages.test.ts`에서 정상 예시 3쌍과 종료 증빙·검수 참조 누락을 검사하고 구현 전 실패 원인 확인
-- [ ] [공유 JSON 스키마](contracts/mandu-v1.schema.json)에서 타입과 검증기를 생성하고 `packages/contracts/src/index.ts`에 `parseMessage(value: unknown): ManduMessage` 구현. 유효하지 않은 입력은 거절하고 Python 검사와 결과 대조
-- [ ] `.github/workflows/ci.yml`에서 `npm ci`, `npm run typecheck`, `npm test`, `npm run build`를 실행. 다시 생성한 타입이 저장본과 다르면 검사 실패
-- [ ] 깨끗한 환경에서 같은 명령을 재실행하고 잠금 파일과 워크플로를 함께 커밋
+- [x] `uv run scripts/check_contracts.py`와 `python3 scripts/toc.py --check`로 기존 기준 확인
+- [x] 루트 `package.json`에 TypeScript 작업 공간과 시험 명령 구성. `packages/contracts/test/messages.test.ts`에서 정상 예시 3쌍과 종료 증빙·검수 참조 누락을 검사하고 구현 전 실패 원인 확인
+- [x] [공유 JSON 스키마](contracts/mandu-v1.schema.json)에서 타입과 검증기를 생성하고 `packages/contracts/src/index.ts`에 `parseMessage(value: unknown): ManduMessage` 구현. 유효하지 않은 입력은 거절하고 Python 검사와 결과 대조
+- [x] `.github/workflows/ci.yml`에서 `npm ci`, `npm run typecheck`, `npm test`, `npm run build`를 실행. 다시 생성한 타입이 저장본과 다르면 검사 실패
+- [x] 깨끗한 환경에서 같은 명령을 재실행하고 잠금 파일과 워크플로를 함께 커밋
 
 ### 5.2 두 번째 PR — 로그인과 권한
 

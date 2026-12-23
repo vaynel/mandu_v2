@@ -201,6 +201,8 @@
 ## 6. 검증 기준
 
 - `uv run scripts/check_contracts.py`로 공유 스키마와 연결 예시를 검사. Python 3과 `jsonschema[format]` 4.x가 설치된 환경에서는 `python3 scripts/check_contracts.py`도 사용 가능
+- `npm test`로 스키마에서 생성한 TypeScript 검증기(`packages/contracts`)를 같은 예시와 변형 목록으로 검사하고 Python 판정과 대조
+- 스키마를 고치면 `npm run generate`로 타입과 동작 목록을 다시 만들어 함께 커밋. CI는 보관한 생성물이 스키마와 다르면 실패
 - 아래 권한·동시성·복구 조건은 서버 구현 후 실제 저장 결과와 함께 검증
 
 *표 7. 구현 단계의 필수 실패 시험*
