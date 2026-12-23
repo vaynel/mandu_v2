@@ -925,3 +925,52 @@ test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(errors).toEqual([]);
 });
+
+test('작업 결과에 화면 그림을 붙이고, 눌러서 크게 보고, 뗀다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('그림 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  await page.getByLabel('새 업무 제목').fill('로그인 화면 고치기');
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '로그인 화면 고치기' }).click();
+  await page.getByRole('tab', { name: '작업 결과' }).click();
+
+  const shots = page.getByRole('region', { name: '화면 그림' });
+  await expect(shots).toContainText('붙인 그림이 없습니다');
+  // 화면을 그대로 찍어 그림 두 장을 붙인다.
+  const before = await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 360 } });
+  const after = await page.screenshot({ clip: { x: 0, y: 0, width: 800, height: 500 } });
+  await shots.getByLabel('그림 붙이기').setInputFiles([
+    { name: '이전 화면.png', mimeType: 'image/png', buffer: before },
+    { name: '지금 화면.png', mimeType: 'image/png', buffer: after },
+  ]);
+  await expect(page.getByRole('status').filter({ hasText: '그림 2장을 붙였습니다' })).toBeVisible();
+  await expect(shots.getByRole('listitem')).toHaveCount(2);
+  await expect(shots.getByRole('listitem').first()).toContainText('이전 화면.png');
+  // 그림이 실제로 내려와 그려진다.
+  await expect.poll(() => shots.locator('.shots__thumb img').first().evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(640);
+
+  // 누르면 크게 보이고 Esc로 닫는다.
+  await shots.getByRole('button', { name: '지금 화면.png 크게 보기' }).click();
+  const view = page.getByRole('dialog', { name: '지금 화면.png' });
+  await expect(view.getByRole('img', { name: '지금 화면.png' })).toBeVisible();
+  // 800px짜리 그림이 줄어들지 않고 제 크기로 보인다.
+  await expect.poll(() => view.getByRole('img', { name: '지금 화면.png' }).evaluate((img) => Math.round(img.getBoundingClientRect().width))).toBe(800);
+  await expect(view.getByRole('link', { name: '새 창에서 원본 보기' })).toHaveAttribute('href', /\/api\/v1\/files\//);
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+
+  // 그림이 아닌 파일은 올리기 전에 이유를 알려 주고 받지 않는다.
+  await shots.getByLabel('그림 붙이기').setInputFiles([{ name: '메모.txt', mimeType: 'text/plain', buffer: Buffer.from('글') }]);
+  await expect(page.getByRole('status').filter({ hasText: 'PNG, JPEG, WebP 그림만 붙일 수 있습니다' })).toBeVisible();
+  await expect(shots.getByRole('listitem')).toHaveCount(2);
+
+  // 뗀 그림은 사라지고, 붙이고 뗀 것이 수정 이력에 남는다.
+  await shots.getByRole('button', { name: '이전 화면.png 떼기' }).click();
+  await expect(shots.getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('tab', { name: /수정 이력/ }).click();
+  await expect(page.getByRole('region', { name: '수정 이력' })).toContainText('화면 그림');
+  expect(errors).toEqual([]);
+});

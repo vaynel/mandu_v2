@@ -98,6 +98,8 @@ cmd_setup() {
   echo "빌드"
   (cd "$REPO" && npm run build >/dev/null)
 
+  mkdir -p "$STATE/files"
+  chmod 700 "$STATE/files"
   # 화면 파일은 작업 폴더 밖으로 복사해 그 사본을 제공한다.
   # 작업 폴더의 빌드 결과를 그대로 제공하면, 개발 중에 다시 빌드할 때마다 파일 이름이 바뀌어 화면이 뜨지 않는다.
   rm -rf "$STATE/web.new"
@@ -129,6 +131,8 @@ cmd_setup() {
     echo "MANDU_TRUST_PROXY=1"
     # 검수할 때 볼 API 문서(/api/docs). 로그인한 사람에게만 보인다.
     echo "MANDU_API_DOCS=1"
+    # 업무에 붙이는 그림을 두는 비공개 폴더. 화면 파일과 떨어진 곳에 둔다.
+    echo "MANDU_FILES_DIR=$STATE/files"
     # 빌드한 화면도 API가 함께 제공한다.
     echo "MANDU_WEB_DIR=$STATE/web"
     echo "PGHOST=127.0.0.1"

@@ -9,6 +9,7 @@ import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
 import { actionsOf, daysLate, todayIn } from './rules.js';
 import { Prose } from './Prose.js';
+import { Shots } from './Shots.js';
 import { Flow, useActionText } from './steps.js';
 import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
 
@@ -541,6 +542,18 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
               <Prose text={task.result} empty={t('task.field.result.empty')} />
             </div>
           )}
+          <Shots
+            task={task}
+            busy={busy}
+            onAdd={(files) =>
+              void send(async () => {
+                // 한 장씩 차례로 올린다. 하나가 거절되면 거기서 멈추고 이유를 알린다.
+                for (const file of files) await api.addFile(task.id, file);
+              }, t('shots.added', { count: files.length }))
+            }
+            onRemove={(file) => void send(() => api.removeFile(file.id), t('shots.removed', { name: file.name }))}
+            onReject={(reason) => toast(t(reason === 'type' ? 'reason.file.type_not_allowed' : 'reason.file.too_large'))}
+          />
         </section>
       </div>
 

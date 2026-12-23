@@ -1544,3 +1544,36 @@ button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-of
 .prose__empty { font-size: 14px; color: var(--text-3); }
 .field textarea.is-data { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 13px; }
 .field textarea { resize: vertical; }
+
+/* 작업 결과에 붙인 화면 그림. */
+.shots { padding: 16px; border-top: 1px solid var(--line); }
+.shots.is-over { background: var(--sunken); box-shadow: inset 0 0 0 2px var(--focus); }
+.shots__head { display: flex; align-items: center; gap: 8px; }
+.shots__head h4 { font-size: 13px; font-weight: 600; }
+.shots__add { margin-left: auto; cursor: pointer; }
+.shots__add[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+.shots__head input:focus-visible + *, .shots__add:has(+ input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.shots__empty, .shots__hint { margin-top: 8px; font-size: 13px; color: var(--text-3); }
+.shots__hint { font-size: 12px; }
+.shots__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-top: 12px; }
+.shots__list li { position: relative; min-width: 0; }
+.shots__thumb { display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--r-2); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); cursor: zoom-in; }
+.shots__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.shots__thumb:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.shots__thumb:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.shots__name { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.shots__meta { font-size: 12px; color: var(--text-3); }
+.shots__remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(24, 24, 27, 0.72); color: #fff; }
+.shots__remove:hover { background: var(--stop); }
+.shots__remove:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.shots__remove .ic { width: 14px; height: 14px; }
+/* 기본 대화상자는 좁다. 그림을 크게 보는 창은 화면에 맞춰 넓힌다. */
+.dialog.shots__view { width: min(96vw, 1400px); max-width: none; max-height: 94dvh; padding: 12px; overflow: auto; }
+.shots__viewhead { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.shots__viewhead strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.shots__view img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line); }
+@media (max-width: 760px) {
+  .shots__list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shots__remove { width: 44px; height: 44px; top: 0; right: 0; }
+  .shots__add { min-height: 44px; }
+}

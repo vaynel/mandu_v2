@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /* 시험 환경의 접속 정보. infra/compose/test.env 한 곳에서만 읽는다. */
 
@@ -40,6 +42,10 @@ export const issuerUrl = `http://127.0.0.1:${required(values, 'MANDU_TEST_KEYCLO
 export const testUserPassword = required(values, 'MANDU_TEST_USER_PASSWORD');
 
 /** API 서버를 시험 환경에 붙여 실행할 때 넘기는 환경 변수. */
+/** 시험에서 올린 그림이 들어가는 폴더. */
+export const filesDir = join(tmpdir(), 'mandu-acceptance-files');
+mkdirSync(filesDir, { recursive: true });
+
 export const apiServerEnv: Record<string, string> = {
   MANDU_API_HOST: '127.0.0.1',
   MANDU_API_PORT: String(apiPort),
@@ -56,6 +62,8 @@ export const apiServerEnv: Record<string, string> = {
   MANDU_LOG_LEVEL: 'error',
   // API 문서는 켜야 나온다. 로그인한 사람에게만 보이는지 시험한다.
   MANDU_API_DOCS: '1',
+  // 업무에 붙이는 그림을 두는 폴더. 시험이 끝나도 남지만 시험용 임시 폴더라 지워도 된다.
+  MANDU_FILES_DIR: filesDir,
   PGHOST: appDb.host,
   PGPORT: String(appDb.port),
   PGDATABASE: appDb.database,

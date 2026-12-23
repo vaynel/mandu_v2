@@ -793,3 +793,87 @@ test('작업 결과를 적어야 리뷰로 넘길 수 있고, 결과의 변경�
   // 너무 긴 결과는 받지 않는다.
   await expectError(await patch(t.alice.context, seen, { result: 'x'.repeat(20001) }), 400, 'invalid_request');
 });
+
+/** 가장 작은 PNG 한 장(1×1). */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const upload = (context: APIRequestContext, task: { id: string }, bytes: Buffer, type: string, name = '화면.png') =>
+  context.post(`/api/v1/tasks/${task.id}/files?name=${encodeURIComponent(name)}`, { headers: { origin: apiUrl, 'content-type': type }, data: bytes });
+type WithFiles = Full & { files: Array<{ id: string; name: string; contentType: string; size: number; uploadedBy: string; canRemove: boolean }>; canAttach: boolean };
+
+test('업무에 화면 그림을 붙이고, 그 프로젝트의 구성원만 볼 수 있다', async () => {
+  const t = await team();
+  const task = await createTask(t.carol.context, t.projectId, { title: '그림을 붙일 업무', ownerId: t.carol.me.id });
+
+  // 그 업무를 고칠 수 있는 사람만 붙인다.
+  await expectError(await upload(t.dave.context, task, PNG, 'image/png'), 403, 'forbidden');
+  const added = await upload(t.carol.context, task, PNG, 'image/png', '이전 화면.png');
+  expect(added.status(), await added.text()).toBe(201);
+  const detail = (await added.json()).task as WithFiles;
+  expect(detail.files).toHaveLength(1);
+  expect(detail.files[0]).toMatchObject({ name: '이전 화면.png', contentType: 'image/png', size: PNG.length, uploadedBy: '캐럴 시험', canRemove: true });
+  expect([detail.canAttach, ((await full(t.dave.context, task)) as WithFiles).canAttach]).toEqual([true, false]);
+  // 붙인 것이 수정 이력에 남는다.
+  expect(detail.history[0]!.changes.file).toEqual({ from: null, to: '이전 화면.png' });
+
+  // 구성원은 볼 수 있고, 내려올 때 저장하지 않게 하고 안에서 아무것도 실행하지 못하게 막는다.
+  const file = detail.files[0]!;
+  const seen = await t.dave.context.get(`/api/v1/files/${file.id}`);
+  expect(seen.status()).toBe(200);
+  expect(Buffer.compare(await seen.body(), PNG)).toBe(0);
+  expect(seen.headers()).toMatchObject({
+    'content-type': 'image/png',
+    'cache-control': 'private, no-store',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'x-content-type-options': 'nosniff',
+  });
+  expect(seen.headers()['content-disposition']).toBe(`inline; filename*=UTF-8''${encodeURIComponent('이전 화면.png')}`);
+
+  // 다른 프로젝트 사람과 로그인하지 않은 사람에게는 없는 파일과 같다.
+  const outsider = await harness.login('erin');
+  await expectError(await outsider.context.get(`/api/v1/files/${file.id}`), 403, 'forbidden');
+  await expectError(await outsider.context.get(`/api/v1/files/${randomUUID()}`), 403, 'forbidden');
+  expect((await (await harness.newContext()).get(`/api/v1/files/${file.id}`)).status()).toBe(401);
+
+  // 프로젝트에서 빠지면 바로 볼 수 없다.
+  const project = await (await t.alice.context.get(`/api/v1/projects/${t.projectId}`)).json();
+  expect((await write(t.alice.context, `/api/v1/projects/${t.projectId}/members/${t.dave.me.id}/remove`, {}, { expectedVersion: project.project.version })).status()).toBe(200);
+  await expectError(await t.dave.context.get(`/api/v1/files/${file.id}`), 403, 'forbidden');
+
+  // 올린 사람이나 그 업무를 고칠 수 있는 사람이 뗀다. 뗀 뒤에는 내려받을 수 없다.
+  await expectError(await write(outsider.context, `/api/v1/files/${file.id}/remove`), 403, 'forbidden');
+  const removed = await write(t.bob.context, `/api/v1/files/${file.id}/remove`);
+  expect(removed.status(), await removed.text()).toBe(200);
+  expect(((await removed.json()).task as WithFiles).files).toEqual([]);
+  expect(JSON.stringify(await removed.json())).not.toContain('storageKey');
+  await expectError(await t.carol.context.get(`/api/v1/files/${file.id}`), 403, 'forbidden');
+});
+
+test('그림이 아닌 내용, 형식을 속인 내용, 너무 큰 내용은 받지 않는다', async () => {
+  const t = await team();
+  const task = await createTask(t.alice.context, t.projectId, { title: '올리기 시험' });
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  const html = Buffer.from('<!doctype html><script>alert(1)</script>');
+
+  // 말한 형식과 실제 내용이 다르면 거절한다.
+  expect(await reason(await upload(t.alice.context, task, html, 'image/png'), 400, 'invalid_request')).toBe('file.type_not_allowed');
+  expect(await reason(await upload(t.alice.context, task, PNG, 'image/jpeg'), 400, 'invalid_request')).toBe('file.type_not_allowed');
+  // 스크립트를 담을 수 있는 형식은 받는 형식이 아니다.
+  for (const [bytes, type] of [[svg, 'image/svg+xml'], [html, 'text/html'], [PNG, 'application/octet-stream']] as const) {
+    const response = await upload(t.alice.context, task, bytes, type);
+    expect([400, 415], `${type} ${await response.text()}`).toContain(response.status());
+  }
+  // 5MB를 넘으면 거절한다.
+  const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+  expect((await upload(t.alice.context, task, big, 'image/png')).status()).toBe(413);
+  // 이름의 폴더 구분자는 지우고 저장 경로에는 쓰지 않는다.
+  const named = await upload(t.alice.context, task, PNG, 'image/png', '../../etc/passwd\n.png');
+  expect(named.status(), await named.text()).toBe(201);
+  const files = ((await named.json()).task as WithFiles).files;
+  expect(files.map((file) => file.name)).toEqual(['.. .. etc passwd .png']);
+  // 거절한 것은 하나도 붙지 않았다.
+  expect(files).toHaveLength(1);
+
+  // 끝난 업무에는 붙일 수 없고, 한 업무에 20장까지만 붙인다.
+  for (let count = 1; count < 20; count += 1) expect((await upload(t.alice.context, task, PNG, 'image/png', `${count}.png`)).status()).toBe(201);
+  expect(await reason(await upload(t.alice.context, task, PNG, 'image/png', '21.png'), 400, 'invalid_request')).toBe('file.too_many');
+});
