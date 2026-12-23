@@ -18,20 +18,20 @@ export function Rows({ children }: { children: ReactNode }) {
 
 /**
  * 목록의 한 줄: 앞의 표시(lead), 제목과 그 아래 설명, 오른쪽 끝의 표시나 단추(children).
- * href를 주면 줄 전체가 링크다. 링크인 줄에는 단추를 넣지 않는다.
+ * href를 주면 줄 전체가 링크다. 링크인 줄에는 단추를 넣지 않는다. dense는 제목만 있는 낮은 줄이다.
  */
-export function Row({ lead, title, sub, href, onNavigate, children }: { lead?: ReactNode; title: ReactNode; sub?: ReactNode; href?: string; onNavigate?: MouseEventHandler<HTMLAnchorElement>; children?: ReactNode }) {
+export function Row({ lead, title, sub, href, dense = false, onNavigate, children }: { lead?: ReactNode; title: ReactNode; sub?: ReactNode; href?: string; dense?: boolean; onNavigate?: MouseEventHandler<HTMLAnchorElement>; children?: ReactNode }) {
   const inner = (
     <>
       {lead === undefined ? null : <span className="flex flex-none text-text-3">{lead}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
-        <strong className="truncate text-base font-medium text-text">{title}</strong>
+        <strong className={cx('font-medium text-text', dense ? 'text-sm' : 'truncate text-base')}>{title}</strong>
         {sub === undefined ? null : <small className="text-xs text-text-3">{sub}</small>}
       </span>
       {children}
     </>
   );
-  const rowClass = 'flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3';
+  const rowClass = cx('flex flex-wrap items-center gap-x-3 gap-y-2 px-4', dense ? 'min-h-ctl-lg py-2 pointer-coarse:min-h-touch' : 'min-h-16 py-3');
   return (
     <li>
       {href === undefined ? (

@@ -7,7 +7,12 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "..";
 @source not "../components.tsx";
-@source not "../tasks";
+@source not "../tasks/History.tsx";
+@source not "../tasks/Links.tsx";
+@source not "../tasks/Prose.tsx";
+@source not "../tasks/Shots.tsx";
+@source not "../tasks/Task.tsx";
+@source not "../tasks/steps.tsx";
 
 /* 옛 화면(mandu.css)은 밝은 화면만 있다. 화면을 모두 옮길 때까지 어두운 값은 data-theme을 붙인 곳에서만 쓴다. */
 [data-theme="light"] { color-scheme: light; }
@@ -101,6 +106,13 @@
   --spacing-topbar: 52px;
   --spacing-side: 224px;
   --spacing-rail: 56px;
+
+  /* 칸반의 크기: 열의 가장 좁은 폭, 화면 높이에서 위쪽 줄과 제목과 필터를 뺀 열의 가장 큰 높이 */
+  --spacing-col: 208px;
+  --spacing-board: calc(100dvh - 240px);
+
+  /* 달력의 크기: 넓은 화면에서 날짜 칸의 가장 낮은 높이 */
+  --spacing-day: 104px;
 
   /* 글자 */
   --font-sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;

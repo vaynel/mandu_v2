@@ -364,6 +364,33 @@ export const TOKENS: Token[] = [
     "sample": "w-rail"
   },
   {
+    "kind": "spacing",
+    "group": "칸반의 크기: 열의 가장 좁은 폭, 화면 높이에서 위쪽 줄과 제목과 필터를 뺀 열의 가장 큰 높이",
+    "name": "col",
+    "value": "208px",
+    "light": "208px",
+    "dark": "208px",
+    "sample": "w-col"
+  },
+  {
+    "kind": "spacing",
+    "group": "칸반의 크기: 열의 가장 좁은 폭, 화면 높이에서 위쪽 줄과 제목과 필터를 뺀 열의 가장 큰 높이",
+    "name": "board",
+    "value": "calc(100dvh - 240px)",
+    "light": "calc(100dvh - 240px)",
+    "dark": "calc(100dvh - 240px)",
+    "sample": "w-board"
+  },
+  {
+    "kind": "spacing",
+    "group": "달력의 크기: 넓은 화면에서 날짜 칸의 가장 낮은 높이",
+    "name": "day",
+    "value": "104px",
+    "light": "104px",
+    "dark": "104px",
+    "sample": "w-day"
+  },
+  {
     "kind": "font",
     "group": "글자",
     "name": "sans",
