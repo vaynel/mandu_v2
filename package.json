@@ -7,7 +7,8 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "tests/*"
   ],
   "scripts": {
     "generate": "npm run generate --workspaces --if-present",
@@ -15,7 +16,11 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "pretest": "npm run generate",
     "test": "vitest run",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "env:up": "docker compose --env-file infra/compose/test.env -f infra/compose/compose.yaml up --detach --wait",
+    "env:down": "docker compose --env-file infra/compose/test.env -f infra/compose/compose.yaml down",
+    "env:reset": "docker compose --env-file infra/compose/test.env -f infra/compose/compose.yaml down --volumes && npm run env:up",
+    "test:acceptance": "npm run build && npm run acceptance -w @mandu/acceptance"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

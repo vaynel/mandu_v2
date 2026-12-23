@@ -1,0 +1,177 @@
+import pg from 'pg';
+
+export { migrate } from './migrate.js';
+export type Pool = pg.Pool;
+
+export interface PoolOptions {
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  password?: string;
+  /** 동시에 여는 연결 수. API·작업 큐·Keycloak의 합이 PostgreSQL 한도 안에 들어야 한다. */
+  max?: number;
+  applicationName?: string;
+}
+
+/** 시간 제한을 건 연결 풀을 만든다. 값을 생략하면 PGHOST 등 표준 환경 변수를 쓴다. */
+export function createPool(options: PoolOptions = {}): Pool {
+  const { applicationName, max, ...connection } = options;
+  const pool = new pg.Pool({
+    ...connection,
+    max: max ?? 10,
+    application_name: applicationName ?? 'mandu',
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 30_000,
+    statement_timeout: 10_000,
+    idle_in_transaction_session_timeout: 15_000,
+  });
+  // 쉬고 있던 연결이 끊기면 풀이 그 연결을 버린다. 처리기가 없으면 프로세스가 종료된다.
+  pool.on('error', () => {});
+  return pool;
+}
+
+export type ScopeErrorCode = 'invalid_user' | 'project_not_found';
+
+/** 요청 범위를 적용할 수 없음. 권한이 없는 프로젝트와 없는 프로젝트를 구분하지 않는다. */
+export class ScopeError extends Error {
+  readonly code: ScopeErrorCode;
+
+  constructor(code: ScopeErrorCode) {
+    super(code === 'invalid_user' ? 'Request has no valid user' : 'Project not found');
+    this.name = 'ScopeError';
+    this.code = code;
+  }
+}
+
+export interface Scope {
+  /** 로그인을 검증한 사용자의 내부 번호. */
+  userId: string;
+  /** 대상 프로젝트의 외부 참조(UUID). 생략하면 프로젝트 밖 자료(내 계정, 참여 프로젝트 목록)만 보인다. */
+  project?: string;
+  /** 기본은 읽기 전용 트랜잭션. 쓰기는 명시해야 한다. */
+  access?: 'read' | 'write';
+}
+
+export interface Transaction {
+  readonly userId: string;
+  /** 범위에 적용한 프로젝트의 내부 번호. 프로젝트 범위가 없으면 null. */
+  readonly projectId: string | null;
+  query<Row extends pg.QueryResultRow = pg.QueryResultRow>(text: string, params?: readonly unknown[]): Promise<pg.QueryResult<Row>>;
+}
+
+const USER_ID = /^[1-9][0-9]{0,18}$/;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * 새 트랜잭션에 사용자와 프로젝트 범위를 적용하고 그 안에서만 조회하게 한다.
+ * 범위는 트랜잭션에만 걸리므로 커밋이나 롤백과 함께 사라지고, 연결을 재사용해도 다음 요청에 남지 않는다.
+ * 프로젝트는 그 사용자에게 보이는 것만 적용된다. 참여하지 않은 프로젝트는 없는 프로젝트와 똑같이 거절한다.
+ */
+export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transaction) => Promise<T>): Promise<T> {
+  if (!USER_ID.test(scope.userId)) throw new ScopeError('invalid_user');
+  if (scope.project !== undefined && !UUID.test(scope.project)) throw new ScopeError('project_not_found');
+
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query(scope.access === 'write' ? 'begin read write' : 'begin read only');
+    await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true)", [scope.userId]);
+
+    let projectId: string | null = null;
+    if (scope.project !== undefined) {
+      const found = await client.query<{ id: string }>('select id from mandu.projects where public_id = $1', [scope.project]);
+      const row = found.rows[0];
+      if (row === undefined) throw new ScopeError('project_not_found');
+      projectId = row.id;
+      await client.query("select set_config('mandu.project_id', $1, true)", [projectId]);
+    }
+
+    const result = await run({
+      userId: scope.userId,
+      projectId,
+      query: (text, params) => client.query(text, params === undefined ? undefined : [...params]),
+    });
+    await client.query('commit');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('rollback');
+    } catch (rollbackError) {
+      // 롤백하지 못한 연결은 범위가 남아 있을 수 있으므로 풀에 돌려주지 않고 버린다.
+      broken = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
+    }
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+
+export interface SignedInUser {
+  id: string;
+  publicId: string;
+  displayName: string;
+  isInstallAdmin: boolean;
+  canCreateProjects: boolean;
+}
+
+export interface Login {
+  /** 로그인 결과를 발급한 곳. 검증을 마친 값만 넘긴다. */
+  issuer: string;
+  subject: string;
+  displayName: string;
+  email?: string;
+}
+
+/** 검증된 로그인 결과로 계정을 찾거나 새로 등록한다. 권한은 바꾸지 않는다. */
+export async function signIn(pool: Pool, login: Login): Promise<SignedInUser> {
+  const { rows } = await pool.query<{
+    id: string;
+    public_id: string;
+    display_name: string;
+    is_install_admin: boolean;
+    can_create_projects: boolean;
+  }>('select id, public_id, display_name, is_install_admin, can_create_projects from mandu.sign_in($1, $2, $3, $4)', [
+    login.issuer,
+    login.subject,
+    login.displayName,
+    login.email ?? null,
+  ]);
+  const row = rows[0];
+  if (row === undefined) throw new Error('sign_in returned no account');
+  return {
+    id: row.id,
+    publicId: row.public_id,
+    displayName: row.display_name,
+    isInstallAdmin: row.is_install_admin,
+    canCreateProjects: row.can_create_projects,
+  };
+}
+
+/**
+ * 서비스가 쓰는 DB 계정이 행 보안을 벗어날 수 없는지 확인한다. 시작할 때 한 번 부른다.
+ * 슈퍼유저, 행 보안 우회 권한, Mandu 테이블 소유권 중 하나라도 있거나 행 보안이 꺼진 테이블이 있으면 거절한다.
+ */
+export async function assertAppRole(pool: Pool): Promise<void> {
+  const { rows } = await pool.query<{ role: string; privileged: boolean; owns_tables: boolean; unprotected: string[] }>(`
+    select
+      current_user::text as role,
+      (r.rolsuper or r.rolbypassrls) as privileged,
+      exists (
+        select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('mandu', 'mandu_private') and pg_has_role(current_user, c.relowner, 'USAGE')
+      ) as owns_tables,
+      coalesce((
+        select array_agg(c.relname::text order by c.relname)
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'mandu' and c.relkind in ('r', 'p') and not c.relrowsecurity
+      ), '{}') as unprotected
+    from pg_roles r
+    where r.rolname = current_user
+  `);
+  const row = rows[0];
+  if (row === undefined) throw new Error('Cannot read the current database role');
+  if (row.privileged) throw new Error(`Database role ${row.role} can bypass row security; connect as the application role`);
+  if (row.owns_tables) throw new Error(`Database role ${row.role} owns Mandu tables; connect as the application role`);
+  if (row.unprotected.length > 0) throw new Error(`Row security is off for: ${row.unprotected.join(', ')}`);
+}

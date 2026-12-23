@@ -1,0 +1,16 @@
+{
+  "name": "@mandu/acceptance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "acceptance": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  },
+  "dependencies": {
+    "@mandu/db": "0.0.0"
+  }
+}

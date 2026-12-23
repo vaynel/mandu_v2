@@ -39,5 +39,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: 시험 환경 시작
+        run: npm run env:up
+      - name: 인수 시험
+        run: npm run test:acceptance
       - name: 검사 중에 추적 파일이 바뀌지 않았는지 확인
         run: git diff --exit-code
