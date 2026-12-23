@@ -385,6 +385,55 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   expect(errors.filter((text) => !text.includes('400'))).toEqual([]);
 });
 
+test('칸반에서 카드를 끌어 옮기고 순서를 바꾼다. 갈 수 없는 열에는 놓이지 않는다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('끌어 옮기기 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  for (const title of ['첫째 업무', '둘째 업무', '셋째 업무']) {
+    await page.getByLabel('새 업무 제목').fill(title);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: '할 일' }).getByRole('link', { name: title })).toBeVisible();
+  }
+  await page.getByRole('button', { name: '닫기' }).click();
+  const todo = page.getByRole('region', { name: '할 일' });
+  const active = page.getByRole('region', { name: '진행 중' });
+  const card = (title: string) => page.getByRole('article').filter({ hasText: title });
+  await expect(todo.getByRole('article').getByRole('heading')).toHaveText(['첫째 업무', '둘째 업무', '셋째 업무']);
+
+  // 같은 열 안에서는 놓은 카드 앞으로 순서가 바뀌고, 새로 고쳐도 그대로다.
+  await card('셋째 업무').dragTo(card('첫째 업무'));
+  await expect(todo.getByRole('article').getByRole('heading')).toHaveText(['셋째 업무', '첫째 업무', '둘째 업무']);
+  await page.reload();
+  await expect(todo.getByRole('article').getByRole('heading')).toHaveText(['셋째 업무', '첫째 업무', '둘째 업무']);
+
+  // 책임자가 없으면 시작할 수 없어 제자리에 남는다.
+  await card('첫째 업무').dragTo(active);
+  await expect(page.getByRole('status')).toContainText('책임자를 정한 뒤에 시작할 수 있습니다');
+  await expect(todo.getByRole('article')).toHaveCount(3);
+
+  // 책임자를 정한 업무는 진행 중으로 끌어 시작한다.
+  await card('첫째 업무').getByRole('link').click();
+  await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
+  await page.getByRole('button', { name: '저장' }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.getByRole('link', { name: '업무 목록' }).click();
+  await card('첫째 업무').dragTo(active);
+  await expect(active.getByRole('article')).toContainText('첫째 업무');
+  await expect(active.getByRole('article').getByRole('list', { name: '단계' })).toContainText('현재: 요건 확정');
+
+  // 단계를 건너뛰어 완료 열에 놓을 수는 없다.
+  await card('첫째 업무').dragTo(page.getByRole('region', { name: '완료' }));
+  await expect(page.getByRole('status')).toContainText('지금 단계에서는 그 열로 옮길 수 없습니다');
+  await expect(active.getByRole('article')).toContainText('첫째 업무');
+
+  // 첫 단계에서는 할 일로 다시 끌어 되돌릴 수 있다.
+  await card('첫째 업무').dragTo(todo);
+  await expect(todo.getByRole('article')).toHaveCount(3);
+  expect(errors.filter((text) => !text.includes('400'))).toEqual([]);
+});
+
 test('검색어와 필터로 업무를 거르고, 보기를 바꾸거나 새로 고쳐도 유지된다', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, 'alice');

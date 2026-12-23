@@ -35,6 +35,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const { result, reload } = useLoad(() => api.tasks(project.id), project.id);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState<Movable | null>(null);
   const search = useSearch();
   const filters = useMemo(() => parseFilters(search), [search]);
   const canWrite = project.state === 'active' && project.role !== 'viewer';
@@ -63,6 +64,31 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
       setBusy(false);
     }
     // 실패했을 때도 최신 상태로 맞춘다. 실패한 이동은 원래 자리로 돌아간다.
+    await reload();
+  }
+
+  /**
+   * 카드를 끌어다 놓았을 때. 같은 열이면 순서를 바꾸고, 다른 열이면 지금 단계에서 그 열로 가는 동작이 있을 때만 옮긴다.
+   * 열을 건너뛰는 이동은 없으므로, 갈 수 없는 열에 놓으면 이유를 알리고 그대로 둔다.
+   */
+  async function drop(taskId: string, column: Movable, beforeId: string | null) {
+    const task = all.find((item) => item.id === taskId);
+    if (task === undefined || task.id === beforeId) return;
+    if (task.status !== column) {
+      const action = actionsOf(task).find((item) => item.column === column);
+      if (action === undefined) toast(t('drag.notAllowed'));
+      else await act(task, action);
+      return;
+    }
+    if (!task.canEdit) return;
+    setBusy(true);
+    try {
+      await api.updateTask(task, { before: beforeId });
+    } catch (error) {
+      toast(errorText(error));
+    } finally {
+      setBusy(false);
+    }
     await reload();
   }
 
@@ -134,7 +160,26 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
           {COLUMNS.map((column) => {
             const items = tasks.filter((task) => task.status === column);
             return (
-              <section className="col" key={column} aria-labelledby={`col-${column}`}>
+              <section
+                className={over === column ? 'col is-over' : 'col'}
+                key={column}
+                aria-labelledby={`col-${column}`}
+                onDragOver={(event) => {
+                  if (!canWrite || busy) return;
+                  event.preventDefault();
+                  setOver(column);
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === column ? null : current));
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setOver(null);
+                  // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
+                  const target = (event.target as HTMLElement).closest('[data-task]');
+                  void drop(event.dataTransfer.getData('text/plain'), column, target?.getAttribute('data-task') ?? null);
+                }}
+              >
                 <header className="col__head">
                   <i className={`stdot stdot--${DOT[column]}`} aria-hidden="true" />
                   <h2 id={`col-${column}`}>{t(`status.${column}` as MessageKey)}</h2>
@@ -258,7 +303,16 @@ function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; hr
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
   return (
-    <article className="card">
+    <article
+      className="card"
+      data-task={task.id}
+      // 옮기거나 순서를 바꿀 수 있는 카드만 끌 수 있다. 끌지 않아도 메뉴로 같은 일을 할 수 있다.
+      draggable={writable && (actions.length > 0 || task.canEdit)}
+      onDragStart={(event) => {
+        event.dataTransfer.setData('text/plain', task.id);
+        event.dataTransfer.effectAllowed = 'move';
+      }}
+    >
       <h3 className="card__title">
         <a href={href} onClick={onLinkClick}>
           {task.title}
