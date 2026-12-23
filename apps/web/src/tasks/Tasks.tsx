@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, ChevronsUp, ChevronUp, Columns3, Ellipsis, Hourglass, List, ListTree, type LucideIcon, MessageSquare, Pause, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
@@ -12,8 +12,6 @@ import { Track, useActionText } from './steps.js';
 
 // 시안의 상태 점 색 이름. 진행 중만 이름이 다르다.
 const DOT: Record<Movable, string> = { todo: 'todo', active: 'doing', review: 'review', done: 'done' };
-// 우선순위의 그림. 위로 두 겹은 긴급, 한 겹은 높음, 아래는 낮음. 보통은 그리지 않는다.
-const PRIORITY_ICON: Record<TaskCard['priority'], LucideIcon | null> = { urgent: ChevronsUp, high: ChevronUp, normal: null, low: ChevronDown };
 
 /** 날짜를 카드에 들어가는 짧은 모양(월/일)으로 바꾼다. */
 const shortDate = (value: string) => `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}`;
@@ -174,6 +172,17 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
           }}
         />
       ) : view === 'board' ? (
+        <>
+        {/* 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다. */}
+        <p className="prilegend">
+          <span className="prilegend__label">{t('card.legend')}</span>
+          {(['urgent', 'high', 'low'] as const).map((priority) => (
+            <span key={priority} className="prilegend__item">
+              <i className={`pridot pridot--${priority}`} aria-hidden="true" />
+              {t(`priority.${priority}` as MessageKey)}
+            </span>
+          ))}
+        </p>
         <div className="board">
           {COLUMNS.map((column) => {
             const items = tasks.filter((task) => task.status === column);
@@ -216,6 +225,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
             );
           })}
         </div>
+        </>
       ) : (
         <div className="panel tablewrap">
           <table className="table tasklist">
@@ -362,7 +372,6 @@ function Card({
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
   const [subsOpen, setSubsOpen] = useState(false);
-  const PriorityIcon = PRIORITY_ICON[task.priority];
   const period = periodOf(task, today, t);
   return (
     <article
@@ -376,10 +385,9 @@ function Card({
       }}
     >
       <h3 className="card__title">
-        {/* 우선순위는 글자 대신 색이 있는 그림으로 보여 준다. 보통은 그리지 않는다. */}
-        {PriorityIcon === null ? null : (
-          <span className={`card__pri card__pri--${task.priority}`} title={t(`priority.${task.priority}` as MessageKey)}>
-            <PriorityIcon className="ic" aria-hidden="true" />
+        {/* 우선순위는 제목 앞의 작은 색 원으로 보여 준다. 보통은 그리지 않는다. 화면을 읽어 주는 도구에는 말로 알린다. */}
+        {task.priority === 'normal' ? null : (
+          <span className={`pridot pridot--${task.priority}`} title={t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })}>
             <span className="sr">{t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })}: </span>
           </span>
         )}
