@@ -53,7 +53,8 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
 
   return (
     <>
-      <div className="toolbar">
+      <div className="pagehead">
+        <h1>{t('nav.tasks')}</h1>
         <nav className="seg" aria-label={t('tasks.view.label')}>
           <a href={href('list')} onClick={onLinkClick} aria-current={view === 'list' ? 'page' : undefined}>
             <List className="ic" aria-hidden="true" />
@@ -65,10 +66,12 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
           </a>
         </nav>
         {canWrite && !adding ? (
-          <button className="btn btn--primary toolbar__end" type="button" onClick={() => setAdding(true)}>
-            <Plus className="ic" aria-hidden="true" />
-            {t('tasks.add')}
-          </button>
+          <div className="pagehead__actions">
+            <button className="btn btn--primary" type="button" onClick={() => setAdding(true)}>
+              <Plus className="ic" aria-hidden="true" />
+              {t('tasks.add')}
+            </button>
+          </div>
         ) : null}
       </div>
 

@@ -15,7 +15,7 @@ function grantable(role: Role): GrantableRole[] {
   return [];
 }
 
-/** 구성원과 초대, 보관. 프로젝트 틀(ProjectLayout) 안에서 그린다. */
+/** 구성원과 초대. 프로젝트 설정의 구성원 탭에서 그린다. */
 export function Members({ me, project, onChanged }: { me: Me; project: ProjectDetail; onChanged(): Promise<void> }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
@@ -66,11 +66,6 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
   async function leave() {
     const ok = await ask({ title: t('members.leave.title'), body: t('members.leave.body'), action: t('members.leave'), danger: true });
     if (ok) await change(() => api.leave(project.id, project.version), t('members.left'), () => navigate('/'));
-  }
-
-  async function archive() {
-    const ok = await ask({ title: t('archive.confirm.title'), body: t('archive.confirm.body'), action: t('archive.button') });
-    if (ok) await change(() => api.archive(project.id, project.version), t('archive.done'));
   }
 
   return (
@@ -156,35 +151,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
         />
       ) : null}
 
-      {project.role === 'owner' ? (
-        <section className="panel formpanel panel--next" aria-labelledby="archive-title">
-          <header className="panel__head">
-            <h2 id="archive-title">{t('archive.title')}</h2>
-          </header>
-          <div className="panel__body form">
-            <div className="frow">
-              <span className="frow__label">{t(editable ? 'archive.row' : 'restore.row')}</span>
-              <div className="frow__ctl">
-                {editable ? (
-                  <button className="btn" type="button" disabled={busy} onClick={() => void archive()}>
-                    {t('archive.button')}
-                  </button>
-                ) : (
-                  <button
-                    className="btn btn--primary"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void change(() => api.restore(project.id, project.version), t('restore.done'))}
-                  >
-                    {t('restore.button')}
-                  </button>
-                )}
-                <small>{t(editable ? 'archive.hint' : 'restore.hint')}</small>
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : (
+      {project.role === 'owner' ? null : (
         <p className="leave">
           <button className="btn btn--quiet btn--stop" type="button" disabled={busy} onClick={() => void leave()}>
             {t('members.leave')}

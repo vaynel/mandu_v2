@@ -51,7 +51,7 @@ async function createProject(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '새 프로젝트' }).click();
   await page.getByLabel('이름').fill(name);
   await page.getByRole('button', { name: '만들기' }).click();
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expectProject(page, name);
 }
 
 async function userPage(browser: Browser, username: string): Promise<{ context: BrowserContext; page: Page; errors: string[] }> {
@@ -62,9 +62,18 @@ async function userPage(browser: Browser, username: string): Promise<{ context: 
   return { context, page, errors };
 }
 
-/** 프로젝트 화면에서 구성원 탭을 연다. */
+/** 프로젝트의 업무 화면에 들어왔는지: 왼쪽 메뉴에 그 프로젝트가 펼쳐져 있고 업무가 지금 화면이다. */
+async function expectProject(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole('navigation', { name: '프로젝트 메뉴' });
+  await expect(menu.locator('details[open]')).toContainText(name);
+  await expect(menu.getByRole('link', { name: '업무' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: '업무', level: 1 })).toBeVisible();
+}
+
+/** 왼쪽 메뉴의 설정으로 들어가 구성원 탭을 연다. */
 async function openMembers(page: Page): Promise<void> {
-  await page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '구성원' }).click();
+  await page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '설정' }).click();
+  await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '구성원' }).click();
   await expect(page.getByRole('region', { name: '구성원' })).toBeVisible();
 }
 
@@ -107,11 +116,11 @@ test('허용된 계정은 프로젝트를 만들고 소유자로 들어간다', 
   await expect(members.getByRole('row', { name: /앨리스 시험/ })).toContainText('나');
 
   // 목록으로 돌아가면 방금 만든 프로젝트가 보이고, 주소로 바로 들어와도 열린다.
-  await page.getByRole('link', { name: '모든 프로젝트' }).click();
+  await page.getByRole('link', { name: '모든 프로젝트와 초대' }).click();
   await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible();
   await page.getByRole('link', { name: new RegExp(name) }).click();
   await page.reload();
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expectProject(page, name);
   expect(errors).toEqual([]);
 });
 
@@ -139,7 +148,7 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   const invitation = bob.page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: name });
   await expect(invitation).toContainText('앨리스 시험 님이 열람자로 초대');
   await invitation.getByRole('button', { name: '수락' }).click();
-  await expect(bob.page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await expectProject(bob.page, name);
   await openMembers(bob.page);
   // 열람자에게는 초대와 관리 기능이 보이지 않는다.
   await expect(bob.page.getByRole('button', { name: '초대 보내기' })).toHaveCount(0);
@@ -185,7 +194,7 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   // 제외된 사람이 화면을 다시 열면 프로젝트를 볼 수 없다.
   await bob.page.reload();
   await expect(bob.page.getByText('불러오지 못했습니다')).toBeVisible();
-  await expect(bob.page.getByRole('heading', { name, level: 1 })).toHaveCount(0);
+  await expect(bob.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByText(name)).toHaveCount(0);
 
   expect(alice.errors).toEqual([]);
   expect(bob.errors.filter((text) => !text.includes('403'))).toEqual([]);
@@ -198,16 +207,72 @@ test('소유자가 보관하면 읽기만 되고 복원하면 다시 초대할 �
   await signIn(page, 'alice');
   await allowCreating(page);
   await createProject(page, unique('보관 화면 시험'));
-  await openMembers(page);
+  const settings = page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '설정' });
 
+  // 보관은 설정의 일반 탭에 있다.
+  await settings.click();
   await page.getByRole('button', { name: '보관', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '보관' }).click();
   await expect(page.getByRole('note')).toContainText('보관된 프로젝트입니다');
+  await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '구성원' }).click();
+  await expect(page.getByRole('region', { name: '구성원' })).toBeVisible();
   await expect(page.getByRole('button', { name: '초대 보내기' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '일반' }).click();
 
   await page.getByRole('button', { name: '복원' }).click();
   await expect(page.getByRole('note')).toHaveCount(0);
+  await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '구성원' }).click();
   await expect(page.getByRole('button', { name: '초대 보내기' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마다 대시보드·업무·팀·Wiki·설정을 연다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  const name = unique('메뉴 시험');
+  await createProject(page, name);
+  const menu = page.getByRole('navigation', { name: '프로젝트 메뉴' });
+  const current = menu.locator('details[open]');
+
+  // 지금 프로젝트만 펼쳐져 있고 메뉴 다섯 개가 시안의 순서대로 나온다.
+  await expect(current).toHaveCount(1);
+  await expect(current.getByRole('link')).toHaveText(['대시보드', '업무', '팀', 'Wiki', '설정']);
+
+  // 아직 만들지 않은 화면은 무엇이 들어올 자리인지와 준비 중임을 알린다.
+  for (const item of ['대시보드', '팀', 'Wiki']) {
+    await menu.getByRole('link', { name: item }).click();
+    await expect(page.getByRole('heading', { name: item, level: 1 })).toBeVisible();
+    await expect(page.getByText('이 화면은 아직 만들고 있습니다')).toBeVisible();
+    await expect(menu.getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page');
+  }
+
+  // 설정의 일반 탭에는 프로젝트 정보와 표시 언어가 있다.
+  await menu.getByRole('link', { name: '설정' }).click();
+  await expect(page.getByRole('heading', { name: '설정', level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: '프로젝트' })).toContainText(name);
+  await expect(page.getByLabel('표시 언어')).toHaveValue('ko');
+
+  // 상단: 내 결정함과 검색은 준비 중이고, 알림은 비어 있다.
+  await page.getByRole('link', { name: '내 결정함' }).click();
+  await expect(page.getByRole('heading', { name: '내 결정함', level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: '내 결정함' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: '알림' }).click();
+  await expect(page.getByRole('dialog', { name: '알림' })).toContainText('새 알림이 없습니다');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '알림' })).toHaveCount(0);
+  await page.getByRole('link', { name: '업무, 문서, 단계 검색' }).click();
+  await expect(page.getByRole('heading', { name: '검색', level: 1 })).toBeVisible();
+
+  // 프로젝트 밖의 화면에서도 왼쪽 메뉴로 프로젝트에 돌아간다.
+  await menu.locator('summary', { hasText: name }).click();
+  await menu.locator('details[open]').getByRole('link', { name: '업무' }).click();
+  await expectProject(page, name);
+
+  // 주소로 바로 들어와도 같은 화면이 열린다.
+  await page.goto(`${new URL(page.url()).pathname}/wiki`);
+  await expect(page.getByRole('heading', { name: 'Wiki', level: 1 })).toBeVisible();
+  await expect(menu.locator('details[open]')).toContainText(name);
   expect(errors).toEqual([]);
 });
 
@@ -218,10 +283,10 @@ test('표시 언어는 설정에서 바꾸고, 다시 열어도 유지된다', a
   // 상단에는 언어 전환이 없다.
   await expect(page.getByRole('button', { name: 'EN' })).toHaveCount(0);
 
-  await page.getByRole('link', { name: '설정' }).click();
-  await expect(page.getByRole('heading', { name: '설정', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: '내 설정' }).click();
+  await expect(page.getByRole('heading', { name: '내 설정', level: 1 })).toBeVisible();
   await page.getByLabel('표시 언어').selectOption('en');
-  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My settings', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   // 사용자가 쓴 이름은 번역하지 않는다.
@@ -229,9 +294,9 @@ test('표시 언어는 설정에서 바꾸고, 다시 열어도 유지된다', a
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'My settings' }).click();
   await page.getByLabel('Display language').selectOption('ko');
-  await expect(page.getByRole('heading', { name: '설정', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '내 설정', level: 1 })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
