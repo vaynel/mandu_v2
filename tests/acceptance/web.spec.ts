@@ -335,7 +335,9 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   await page.getByLabel('우선순위', { exact: true }).selectOption({ label: '높음' });
   await page.getByLabel('마감일', { exact: true }).fill('2020-01-02');
   await page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' }).click();
-  await expect(page.getByRole('status')).toContainText('진행 중');
+  await expect(page.getByRole('status')).toContainText('시작했습니다');
+  // 상세에는 업무 흐름도가 있고, 지금 단계를 글로도 알려 준다.
+  await expect(page.getByRole('region', { name: '업무 흐름' }).getByRole('img')).toHaveAttribute('aria-label', '3단계 가운데 요건 확정');
   await expect(page.getByLabel('목표', { exact: true })).toHaveValue('조직 계정으로 로그인할 수 있다');
 
   // 칸반으로 돌아오면 진행 중에 있고, 지난 마감일은 지연으로 보인다.
@@ -354,8 +356,21 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '완료' }).click();
+  // 열을 건너뛰지 않고 단계를 하나씩 넘긴다: 요건 확정 → 작업 → 리뷰 → 완료.
+  await page.getByRole('menuitem', { name: '다음 단계: 작업' }).click();
+  await expect(active.getByRole('article').getByRole('list', { name: '단계' })).toContainText('현재: 작업');
+  await menu.click();
+  await page.getByRole('menuitem', { name: '다음 단계: 리뷰' }).click();
+  const review = page.getByRole('region', { name: '리뷰 중' });
+  await expect(review.getByRole('article')).toContainText('로그인 화면 만들기');
+  // 리뷰에서는 통과시키거나 작업으로 되돌린다.
+  await menu.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['통과하고 완료', '수정 요청: 작업으로 되돌리기']);
+  await page.getByRole('menuitem', { name: '통과하고 완료' }).click();
   await expect(page.getByRole('region', { name: '완료' }).getByRole('article')).toContainText('로그인 화면 만들기');
+  // 끝난 업무에는 마감 대신 끝낸 날짜가 보인다.
+  await expect(page.getByRole('region', { name: '완료' }).getByRole('article')).toContainText('완료');
+  await expect(page.getByRole('region', { name: '완료' }).getByRole('article')).not.toContainText('지연');
 
   // 새로 고쳐도 같은 상태이고, 목록 보기도 같은 내용을 보여 준다.
   await page.reload();
@@ -485,14 +500,17 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await expect(subtasks.getByRole('link', { name: /데이터 옮기기/ })).toBeVisible();
 
   await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
-  await page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' }).click();
-  await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '완료' })).toBeVisible();
-  await page.getByRole('group', { name: '상태' }).getByRole('button', { name: '완료' }).click();
+  const actions = page.getByRole('group', { name: '상태' });
+  await actions.getByRole('button', { name: '시작' }).click();
+  await actions.getByRole('button', { name: '다음 단계: 작업' }).click();
+  await actions.getByRole('button', { name: '다음 단계: 리뷰' }).click();
+  await actions.getByRole('button', { name: '통과하고 완료' }).click();
   await expect(page.getByRole('status')).toContainText('끝나지 않은 하위 업무가 있어 완료할 수 없습니다');
 
   // 칸반에는 상위 업무만 카드로 나오고 하위 업무는 진행 수로 보인다. 목록에서는 상위 업무 아래에 들여 쓴다.
   await page.getByRole('link', { name: '업무 목록' }).click();
-  const parentCard = page.getByRole('region', { name: '진행 중' }).getByRole('article');
+  // 리뷰 단계에서 완료가 막혔으므로 상위 업무는 리뷰 중 열에 있다.
+  const parentCard = page.getByRole('region', { name: '리뷰 중' }).getByRole('article');
   await expect(parentCard).toContainText('하위 업무 0/1');
   await expect(page.getByRole('article').filter({ hasText: '데이터 옮기기' })).toHaveCount(0);
   await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).click();

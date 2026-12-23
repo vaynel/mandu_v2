@@ -16,6 +16,10 @@ const task = (over: Partial<TaskCard> = {}): TaskCard => ({
   docsRequired: false,
   version: 1,
   canEdit: true,
+  canAdvance: true,
+  closedAt: null,
+  steps: [],
+  stepPosition: null,
   subtasks: { total: 0, open: 0 },
   ...over,
 });

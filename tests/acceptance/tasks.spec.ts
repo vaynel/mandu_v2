@@ -29,6 +29,13 @@ interface Task {
   docsRequired: boolean;
   version: number;
   canEdit: boolean;
+  /** 지금 단계를 내가 넘길 수 있는지. */
+  canAdvance: boolean;
+  /** 업무 흐름도의 단계. 업무마다 하나씩 가진다. */
+  steps: Array<{ key: string; label: string; shape: 'step' | 'gate'; backTo: number | null }>;
+  /** 지금 있는 단계의 순서(1부터). 시작 전이면 null. */
+  stepPosition: number | null;
+  closedAt: string | null;
   subtasks: { total: number; open: number };
 }
 
@@ -100,8 +107,16 @@ test('제목만으로 등록하면 할 일에 보통 우선순위로 들어가�
     reviewRequired: false,
     docsRequired: false,
     version: 1,
+    stepPosition: null,
+    closedAt: null,
     subtasks: { total: 0, open: 0 },
   });
+  // 일반 업무의 기본 흐름: 요건 확정 → 작업 → 리뷰(판단, 수정 요청이면 작업으로).
+  expect(task.steps).toEqual([
+    { key: 'req', label: '요건 확정', shape: 'step', backTo: null },
+    { key: 'work', label: '작업', shape: 'step', backTo: null },
+    { key: 'check', label: '리뷰', shape: 'gate', backTo: 2 },
+  ]);
 
   for (const who of [t.alice, t.bob, t.carol, t.dave]) {
     expect((await listTasks(who.context, t.projectId)).map((item) => item.id)).toEqual([task.id]);
@@ -207,45 +222,111 @@ test('값이 맞지 않으면 저장하지 않고 이유를 알려 준다', asyn
   expect((await listTasks(t.alice.context, t.projectId))[0]).toMatchObject({ version: 1, start: null, due: null, owner: null });
 });
 
-test('일반 업무는 책임자를 정한 뒤 시작하고, 진행 중에서 바로 완료한다', async () => {
+const next = (context: APIRequestContext, task: Task) => patch(context, task, { step: 'next' });
+const back = (context: APIRequestContext, task: Task) => patch(context, task, { step: 'back' });
+const at = (task: Task) => (task.stepPosition === null ? null : task.steps[task.stepPosition - 1]!.key);
+
+test('일반 업무는 책임자를 정해 시작하고, 단계를 하나씩 넘기면 칸반 열이 따라 바뀐다', async () => {
   const t = await team();
   let task = await createTask(t.alice.context, t.projectId, { title: '회의록 정리' });
 
-  // 책임자 없이는 시작할 수 없다.
+  // 책임자 없이는 시작할 수 없고, 시작 전에는 단계를 넘길 수 없다.
   expect(await reason(await patch(t.alice.context, task, { status: 'active' }), 400, 'invalid_request')).toBe('task.owner_required');
-  // 할 일에서 리뷰 중이나 완료로 건너뛸 수 없다.
-  for (const status of ['review', 'done']) {
-    expect(await reason(await patch(t.alice.context, task, { status }), 400, 'invalid_request')).toBe('task.move_not_allowed');
-  }
+  expect(await reason(await next(t.alice.context, task), 400, 'invalid_request')).toBe('task.move_not_allowed');
+  // 열을 건너뛰는 이동은 받지 않는다. 단계를 넘겨야 열이 바뀐다.
+  await expectError(await patch(t.alice.context, task, { status: 'done' }), 400, 'invalid_request');
 
   task = await changed(await patch(t.alice.context, task, { ownerId: t.carol.me.id, status: 'active' }));
-  expect(task.status).toBe('active');
-  // 책임자인 구성원이 직접 완료를 기록한다.
-  task = await changed(await patch(t.carol.context, task, { status: 'done' }));
+  expect([task.status, at(task)]).toEqual(['active', 'req']);
+  task = await changed(await next(t.carol.context, task));
+  expect([task.status, at(task)]).toEqual(['active', 'work']);
+  task = await changed(await next(t.carol.context, task));
+  // 리뷰 단계에 들어가면 리뷰 중 열로 간다.
+  expect([task.status, at(task)]).toEqual(['review', 'check']);
+
+  // 리뷰에서 수정 요청을 하면 작업 단계로 돌아간다.
+  task = await changed(await back(t.bob.context, task));
+  expect([task.status, at(task)]).toEqual(['active', 'work']);
+  // 판단 단계가 아닌 곳에서는 되돌릴 수 없다.
+  expect(await reason(await back(t.carol.context, task), 400, 'invalid_request')).toBe('task.move_not_allowed');
+
+  task = await changed(await next(t.carol.context, task));
+  // 일반 업무의 리뷰는 책임자 본인이 통과시킬 수 있다. 마지막 단계를 넘기면 완료다.
+  task = await changed(await next(t.carol.context, task));
   expect(task.status).toBe('done');
+  expect(Date.parse(task.closedAt!)).toBeGreaterThan(Date.now() - 60_000);
 
   // 완료한 업무는 다시 열기 전에는 옮길 수 없다.
+  expect(await reason(await next(t.alice.context, task), 400, 'invalid_request')).toBe('task.move_not_allowed');
   expect(await reason(await patch(t.alice.context, task, { status: 'active' }), 400, 'invalid_request')).toBe('task.move_not_allowed');
 });
 
-test('리뷰가 필수인 업무는 리뷰 중을 거쳐야 완료되고, 수정 요청으로 되돌릴 수 있다', async () => {
+test('첫 단계에서는 할 일로 되돌릴 수 있고, 그 뒤에는 되돌릴 수 없다', async () => {
+  const t = await team();
+  let task = await createTask(t.alice.context, t.projectId, { title: '되돌리는 업무', ownerId: t.alice.me.id });
+  task = await changed(await patch(t.alice.context, task, { status: 'active' }));
+  task = await changed(await patch(t.alice.context, task, { status: 'todo' }));
+  expect([task.status, task.stepPosition]).toEqual(['todo', null]);
+
+  task = await changed(await patch(t.alice.context, task, { status: 'active' }));
+  task = await changed(await next(t.alice.context, task));
+  expect(await reason(await patch(t.alice.context, task, { status: 'todo' }), 400, 'invalid_request')).toBe('task.move_not_allowed');
+});
+
+test('리뷰가 필수인 업무는 일곱 단계를 거치고, 코드 리뷰와 최종 승인은 정해진 사람만 통과시킨다', async () => {
   const t = await team();
   let task = await createTask(t.alice.context, t.projectId, { title: '초대 만료 로직 변경', ownerId: t.carol.me.id, reviewRequired: true });
-  expect(task).toMatchObject({ reviewRequired: true, owner: { displayName: '캐럴 시험' } });
+  expect(task.steps.map((step) => [step.key, step.shape, step.backTo])).toEqual([
+    ['req', 'step', null],
+    ['plan', 'step', null],
+    ['dev', 'step', null],
+    ['review', 'gate', 3],
+    ['doc', 'step', null],
+    ['docreview', 'gate', 5],
+    ['approve', 'gate', 3],
+  ]);
 
   task = await changed(await patch(t.carol.context, task, { status: 'active' }));
-  expect(await reason(await patch(t.carol.context, task, { status: 'done' }), 400, 'invalid_request')).toBe('task.review_required');
-
-  task = await changed(await patch(t.carol.context, task, { status: 'review' }));
-  // 리뷰 중에는 리뷰 필수를 끌 수 없다. 기존 리뷰를 건너뛰는 길이 된다.
+  task = await changed(await next(t.carol.context, task));
+  task = await changed(await next(t.carol.context, task));
+  expect([task.status, at(task)]).toEqual(['active', 'dev']);
+  // 시작한 뒤에는 리뷰 필수를 바꿀 수 없다. 이미 정한 리뷰를 건너뛰는 길이 된다.
   expect(await reason(await patch(t.carol.context, task, { reviewRequired: false }), 400, 'invalid_request')).toBe('task.review_locked');
-  // 수정 요청: 진행 중으로 되돌린다.
-  task = await changed(await patch(t.bob.context, task, { status: 'active' }));
-  task = await changed(await patch(t.carol.context, task, { status: 'review' }));
-  // 책임자 본인은 자기 업무의 리뷰를 통과시킬 수 없다.
-  expect(await reason(await patch(t.carol.context, task, { status: 'done' }), 400, 'invalid_request')).toBe('task.review_by_other');
-  task = await changed(await patch(t.bob.context, task, { status: 'done' }));
-  expect(task.status).toBe('done');
+
+  task = await changed(await next(t.carol.context, task));
+  expect([task.status, at(task)]).toEqual(['review', 'review']);
+  // 책임자 본인은 자기 업무의 코드 리뷰를 통과시킬 수 없고, 목록에도 넘길 수 없다고 나온다.
+  expect(await reason(await next(t.carol.context, task), 400, 'invalid_request')).toBe('task.review_by_other');
+  const seenByCarol = (await listTasks(t.carol.context, t.projectId)).find((item) => item.id === task.id)!;
+  const seenByBob = (await listTasks(t.bob.context, t.projectId)).find((item) => item.id === task.id)!;
+  expect([seenByCarol.canAdvance, seenByBob.canAdvance]).toEqual([false, true]);
+  // 열람자는 판단할 수 없다.
+  await expectError(await next(t.dave.context, task), 403, 'forbidden');
+
+  // 수정 요청이면 개발로 돌아간다.
+  task = await changed(await back(t.bob.context, task));
+  expect([task.status, at(task)]).toEqual(['active', 'dev']);
+  task = await changed(await next(t.carol.context, task));
+  task = await changed(await next(t.bob.context, task));
+  expect([task.status, at(task)]).toEqual(['review', 'doc']);
+  task = await changed(await next(t.carol.context, task));
+  task = await changed(await next(t.bob.context, task));
+  expect(at(task)).toBe('approve');
+
+  // 최종 승인은 소유자와 관리자만 한다. 반려하면 개발로 돌아간다.
+  expect(await reason(await next(t.carol.context, task), 400, 'invalid_request')).toBe('task.approve_by_owner');
+  task = await changed(await back(t.alice.context, task));
+  expect([task.status, at(task)]).toEqual(['active', 'dev']);
+});
+
+test('시작 전에 리뷰 필수를 바꾸면 흐름도가 그에 맞게 바뀐다', async () => {
+  const t = await team();
+  let task = await createTask(t.alice.context, t.projectId, { title: '흐름이 바뀌는 업무' });
+  expect(task.steps).toHaveLength(3);
+  task = await changed(await patch(t.alice.context, task, { reviewRequired: true }));
+  expect(task.steps.map((step) => step.key)).toEqual(['req', 'plan', 'dev', 'review', 'doc', 'docreview', 'approve']);
+  task = await changed(await patch(t.alice.context, task, { reviewRequired: false }));
+  expect(task.steps.map((step) => step.key)).toEqual(['req', 'work', 'check']);
 });
 
 test('필수 하위 업무가 열려 있으면 상위 업무를 완료할 수 없고, 하위 업무는 한 단계만 둔다', async () => {
@@ -260,13 +341,17 @@ test('필수 하위 업무가 열려 있으면 상위 업무를 완료할 수 �
   parent = (await listTasks(t.alice.context, t.projectId)).find((item) => item.id === parent.id)!;
   expect(parent.subtasks).toEqual({ total: 1, open: 1 });
   parent = await changed(await patch(t.alice.context, parent, { status: 'active' }));
-  expect(await reason(await patch(t.alice.context, parent, { status: 'done' }), 400, 'invalid_request')).toBe('task.subtasks_open');
+  parent = await changed(await next(t.alice.context, parent));
+  parent = await changed(await next(t.alice.context, parent));
+  // 마지막 단계에서 완료하려 할 때 막힌다.
+  expect(await reason(await next(t.alice.context, parent), 400, 'invalid_request')).toBe('task.subtasks_open');
 
   child = await changed(await patch(t.bob.context, child, { status: 'active' }));
-  await changed(await patch(t.bob.context, child, { status: 'done' }));
+  for (let step = 0; step < 3; step += 1) child = await changed(await next(t.bob.context, child));
+  expect(child.status).toBe('done');
   parent = (await listTasks(t.alice.context, t.projectId)).find((item) => item.id === parent.id)!;
   expect(parent.subtasks).toEqual({ total: 1, open: 0 });
-  expect((await changed(await patch(t.alice.context, parent, { status: 'done' }))).status).toBe('done');
+  expect((await changed(await next(t.alice.context, parent))).status).toBe('done');
 });
 
 test('취소와 다시 열기는 소유자와 관리자가 사유와 함께 한다', async () => {
@@ -289,8 +374,9 @@ test('취소와 다시 열기는 소유자와 관리자가 사유와 함께 한�
   expect(await reason(await patch(t.bob.context, task, { status: 'active' }), 400, 'invalid_request')).toBe('task.move_not_allowed');
 
   await expectError(await reopen(t.carol, { reason: '다시 필요함' }), 403, 'forbidden');
+  expect(task.closedAt).not.toBeNull();
   task = await changed(await reopen(t.alice, { reason: '다시 필요해짐' }));
-  expect(task.status).toBe('todo');
+  expect([task.status, task.stepPosition, task.closedAt]).toEqual(['todo', null, null]);
   expect((await listTasks(t.alice.context, t.projectId)).map((item) => item.id)).toContain(task.id);
   // 이미 열려 있는 업무는 다시 열 수 없다.
   expect(await reason(await reopen(t.alice, { reason: '한 번 더' }), 400, 'invalid_request')).toBe('task.move_not_allowed');

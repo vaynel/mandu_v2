@@ -1,24 +1,23 @@
 import { CalendarDays, Columns3, Ellipsis, List, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
-import { api, type Me, type Priority, type ProjectDetail, type TaskCard, type TaskStatus } from '../lib/api.js';
+import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Calendar } from './Calendar.js';
 import { activeCount, type DueFilter, EMPTY, type Filters, matchTask, parseFilters, toSearch } from './filters.js';
-import { COLUMNS, daysLate, moves, todayIn } from './rules.js';
-
-type Movable = Exclude<TaskStatus, 'canceled'>;
+import { type Action, actionsOf, COLUMNS, daysLate, type Movable, todayIn } from './rules.js';
+import { Track, useActionText } from './steps.js';
 
 // 시안의 상태 점 색 이름. 진행 중만 이름이 다르다.
 const DOT: Record<Movable, string> = { todo: 'todo', active: 'doing', review: 'review', done: 'done' };
 
-/** 지금 상태에서 그 상태로 옮기는 동작의 이름. */
-export function moveLabel(from: TaskStatus, to: Movable): MessageKey {
-  if (to === 'active') return from === 'review' ? 'task.move.back' : 'task.move.start';
-  if (to === 'todo') return 'task.move.todo';
-  return to === 'review' ? 'task.move.review' : 'task.move.done';
+/** 동작 하나를 서버에 보낼 변경으로 바꾼다. */
+export function changeOf(action: Action): { status: 'todo' | 'active' } | { step: 'next' | 'back' } {
+  if (action.kind === 'start') return { status: 'active' };
+  if (action.kind === 'unstart') return { status: 'todo' };
+  return { step: action.kind };
 }
 
 type View = 'board' | 'list' | 'calendar';
@@ -32,6 +31,7 @@ const VIEWS: Array<{ id: View; label: MessageKey; icon: typeof List; path: strin
 export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; view: View }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
+  const actionText = useActionText();
   const { result, reload } = useLoad(() => api.tasks(project.id), project.id);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,11 +52,11 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   // 목록에서 조건을 걸었을 때는 조건에 맞는 하위 업무만 들여 쓴다.
   const children = (parent: TaskCard) => (filtering ? childrenOf(parent).filter((child) => matchTask(child, filters, context)) : childrenOf(parent));
 
-  async function move(task: TaskCard, status: Movable) {
+  async function act(task: TaskCard, action: Action) {
     setBusy(true);
     try {
-      await api.updateTask(task, { status });
-      toast(t('task.moved', { title: task.title, status: t(`status.${status}` as MessageKey) }));
+      await api.updateTask(task, changeOf(action));
+      toast(actionText.done(action, task.title));
     } catch (error) {
       toast(errorText(error));
     } finally {
@@ -145,7 +145,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
                     <p className="col__empty">{t('tasks.col.empty')}</p>
                   ) : (
                     items.map((task) => (
-                      <Card key={task.id} task={task} href={taskHref(task)} today={today} busy={busy} onMove={(status) => void move(task, status)} />
+                      <Card key={task.id} task={task} href={taskHref(task)} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
                     ))
                   )}
                 </div>
@@ -235,9 +235,11 @@ export function Owner({ task }: { task: TaskCard }) {
   );
 }
 
-export function Due({ task, today }: { task: TaskCard; today: string }) {
+/** 마감 표시. 끝난 업무는 마감 대신 끝낸 날짜를 보여 준다. 마감이 없으면 quiet일 때 아무것도 그리지 않는다. */
+export function Due({ task, today, quiet = false }: { task: TaskCard; today: string; quiet?: boolean }) {
   const { t, date } = useI18n();
-  if (task.due === null) return <span>{t('task.due.none')}</span>;
+  if (task.status === 'done' && task.closedAt !== null) return <span>{t('task.closed.done', { date: date(task.closedAt) })}</span>;
+  if (task.due === null) return quiet ? null : <span>{t('task.due.none')}</span>;
   const open = task.status !== 'done' && task.status !== 'canceled';
   const late = open ? daysLate(task.due, today) : 0;
   if (late > 0) {
@@ -251,10 +253,10 @@ export function Due({ task, today }: { task: TaskCard; today: string }) {
   return <span>{date(task.due)}</span>;
 }
 
-function Card({ task, href, today, busy, onMove }: { task: TaskCard; href: string; today: string; busy: boolean; onMove(status: Movable): void }) {
+function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; href: string; today: string; busy: boolean; writable: boolean; onAct(action: Action): void }) {
   const { t } = useI18n();
-  // 내가 고칠 수 없는 업무에는 상태 메뉴를 보이지 않는다.
-  const options = task.canEdit ? moves(task) : [];
+  // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
+  const actions = writable ? actionsOf(task) : [];
   return (
     <article className="card">
       <h3 className="card__title">
@@ -262,14 +264,16 @@ function Card({ task, href, today, busy, onMove }: { task: TaskCard; href: strin
           {task.title}
         </a>
       </h3>
-      {options.length > 0 ? <StatusMenu task={task} options={options} busy={busy} onMove={onMove} /> : null}
+      {actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
+      <Track task={task} />
       {task.subtasks.total > 0 ? (
         <p className="card__state card__state--idle">
           {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
         </p>
       ) : null}
+      {/* 정해지지 않은 값(미배정, 마감 미정)은 카드마다 되풀이하지 않고, 있는 값만 보여 준다. */}
       <div className="card__foot">
-        <Owner task={task} />
+        {task.owner === null ? <span className="card__unset">{t('task.owner.none')}</span> : <Owner task={task} />}
         <span className="card__meta">
           {task.priority === 'normal' ? null : (
             <span className={`pri pri--${task.priority === 'low' ? 'normal' : task.priority}`}>{t(`priority.${task.priority}` as MessageKey)}</span>
@@ -280,16 +284,17 @@ function Card({ task, href, today, busy, onMove }: { task: TaskCard; href: strin
               <span className="sr">{t('task.reviewRequired')}</span>
             </span>
           ) : null}
-          <Due task={task} today={today} />
+          <Due task={task} today={today} quiet />
         </span>
       </div>
     </article>
   );
 }
 
-/** 카드의 상태 메뉴. 끌어 옮기지 않아도 키보드와 클릭으로 다음 상태를 고른다. */
-function StatusMenu({ task, options, busy, onMove }: { task: TaskCard; options: Movable[]; busy: boolean; onMove(status: Movable): void }) {
+/** 카드의 동작 메뉴. 끌어 옮기지 않아도 키보드와 클릭으로 다음 단계를 고른다. */
+function ActionMenu({ task, actions, busy, onAct }: { task: TaskCard; actions: Action[]; busy: boolean; onAct(action: Action): void }) {
   const { t } = useI18n();
+  const actionText = useActionText();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -326,19 +331,19 @@ function StatusMenu({ task, options, busy, onMove }: { task: TaskCard; options: 
       </button>
       {open ? (
         <div className="pop pop--menu" id={menuId} role="menu">
-          {options.map((status, index) => (
+          {actions.map((action, index) => (
             <button
-              key={status}
+              key={action.kind}
               type="button"
               role="menuitem"
               autoFocus={index === 0}
               onClick={() => {
                 setOpen(false);
-                onMove(status);
+                onAct(action);
               }}
             >
-              <i className={`stdot stdot--${DOT[status]}`} aria-hidden="true" />
-              {t(moveLabel(task.status, status))}
+              <i className={`stdot stdot--${DOT[action.column]}`} aria-hidden="true" />
+              {actionText.label(action)}
             </button>
           ))}
         </div>

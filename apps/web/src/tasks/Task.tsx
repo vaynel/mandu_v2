@@ -5,8 +5,9 @@ import { api, type Priority, type ProjectDetail, type TaskChanges, type TaskDeta
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
-import { moves, todayIn } from './rules.js';
-import { Due, moveLabel, Owner, QuickAdd } from './Tasks.js';
+import { actionsOf, todayIn } from './rules.js';
+import { Flow, useActionText } from './steps.js';
+import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
 
 const PRIORITIES: Priority[] = ['urgent', 'high', 'normal', 'low'];
 
@@ -56,6 +57,7 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
 export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
   const { t, date, errorText } = useI18n();
   const toast = useToast();
+  const actionText = useActionText();
   const { result, reload } = useLoad(() => api.task(taskId), taskId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +92,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
   const open = task.status !== 'done' && task.status !== 'canceled';
   const editable = task.canEdit && open;
+  // 판단 단계는 고칠 수 없는 사람도 넘길 수 있어, 동작은 고치기와 따로 판단한다.
+  const actions = project.state === 'active' ? actionsOf(task) : [];
   // 책임자는 열람자가 아닌 구성원 가운데서 고른다.
   const owners = project.members.filter((member) => member.role !== 'viewer');
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
@@ -124,23 +128,23 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       <div className="taskhead">
         <h2 className="taskhead__title">{task.title}</h2>
         <span className={`tag ${task.status === 'done' ? 'tag--ok' : task.status === 'canceled' ? 'tag--line' : ''}`}>{t(`status.${task.status}` as MessageKey)}</span>
-        {editable ? (
+        {actions.length > 0 ? (
           <div className="taskhead__actions" role="group" aria-label={t('task.status.label')}>
-            {moves(task).map((status) => (
+            {actions.map((action, index) => (
               <button
-                key={status}
-                className={status === 'done' || (task.status === 'todo' && status === 'active') ? 'btn btn--primary' : 'btn'}
+                key={action.kind}
+                className={index === 0 && action.kind !== 'unstart' ? 'btn btn--primary' : 'btn'}
                 type="button"
                 disabled={busy}
                 onClick={() =>
                   void send(
-                    // 저장하지 않은 입력이 있으면 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
-                    () => api.updateTask(task, { ...changesOf(task, draft), status }),
-                    t('task.moved', { title: task.title, status: t(`status.${status}` as MessageKey) }),
+                    // 시작할 때는 저장하지 않은 입력도 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
+                    () => api.updateTask(task, action.kind === 'start' ? { ...changesOf(task, draft), ...changeOf(action) } : changeOf(action)),
+                    actionText.done(action, task.title),
                   )
                 }
               >
-                {t(moveLabel(task.status, status))}
+                {actionText.label(action)}
               </button>
             ))}
           </div>
@@ -168,6 +172,27 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           {t('task.readonly')}
         </p>
       )}
+
+      <section className="panel flow" aria-labelledby="task-flow-title">
+        <header className="panel__head">
+          <h3 id="task-flow-title">{t('flow.title')}</h3>
+          <p className="flow__legend" aria-hidden="true">
+            <span>
+              <i className="lg-step" />
+              {t('flow.legend.step')}
+            </span>
+            <span>
+              <i className="lg-gate" />
+              {t('flow.legend.gate')}
+            </span>
+            <span>
+              <i className="lg-back" />
+              {t('flow.legend.back')}
+            </span>
+          </p>
+        </header>
+        <Flow task={task} />
+      </section>
 
       <form onSubmit={(event) => void save(event)} noValidate>
         <fieldset className="plain" disabled={!editable || busy}>

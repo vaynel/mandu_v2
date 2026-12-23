@@ -67,6 +67,16 @@
 .filter--pick.is-on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
 .emptynote--action { justify-items: start; gap: 12px; }
 
+/* 단계 줄과 흐름도 */
+.card .track { margin-top: 10px; }
+.card__unset { font-size: 12px; color: var(--text-3); }
+.flow__svg--task { width: auto; max-width: none; height: 150px; }
+.flow .panel__head { gap: 12px; }
+.flow__legend { margin: 0 0 0 auto; }
+.flow__legend .lg-step { border-radius: 2px; box-shadow: inset 0 0 0 1.5px #3f3f46; }
+.flow__legend .lg-gate { transform: rotate(45deg); box-shadow: inset 0 0 0 1.5px #3f3f46; }
+.flow__legend .lg-back { width: 16px; height: 0; border-top: 2px dotted #a0a0aa; }
+
 /* 달력 */
 .calnav { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
 .calnav__title { min-width: 8em; margin-right: 8px; font-size: 15px; font-weight: 600; }
