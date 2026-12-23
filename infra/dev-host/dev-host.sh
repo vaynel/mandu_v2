@@ -73,6 +73,12 @@ api_healthy() {
 cmd_setup() {
   load_site
   use_project_node
+  # 배포는 main에 병합한 것만 한다(AGENTS.md 8장). 병합하지 않은 브랜치가 개발 서버에 올라가지 않게 막는다.
+  local branch
+  branch=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
+  if [ "$branch" != main ] && [ "${MANDU_DEPLOY_BRANCH:-}" != "$branch" ]; then
+    die "지금 브랜치는 $branch 입니다. 배포는 main에서만 합니다. 꼭 필요하면 MANDU_DEPLOY_BRANCH=$branch 를 주고 다시 실행하세요."
+  fi
   mkdir -p "$CONFIG" "$STATE" "$UNITS"
   chmod 700 "$CONFIG" "$STATE"
 
@@ -91,6 +97,14 @@ cmd_setup() {
 
   echo "빌드"
   (cd "$REPO" && npm run build >/dev/null)
+
+  # 화면 파일은 작업 폴더 밖으로 복사해 그 사본을 제공한다.
+  # 작업 폴더의 빌드 결과를 그대로 제공하면, 개발 중에 다시 빌드할 때마다 파일 이름이 바뀌어 화면이 뜨지 않는다.
+  rm -rf "$STATE/web.new"
+  cp -r "$REPO/apps/web/dist" "$STATE/web.new"
+  rm -rf "$STATE/web.old"
+  if [ -d "$STATE/web" ]; then mv "$STATE/web" "$STATE/web.old"; fi
+  mv "$STATE/web.new" "$STATE/web"
 
   echo "마이그레이션"
   (cd "$REPO" && PGHOST=127.0.0.1 PGPORT=$MANDU_DB_PORT PGDATABASE=mandu PGUSER=mandu_migrator \
@@ -114,7 +128,7 @@ cmd_setup() {
     # 게이트웨이 뒤에서만 받으므로 전달된 사용자 주소를 믿는다.
     echo "MANDU_TRUST_PROXY=1"
     # 빌드한 화면도 API가 함께 제공한다.
-    echo "MANDU_WEB_DIR=$REPO/apps/web/dist"
+    echo "MANDU_WEB_DIR=$STATE/web"
     echo "PGHOST=127.0.0.1"
     echo "PGPORT=${MANDU_DB_PORT}"
     echo "PGDATABASE=mandu"
