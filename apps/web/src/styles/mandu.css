@@ -1340,3 +1340,22 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .langsw button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.12); }
 .langsw--float { position: fixed; top: 12px; right: 64px; z-index: 20; }
 @media (max-width: 900px) { .langsw { display: none; } .langsw--float { display: inline-flex; right: 16px; } }
+
+/* 선행·후속 업무: 왼쪽에서 오른쪽으로 먼저 끝나야 하는 업무, 이 업무, 기다리는 업무. */
+.links { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.links__col h4 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.links__arrow { margin-top: 38px; color: var(--text-3); }
+.links__list { display: grid; gap: 8px; }
+.links__item { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); }
+.links__item a { display: grid; flex: 1; min-width: 0; }
+.links__item strong { font-weight: 500; overflow-wrap: anywhere; }
+.links__item small { font-size: 12px; color: var(--text-3); }
+.links__item.is-done strong { color: var(--text-2); }
+.links__item--self { display: grid; gap: 0; border-color: var(--text-3); }
+.links__empty { min-height: 52px; padding: 8px 0; font-size: 13px; color: var(--text-3); }
+.links__add { display: flex; gap: 8px; }
+.links__add .inp { flex: 1; min-width: 0; }
+@media (max-width: 760px) {
+  .links { grid-template-columns: minmax(0, 1fr); }
+  .links__arrow { margin: 0 auto; transform: rotate(90deg); }
+}

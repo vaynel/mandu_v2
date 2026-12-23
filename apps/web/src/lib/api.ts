@@ -88,7 +88,15 @@ export interface TaskCard {
   canEdit: boolean;
   /** 지금 단계를 내가 넘기거나 되돌릴 수 있는지. 판단 단계는 책임자가 아닌 사람이 맡기도 한다. */
   canAdvance: boolean;
+  /** 아직 끝나지 않은 선행 업무의 수. 0이 아니면 시작할 수 없다. */
+  waitingOn: number;
   subtasks: { total: number; open: number };
+}
+
+export interface LinkedTask {
+  id: string;
+  title: string;
+  status: TaskStatus;
 }
 
 export interface TaskDetail extends TaskCard {
@@ -101,6 +109,10 @@ export interface TaskDetail extends TaskCard {
   updatedAt: string;
   parent: { id: string; title: string } | null;
   children: TaskCard[];
+  /** 이 업무보다 먼저 끝나야 하는 업무. */
+  predecessors: LinkedTask[];
+  /** 이 업무가 끝나기를 기다리는 업무. */
+  successors: LinkedTask[];
   canManage: boolean;
 }
 
@@ -200,6 +212,10 @@ export const api = {
     write<{ task: TaskDetail }>(`${project(projectId)}/tasks`, params).then((body) => body.task),
   updateTask: (target: { id: string; version: number }, changes: TaskChanges) =>
     write<{ task: TaskDetail }>(task(target.id), changes, target.version, 'PATCH').then((body) => body.task),
+  linkTask: (target: { id: string; version: number }, predecessorId: string) =>
+    write<{ task: TaskDetail }>(`${task(target.id)}/predecessors`, { taskId: predecessorId }, target.version).then((body) => body.task),
+  unlinkTask: (target: { id: string; version: number }, predecessorId: string) =>
+    write<{ task: TaskDetail }>(`${task(target.id)}/predecessors/remove`, { taskId: predecessorId }, target.version).then((body) => body.task),
   cancelTask: (target: { id: string; version: number }, reason: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
   reopenTask: (target: { id: string; version: number }, reason: string) =>
