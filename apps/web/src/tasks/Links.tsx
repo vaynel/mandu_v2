@@ -56,7 +56,7 @@ export function Links({
     );
 
   return (
-    <section className="panel panel--next" aria-labelledby="task-links-title">
+    <section className="panel" aria-labelledby="task-links-title">
       <header className="panel__head">
         <h3 id="task-links-title">{t('task.links.title')}</h3>
         {waiting.length === 0 ? null : <span className="panel__note">{t('task.links.waiting', { count: waiting.length })}</span>}

@@ -952,7 +952,8 @@ body.bare .main { min-height: 100dvh; overflow: visible; }
 
   .taskhead { flex-direction: column; }
   .taskhead h1 { font-size: 20px; }
-  .flow__svg, .flow__legend { display: none; }
+  /* 흐름도는 좁은 화면에서도 그림 그대로 보여 준다. 넘치는 부분은 옆으로 민다. 범례만 뺀다. */
+  .flow__legend { display: none; }
   .steplist { display: grid; padding: 4px 16px 12px; }
   .steplist button { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; font-size: 14px; }
   .steplist li:last-child button { border-bottom: 0; }
@@ -1384,3 +1385,48 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .requestbar .inp { flex: 1; min-width: 220px; }
 .infonote--stop { background: var(--stop-bg); color: var(--stop); }
 .leave { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 업무 상세: 왼쪽은 내용과 진행, 오른쪽은 담당·일정·관리. 길어지는 내용은 탭으로 나눈다. */
+.tasklayout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 24px; }
+.tasklayout__side { position: sticky; top: 16px; display: grid; gap: 16px; }
+.tasklayout__side .formpanel { margin-top: 0; }
+.tasklayout__side .form--cols { grid-template-columns: minmax(0, 1fr); }
+.tasklayout__side .frow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.tasklayout__side .form__actions--page { margin-top: 12px; }
+.tasklayout__side .form__actions--page .btn { width: 100%; justify-content: center; }
+.tasklayout__side .requestbar { display: grid; margin-top: 12px; }
+.tasklayout__side .requestbar .inp { min-width: 0; }
+.tasklayout__side .leave { margin-top: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0 12px; border-bottom: 1px solid var(--line); }
+.tabs__tab { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 14px; color: var(--text-2); }
+.tabs__tab:hover { color: var(--text); }
+.tabs__tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); font-weight: 600; }
+.tabs__tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--r-2); }
+.tabs__count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--raised); font-size: 12px; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-2); }
+.tabs__count.is-alert { background: var(--turn-bg); color: var(--turn-ink); }
+/* 제목 바로 아래의 요약: 책임자, 마감, 우선순위와 기다리는 것. 업무마다 같은 자리에 둔다. */
+.taskfacts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 12px 0 16px; }
+.taskfacts dt { font-size: 12px; color: var(--text-3); }
+.taskfacts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; font-size: 14px; font-weight: 500; }
+.taskfacts dd.is-late { color: var(--stop); }
+.taskfacts button.tag { height: 24px; padding: 0 8px; cursor: pointer; }
+.taskfacts button.tag:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.taskfacts button.tag:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+/* 좁은 화면: 읽는 것(흐름도, 탭)이 먼저, 고치는 입력란(담당·일정)은 그 뒤에 둔다. */
+@media (max-width: 1080px) {
+  .tasklayout { grid-template-columns: minmax(0, 1fr); }
+  .tasklayout__side { position: static; }
+}
+@media (max-width: 760px) {
+  .taskfacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+  .taskfacts__wait { grid-column: 1 / -1; }
+  .taskfacts button.tag { height: 44px; padding: 0 12px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .tabs__tab { flex: none; height: 44px; }
+}
+
+.flow__scroll:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+@media (max-width: 760px) {
+  .flow { margin-bottom: 12px; }
+  .flow__scroll { scroll-behavior: auto; overscroll-behavior-x: contain; }
+}

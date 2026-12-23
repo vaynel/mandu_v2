@@ -7,11 +7,12 @@ import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
 import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
-import { actionsOf, todayIn } from './rules.js';
+import { actionsOf, daysLate, todayIn } from './rules.js';
 import { Flow, useActionText } from './steps.js';
 import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
 
 const PRIORITIES: Priority[] = ['urgent', 'high', 'normal', 'low'];
+type TabKey = 'detail' | 'sub' | 'links' | 'requests' | 'history';
 
 interface Draft {
   title: string;
@@ -67,6 +68,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const [requestNote, setRequestNote] = useState('');
   const { ask, dialog } = useConfirm();
   const noteId = useId();
+  const formId = useId();
+  const tabId = useId();
+  // 고르지 않았으면 기본 탭을 쓴다. 다른 업무로 넘어가면 다시 기본으로 돌아간다.
+  const [tab, setTab] = useState<TabKey | null>(null);
+  useEffect(() => setTab(null), [taskId]);
   const ids = { title: useId(), goal: useId(), criteria: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
 
@@ -99,6 +105,18 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const editable = task.canEdit && open;
   // 고칠 수 없는 팀원은 같은 입력란에 바꿀 내용을 적어 수정을 요청한다.
   const requesting = !editable && task.canRequest && project.state === 'active';
+  // 길어지는 내용은 탭으로 나눈다. 내가 처리할 수정 요청이 있으면 그 탭을 먼저 보여 준다.
+  const openRequests = task.changeRequests.filter((item) => item.state === 'open').length;
+  const tabs: Array<{ key: TabKey; label: string; count: number; alert?: boolean }> = [
+    { key: 'detail', label: t('task.section.detail'), count: 0 },
+    ...(task.parentId === null ? [{ key: 'sub' as const, label: t('task.subtasks.title'), count: task.subtasks.total }] : []),
+    { key: 'links', label: t('task.links.title'), count: task.predecessors.length + task.successors.length },
+    { key: 'requests', label: t('requests.title'), count: openRequests, alert: true },
+    { key: 'history', label: t('history.title'), count: task.history.length },
+  ];
+  const waitingOn = task.predecessors.filter((item) => item.status !== 'done').length;
+  const preferred: TabKey = task.changeRequests.some((item) => item.canDecide) ? 'requests' : 'detail';
+  const active = tab !== null && tabs.some((item) => item.key === tab) ? tab : preferred;
 
   async function remove() {
     const ok = await ask({ title: t('task.delete.title'), body: t('task.delete.body'), action: t('task.delete'), danger: true });
@@ -148,6 +166,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       const { reviewRequired: _review, docsRequired: _docs, ...requested } = changes;
       await send(() => api.requestChange(task!.id, requested, requestNote.trim()), t('requests.sent'));
       setRequestNote('');
+      // 보낸 요청이 어떻게 처리되는지 볼 수 있게 수정 요청 탭으로 옮긴다.
+      setTab('requests');
       return;
     }
     await send(() => api.updateTask(task!, changes), t('task.saved'));
@@ -193,6 +213,43 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           </>
         )}
       </p>
+      {/* 사람이 먼저 찾는 것: 누가 맡았고 언제까지인지, 무엇 때문에 멈춰 있는지. 멈춘 이유를 누르면 그 탭이 열린다. */}
+      <dl className="taskfacts">
+        <div>
+          <dt>{t('task.field.owner')}</dt>
+          <dd>{task.owner?.displayName ?? t('task.owner.none')}</dd>
+        </div>
+        <div>
+          <dt>{t('task.field.due')}</dt>
+          <dd className={open && daysLate(task.due, today) > 0 ? 'is-late' : undefined}>{task.due === null ? t('history.none') : date(task.due)}</dd>
+        </div>
+        <div>
+          <dt>{t('task.field.priority')}</dt>
+          <dd>{t(`priority.${task.priority}` as MessageKey)}</dd>
+        </div>
+        {openRequests + waitingOn + task.subtasks.open === 0 ? null : (
+          <div className="taskfacts__wait">
+            <dt>{t('task.facts.waiting')}</dt>
+            <dd>
+              {openRequests === 0 ? null : (
+                <button className="tag tag--turn" type="button" onClick={() => setTab('requests')}>
+                  {t('requests.open', { count: openRequests })}
+                </button>
+              )}
+              {waitingOn === 0 ? null : (
+                <button className="tag" type="button" onClick={() => setTab('links')}>
+                  {t('task.links.waiting', { count: waitingOn })}
+                </button>
+              )}
+              {task.subtasks.open === 0 ? null : (
+                <button className="tag" type="button" onClick={() => setTab('sub')}>
+                  {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
+                </button>
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
       {task.statusReason === null || open ? null : (
         <p className="infonote" role="note">
           {t('task.statusReason', { reason: task.statusReason })}
@@ -214,6 +271,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         </p>
       ) : null}
 
+      <div className="tasklayout">
+        <div className="tasklayout__main">
       <section className="panel flow" aria-labelledby="task-flow-title">
         <header className="panel__head">
           <h3 id="task-flow-title">{t('flow.title')}</h3>
@@ -235,7 +294,37 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         <Flow task={task} />
       </section>
 
-      <form onSubmit={(event) => void save(event)} noValidate>
+
+      <div className="tabs" role="tablist" aria-label={t('task.tabs.label')}>
+        {tabs.map((item) => (
+          <button
+            key={item.key}
+            id={`${tabId}-${item.key}`}
+            className="tabs__tab"
+            type="button"
+            role="tab"
+            aria-selected={active === item.key}
+            aria-controls={`${tabId}-${item.key}-panel`}
+            tabIndex={active === item.key ? 0 : -1}
+            onClick={() => setTab(item.key)}
+            onKeyDown={(event) => {
+              // 좌우 화살표로 탭을 옮긴다.
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+              event.preventDefault();
+              const at = tabs.findIndex((other) => other.key === active);
+              const to = tabs[(at + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
+              setTab(to.key);
+              document.getElementById(`${tabId}-${to.key}`)?.focus();
+            }}
+          >
+            {item.label}
+            {item.count === 0 ? null : <span className={item.alert ? 'tabs__count is-alert' : 'tabs__count'}>{item.count}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
+      <form id={formId} onSubmit={(event) => void save(event)} noValidate>
         <fieldset className="plain" disabled={!(editable || requesting) || busy}>
           <section className="panel formpanel" aria-labelledby="task-detail-title">
             <header className="panel__head">
@@ -271,7 +360,86 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             </div>
           </section>
 
-          <section className="panel formpanel panel--next" aria-labelledby="task-plan-title">
+        </fieldset>
+      </form>
+      </div>
+
+      <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>
+      {task.parentId === null ? (
+        <section className="panel" aria-labelledby="task-sub-title">
+          <header className="panel__head">
+            <h3 id="task-sub-title">{t('task.subtasks.title')}</h3>
+            {task.children.length === 0 ? null : (
+              <span className="panel__note">
+                {task.subtasks.total - task.subtasks.open}/{task.subtasks.total}
+              </span>
+            )}
+          </header>
+          {task.children.length === 0 ? (
+            <div className="panel__body emptynote">
+              <p>{t('task.subtasks.empty')}</p>
+            </div>
+          ) : (
+            <ul className="rows">
+              {task.children.map((child) => (
+                <li key={child.id}>
+                  <a href={`/projects/${project.id}/tasks/${child.id}`} onClick={onLinkClick}>
+                    <span className="rows__main">
+                      <strong>{child.title}</strong>
+                      <small>{t(`status.${child.status}` as MessageKey)}</small>
+                    </span>
+                    <Owner task={child} />
+                    <span className="count">
+                      <Due task={child} today={today} />
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {editable ? (
+            <div className="panel__body panel__body--add">
+              <QuickAdd projectId={project.id} parentId={task.id} onAdded={() => void reload()} />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      </div>
+
+      <div id={`${tabId}-links-panel`} role="tabpanel" aria-labelledby={`${tabId}-links`} hidden={active !== 'links'}>
+      <Links
+        task={task}
+        editable={editable}
+        busy={busy}
+        onLink={(predecessorId) => void send(() => api.linkTask(task, predecessorId), t('task.links.added'))}
+        onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
+      />
+
+      </div>
+
+      <div id={`${tabId}-requests-panel`} role="tabpanel" aria-labelledby={`${tabId}-requests`} hidden={active !== 'requests'}>
+      <ChangeRequests
+        task={task}
+        busy={busy}
+        onDecide={(request, approve, note) => {
+          // 처리한 결과를 그 자리에서 볼 수 있게 이 탭에 머문다.
+          setTab('requests');
+          void send(() => api.decideChange(request.id, approve, note), t(approve ? 'requests.approved' : 'requests.rejected'));
+        }}
+        onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
+      />
+
+      </div>
+
+      <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
+      <History history={task.history} />
+      </div>
+        </div>
+
+        <aside className="tasklayout__side" aria-label={t('task.side.label')}>
+        <fieldset className="plain" disabled={!(editable || requesting) || busy}>
+          <section className="panel formpanel" aria-labelledby="task-plan-title">
             <header className="panel__head">
               <h3 id="task-plan-title">{t('task.section.plan')}</h3>
             </header>
@@ -342,7 +510,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
           {editable ? (
             <p className="form__actions form__actions--page">
-              <button className="btn btn--primary" type="submit">
+              <button className="btn btn--primary" type="submit" form={formId}>
                 {t('task.save')}
               </button>
             </p>
@@ -350,72 +518,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           {requesting ? (
             <div className="requestbar">
               <label htmlFor={noteId}>{t('requests.note.own')}</label>
-              <input id={noteId} className="inp" value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} onChange={(event) => setRequestNote(event.target.value)} />
-              <button className="btn btn--primary" type="submit">
+              <input id={noteId} className="inp" form={formId} value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} onChange={(event) => setRequestNote(event.target.value)} />
+              <button className="btn btn--primary" type="submit" form={formId}>
                 {t('requests.send')}
               </button>
             </div>
           ) : null}
         </fieldset>
-      </form>
-
-      {task.parentId === null ? (
-        <section className="panel panel--next" aria-labelledby="task-sub-title">
-          <header className="panel__head">
-            <h3 id="task-sub-title">{t('task.subtasks.title')}</h3>
-            {task.children.length === 0 ? null : (
-              <span className="panel__note">
-                {task.subtasks.total - task.subtasks.open}/{task.subtasks.total}
-              </span>
-            )}
-          </header>
-          {task.children.length === 0 ? (
-            <div className="panel__body emptynote">
-              <p>{t('task.subtasks.empty')}</p>
-            </div>
-          ) : (
-            <ul className="rows">
-              {task.children.map((child) => (
-                <li key={child.id}>
-                  <a href={`/projects/${project.id}/tasks/${child.id}`} onClick={onLinkClick}>
-                    <span className="rows__main">
-                      <strong>{child.title}</strong>
-                      <small>{t(`status.${child.status}` as MessageKey)}</small>
-                    </span>
-                    <Owner task={child} />
-                    <span className="count">
-                      <Due task={child} today={today} />
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          {editable ? (
-            <div className="panel__body panel__body--add">
-              <QuickAdd projectId={project.id} parentId={task.id} onAdded={() => void reload()} />
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      <ChangeRequests
-        task={task}
-        busy={busy}
-        onDecide={(request, approve, note) => void send(() => api.decideChange(request.id, approve, note), t(approve ? 'requests.approved' : 'requests.rejected'))}
-        onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
-      />
-
-      <Links
-        task={task}
-        editable={editable}
-        busy={busy}
-        onLink={(predecessorId) => void send(() => api.linkTask(task, predecessorId), t('task.links.added'))}
-        onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
-      />
-
-      <History history={task.history} />
-
       {task.canManage ? (
         <p className="leave">
           {open && task.hold === null ? (
@@ -442,6 +551,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           )}
         </p>
       ) : null}
+
+        </aside>
+      </div>
 
       {reasonFor === null ? null : (
         <ReasonDialog

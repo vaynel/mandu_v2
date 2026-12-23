@@ -43,7 +43,7 @@ export function History({ history }: { history: TaskRevision[] }) {
   const { t, date } = useI18n();
   const text = useValueText();
   return (
-    <section className="panel panel--next" aria-labelledby="task-history-title">
+    <section className="panel" aria-labelledby="task-history-title">
       <header className="panel__head">
         <h3 id="task-history-title">{t('history.title')}</h3>
         <span className="panel__note">{t('history.count', { count: history.length })}</span>
@@ -112,7 +112,6 @@ export function ChangeRequests({
   const { t, date } = useI18n();
   const text = useValueText();
   const [notes, setNotes] = useState<Record<string, string>>({});
-  if (task.changeRequests.length === 0) return null;
   const open = task.changeRequests.filter((item) => item.state === 'open').length;
   /** 지금 업무의 값. 제안과 나란히 보여 준다. */
   const current = (field: string): unknown => {
@@ -121,11 +120,16 @@ export function ChangeRequests({
   };
 
   return (
-    <section className="panel panel--next" aria-labelledby="task-requests-title">
+    <section className="panel" aria-labelledby="task-requests-title">
       <header className="panel__head">
         <h3 id="task-requests-title">{t('requests.title')}</h3>
         {open === 0 ? null : <span className="panel__note">{t('requests.open', { count: open })}</span>}
       </header>
+      {task.changeRequests.length === 0 ? (
+        <div className="panel__body emptynote">
+          <p>{t('requests.empty')}</p>
+        </div>
+      ) : null}
       <ul className="requests">
         {task.changeRequests.map((request) => (
           <li key={request.id} className={request.state === 'open' ? 'is-open' : undefined}>

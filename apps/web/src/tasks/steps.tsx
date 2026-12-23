@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { Step, TaskCard } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
@@ -77,8 +78,19 @@ export function Flow({ task }: { task: TaskCard }) {
         ? t('flow.alt.todo', { count: steps.length })
         : t('flow.alt', { count: steps.length, now: name(current) });
 
+ 
+  // 좁은 화면에서는 그림이 옆으로 넘친다. 지금 단계가 가운데 오도록 옮겨 두어, 열자마자 어디까지 왔는지 보이게 한다.
+  const scroller = useRef<HTMLDivElement>(null);
+  const focus = task.status === 'done' ? steps.length : Math.max(0, (task.stepPosition ?? 1) - 1);
+  useEffect(() => {
+    const box = scroller.current;
+    if (box === null || box.scrollWidth <= box.clientWidth) return;
+    box.scrollLeft = (x(focus) / width) * box.scrollWidth - box.clientWidth / 2;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 단계가 바뀔 때만 다시 맞춘다
+  }, [focus, width]);
+
   return (
-    <div className="flow__scroll">
+    <div className="flow__scroll" ref={scroller} tabIndex={0} role="group" aria-label={t('flow.title')}>
       <svg className="flow__svg flow__svg--task" viewBox={`0 0 ${width} 150`} style={{ minWidth: Math.min(width, 920) }} role="img" aria-label={alt}>
         <defs>
           <marker id="ah-done" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
