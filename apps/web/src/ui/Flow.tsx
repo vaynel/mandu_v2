@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { cx, focusClass } from './cx.js';
 
 export interface FlowStep {
@@ -11,14 +11,14 @@ export interface FlowStep {
   backTo: number | null;
   /** 돌아가는 길 위에 적는 말. */
   backLabel?: string;
-  /** 그림 대신 읽는 한 줄: 이름과 상태. */
+  /** 그림 대신 읽는 한 줄: 이름과 상태. 단계를 고르는 단추의 이름이 된다. */
   text: string;
 }
 
 const DX = 132;
 const X0 = 64;
-const Y = 92;
-const HEIGHT = 150;
+const Y = 94;
+const HEIGHT = 156;
 const SIZE = { step: [46, 18], gate: [52, 26], end: [30, 16] } as const;
 
 /* 끝난 단계와 지금 단계는 채우고 남은 단계는 선으로 그린다. 작업은 회색과 검정, 판단은 사람 차례의 색, 완료는 통과의 색이다. */
@@ -32,12 +32,37 @@ const TEXT_CLASS = {
 } as const;
 const labelClass = 'font-sans text-xs font-medium';
 const dashClass = 'stroke-mark';
+/* 고른 단계: 모양 둘레에 선을 두르고 아래의 단계 정보까지 선을 잇는다. */
+const pickClass = 'stroke-text';
+const PICK = { step: [4, 4], gate: [7, 3.5] } as const;
 
 /**
  * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰, 승인), 점선은 판단에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
- * 좁은 화면에서는 옆으로 밀어 보고, 지금 단계(focus 번째, 0부터)가 가운데 오도록 옮겨 둔다. 같은 내용을 글로도 읽을 수 있게 목록을 함께 둔다.
+ * 좁은 화면에서는 옆으로 밀어 보고, 지금 단계(focus 번째, 0부터)가 가운데 오도록 옮겨 둔다.
+ * 단계마다 그림 위에 단추가 있어 누르거나 키보드로 고른다(selected는 고른 단계의 key, 다시 고르면 onSelect가 같은 key로 불린다).
+ * 고른 단계의 정보(FlowDetail)는 children으로 받아 그림 바로 아래에 펼친다. detailId는 그 정보의 id다.
  */
-export function Flow({ label, alt, steps, end, focus }: { label: string; alt: string; steps: FlowStep[]; end: { name: string; done: boolean }; focus: number }) {
+export function Flow({
+  label,
+  alt,
+  steps,
+  end,
+  focus,
+  selected,
+  onSelect,
+  detailId,
+  children,
+}: {
+  label: string;
+  alt: string;
+  steps: FlowStep[];
+  end: { name: string; done: boolean };
+  focus: number;
+  selected: string | null;
+  onSelect(key: string): void;
+  detailId: string;
+  children?: ReactNode;
+}) {
   const id = useId();
   const x = (index: number) => X0 + index * DX;
   const width = X0 * 2 + steps.length * DX;
@@ -50,89 +75,158 @@ export function Flow({ label, alt, steps, end, focus }: { label: string; alt: st
   }, [focus, width]);
 
   return (
-    <div className={cx('overflow-x-auto overscroll-x-contain rounded-b-xl', focusClass)} ref={scroller} tabIndex={0} role="group" aria-label={label}>
-      <svg className="block max-w-none flex-none" width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label={alt}>
-        <defs>
-          <marker id={`${id}-done`} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0 0L8 4L0 8Z" className="fill-text-2" />
-          </marker>
-          <marker id={`${id}-next`} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0 0L8 4L0 8Z" className="fill-mark" />
-          </marker>
-        </defs>
-        {/* 수정 요청이나 반려 시 돌아가는 단계: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
-        {steps.map((step, index) => {
-          if (step.shape !== 'gate' || step.backTo === null) return null;
-          const from = x(index);
-          const to = x(step.backTo - 1) + 14;
-          const top = Y - (index - (step.backTo - 1) > 1 ? 68 : 50);
-          const r = 8;
-          return (
-            <g key={`back-${step.key}`}>
-              <path
-                className={dashClass}
-                fill="none"
+    <div className="flex min-w-0 flex-col">
+      <div className="overflow-x-auto overscroll-x-contain" ref={scroller} role="group" aria-label={label}>
+        <div className="relative w-max">
+          <svg className="block max-w-none flex-none" width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label={alt}>
+            <defs>
+              <marker id={`${id}-done`} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L8 4L0 8Z" className="fill-text-2" />
+              </marker>
+              <marker id={`${id}-next`} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L8 4L0 8Z" className="fill-mark" />
+              </marker>
+            </defs>
+            {/* 수정 요청이나 반려 시 돌아가는 단계: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
+            {steps.map((step, index) => {
+              if (step.shape !== 'gate' || step.backTo === null) return null;
+              const from = x(index);
+              const to = x(step.backTo - 1) + 14;
+              const top = Y - (index - (step.backTo - 1) > 1 ? 68 : 50);
+              const r = 8;
+              return (
+                <g key={`back-${step.key}`}>
+                  <path
+                    className={dashClass}
+                    fill="none"
+                    strokeWidth="1.5"
+                    strokeDasharray="2 4"
+                    strokeLinecap="round"
+                    d={`M${from} ${Y - SIZE.gate[1]}V${top + r}Q${from} ${top} ${from - r} ${top}H${to + r}Q${to} ${top} ${to} ${top + r}V${Y - SIZE.step[1] - 4}`}
+                    markerEnd={`url(#${id}-next)`}
+                  />
+                  <text className="fill-text-3 font-sans text-xs" textAnchor="middle" x={(from + to) / 2} y={top - 6}>
+                    {step.backLabel}
+                  </text>
+                </g>
+              );
+            })}
+            {/* 앞으로 가는 길 */}
+            {[...steps, null].map((step, index) => {
+              if (index === 0) return null;
+              const before = steps[index - 1]!;
+              const done = before.state === 'done';
+              const x1 = x(index - 1) + SIZE[before.shape][0];
+              const x2 = x(index) - (step === null ? SIZE.end[0] : SIZE[step.shape][0]) - 3;
+              return <path key={`edge-${index}`} className={cx(done ? 'stroke-text-2' : dashClass)} fill="none" strokeWidth="1.5" strokeDasharray={done ? undefined : '4 4'} d={`M${x1} ${Y}H${x2}`} markerEnd={`url(#${id}-${done ? 'done' : 'next'})`} />;
+            })}
+            {steps.map((step, index) => {
+              const [w, h] = SIZE[step.shape];
+              const shapeClass = SHAPE_CLASS[step.shape][step.state];
+              const dash = step.state === 'next' ? '4 3' : undefined;
+              return (
+                <g key={step.key}>
+                  {step.key === selected ? <Pick shape={step.shape} x={x(index)} /> : null}
+                  {step.shape === 'gate' ? (
+                    <path className={shapeClass} strokeWidth="1.5" strokeLinejoin="round" strokeDasharray={dash} d={`M${x(index) - w} ${Y}L${x(index)} ${Y - h}L${x(index) + w} ${Y}L${x(index)} ${Y + h}Z`} />
+                  ) : (
+                    <rect className={shapeClass} strokeWidth="1.5" strokeDasharray={dash} x={x(index) - w} y={Y - h} width={w * 2} height={h * 2} rx="8" />
+                  )}
+                  <text className={cx(labelClass, TEXT_CLASS[step.shape][step.state])} textAnchor="middle" x={x(index)} y={Y + 4}>
+                    {step.name}
+                  </text>
+                </g>
+              );
+            })}
+            <g>
+              <rect
+                className={cx(end.done ? 'fill-ok-bg stroke-ok' : 'fill-surface stroke-mark')}
                 strokeWidth="1.5"
-                strokeDasharray="2 4"
-                strokeLinecap="round"
-                d={`M${from} ${Y - SIZE.gate[1]}V${top + r}Q${from} ${top} ${from - r} ${top}H${to + r}Q${to} ${top} ${to} ${top + r}V${Y - SIZE.step[1] - 4}`}
-                markerEnd={`url(#${id}-next)`}
+                strokeDasharray={end.done ? undefined : '4 3'}
+                x={x(steps.length) - SIZE.end[0]}
+                y={Y - SIZE.end[1]}
+                width={SIZE.end[0] * 2}
+                height={SIZE.end[1] * 2}
+                rx={SIZE.end[1]}
               />
-              <text className="fill-text-3 font-sans text-xs" textAnchor="middle" x={(from + to) / 2} y={top - 6}>
-                {step.backLabel}
+              <text className={cx(labelClass, end.done ? 'fill-ok font-semibold' : 'fill-text-3')} textAnchor="middle" x={x(steps.length)} y={Y + 4}>
+                {end.name}
               </text>
             </g>
-          );
-        })}
-        {/* 앞으로 가는 길 */}
-        {[...steps, null].map((step, index) => {
-          if (index === 0) return null;
-          const before = steps[index - 1]!;
-          const done = before.state === 'done';
-          const x1 = x(index - 1) + SIZE[before.shape][0];
-          const x2 = x(index) - (step === null ? SIZE.end[0] : SIZE[step.shape][0]) - 3;
-          return <path key={`edge-${index}`} className={cx(done ? 'stroke-text-2' : dashClass)} fill="none" strokeWidth="1.5" strokeDasharray={done ? undefined : '4 4'} d={`M${x1} ${Y}H${x2}`} markerEnd={`url(#${id}-${done ? 'done' : 'next'})`} />;
-        })}
-        {steps.map((step, index) => {
-          const [w, h] = SIZE[step.shape];
-          const shapeClass = SHAPE_CLASS[step.shape][step.state];
-          const dash = step.state === 'next' ? '4 3' : undefined;
-          return (
-            <g key={step.key}>
-              {step.shape === 'gate' ? (
-                <path className={shapeClass} strokeWidth="1.5" strokeLinejoin="round" strokeDasharray={dash} d={`M${x(index) - w} ${Y}L${x(index)} ${Y - h}L${x(index) + w} ${Y}L${x(index)} ${Y + h}Z`} />
-              ) : (
-                <rect className={shapeClass} strokeWidth="1.5" strokeDasharray={dash} x={x(index) - w} y={Y - h} width={w * 2} height={h * 2} rx="8" />
-              )}
-              <text className={cx(labelClass, TEXT_CLASS[step.shape][step.state])} textAnchor="middle" x={x(index)} y={Y + 4}>
-                {step.name}
-              </text>
-            </g>
-          );
-        })}
-        <g>
-          <rect
-            className={cx(end.done ? 'fill-ok-bg stroke-ok' : 'fill-surface stroke-mark')}
-            strokeWidth="1.5"
-            strokeDasharray={end.done ? undefined : '4 3'}
-            x={x(steps.length) - SIZE.end[0]}
-            y={Y - SIZE.end[1]}
-            width={SIZE.end[0] * 2}
-            height={SIZE.end[1] * 2}
-            rx={SIZE.end[1]}
-          />
-          <text className={cx(labelClass, end.done ? 'fill-ok font-semibold' : 'fill-text-3')} textAnchor="middle" x={x(steps.length)} y={Y + 4}>
-            {end.name}
-          </text>
-        </g>
-      </svg>
-      <ol className="sr-only">
-        {steps.map((step) => (
-          <li key={step.key}>{step.text}</li>
-        ))}
-      </ol>
+          </svg>
+          {/* 단계를 고르는 단추. 그림의 단계마다 같은 자리에 겹쳐 둔다. 칸의 폭은 단계 사이의 거리와 같고, 마지막 칸은 완료의 자리다. */}
+          <ol className="absolute inset-y-0 -inset-x-0.5 flex">
+            {steps.map((step) => (
+              <li key={step.key} className="relative flex-1">
+                <button
+                  type="button"
+                  className={cx('absolute inset-x-1 top-16 bottom-8 cursor-pointer touch-manipulation rounded-lg hover:bg-inverse/5 active:bg-inverse/10', focusClass)}
+                  aria-label={step.text}
+                  aria-expanded={step.key === selected}
+                  aria-controls={step.key === selected ? detailId : undefined}
+                  onClick={() => onSelect(step.key)}
+                />
+              </li>
+            ))}
+            <li className="flex-1" aria-hidden="true" />
+          </ol>
+        </div>
+      </div>
+      {children}
     </div>
   );
+}
+
+/** 고른 단계에 두르는 선과, 아래의 단계 정보로 잇는 선. */
+function Pick({ shape, x }: { shape: FlowStep['shape']; x: number }) {
+  const w = SIZE[shape][0] + PICK[shape][0];
+  const h = SIZE[shape][1] + PICK[shape][1];
+  return (
+    <>
+      {shape === 'gate' ? (
+        <path className={pickClass} fill="none" strokeWidth="1.5" strokeLinejoin="round" d={`M${x - w} ${Y}L${x} ${Y - h}L${x + w} ${Y}L${x} ${Y + h}Z`} />
+      ) : (
+        <rect className={pickClass} fill="none" strokeWidth="1.5" x={x - w} y={Y - h} width={w * 2} height={h * 2} rx="11" />
+      )}
+      <path className={pickClass} fill="none" strokeWidth="1.5" d={`M${x} ${Y + h}V${HEIGHT}`} />
+    </>
+  );
+}
+
+/**
+ * 고른 단계의 정보. 흐름도 바로 아래에 펼친다. title은 단계 이름, label은 이 묶음을 읽는 이름, tags는 종류와 상태의 칩이다.
+ * children에는 FlowFacts, FlowHint와 변경 기록(Entries)을 차례로 둔다. 묶음 사이에는 선이 그어진다.
+ */
+export function FlowDetail({ id, label, title, tags, children }: { id: string; label: string; title: string; tags: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="flex flex-col divide-y divide-line border-t border-text" aria-label={label}>
+      <header className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <h3 className="text-base font-semibold wrap-anywhere text-text">{title}</h3>
+        {tags}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** 단계 정보의 값 줄: 책임자, 이 단계에 온 시각. */
+export function FlowFacts({ children }: { children: ReactNode }) {
+  return <dl className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">{children}</dl>;
+}
+
+/** 값 하나. at을 주면 시각으로 읽힌다. */
+export function FlowFact({ label, at, children }: { label: string; at?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <dt className="flex-none text-text-3">{label}</dt>
+      <dd className="min-w-0 text-text">{at === undefined ? children : <time dateTime={at}>{children}</time>}</dd>
+    </div>
+  );
+}
+
+/** 단계 정보에 기록이 없을 때의 안내 한 줄. */
+export function FlowHint({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-3 text-sm leading-snug text-text-2">{children}</p>;
 }
 
 /** 흐름도의 모양이 뜻하는 것. 패널의 제목 줄에 둔다. 좁은 화면에서는 감춘다. */

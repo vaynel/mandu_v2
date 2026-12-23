@@ -1,4 +1,4 @@
-import type { Step, TaskCard, TaskStatus } from '../lib/api.js';
+import type { Step, TaskCard, TaskRevision, TaskStatus } from '../lib/api.js';
 
 export type Movable = Exclude<TaskStatus, 'canceled'>;
 /** 끌어 옮길 때 싣는 자료의 형식. 다른 곳에서 끌어온 글자가 업무 번호로 읽히지 않게 따로 둔다. */
@@ -67,6 +67,67 @@ export function stepStates(task: Pick<TaskCard, 'status' | 'steps' | 'stepPositi
     if (index + 1 < task.stepPosition) return 'done';
     return index + 1 === task.stepPosition && task.status !== 'canceled' ? 'now' : 'next';
   });
+}
+
+/** 이력에 남은 단계. 이름표와 적어 둔 이름만 가진다. */
+export type StepRef = Pick<Step, 'key' | 'label'>;
+
+/**
+ * 한 단계를 떠난 기록 하나. next는 작업 단계를 다음으로 넘긴 것, pass는 판단 단계를 통과시킨 것,
+ * back은 판단 단계에서 수정 요청이나 반려로 앞 단계로 돌려보낸 것, reset은 시작을 취소하거나 다시 열어 시작 전으로 돌아간 것이다.
+ */
+export interface StepMove {
+  kind: 'next' | 'pass' | 'back' | 'reset';
+  /** 넘긴 사람. 알 수 없으면 null. */
+  by: string | null;
+  at: string;
+  version: number;
+  /** 옮겨 간 단계. 완료했거나 시작 전으로 돌아갔으면 null. */
+  to: StepRef | null;
+}
+
+export interface StepRecord {
+  /** 이 단계를 떠난 기록. 최근 것부터. */
+  moves: StepMove[];
+  /** 이 단계에 가장 최근에 들어온 시각. 기록이 없으면 null. */
+  arrivedAt: string | null;
+}
+
+function stepRef(value: unknown): StepRef | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { key, label } = value as { key?: unknown; label?: unknown };
+  return typeof key === 'string' ? { key, label: typeof label === 'string' ? label : key } : null;
+}
+
+/**
+ * 수정 이력(최근 것부터)에서 단계 이동만 가려내 단계마다 모은다. 돌려준 배열은 steps와 순서가 같다.
+ * 누가 언제 그 단계를 넘겼는지, 판단 단계에서 통과했는지 돌려보냈는지를 여기서 안다.
+ */
+export function stepRecords(steps: Step[], history: TaskRevision[]): StepRecord[] {
+  const records: StepRecord[] = steps.map(() => ({ moves: [], arrivedAt: null }));
+  const indexOf = new Map(steps.map((step, index) => [step.key, index]));
+  for (const revision of history) {
+    const change = revision.changes.step;
+    if (change === undefined) {
+      // 마지막 단계를 넘겨 완료하면 단계는 그대로이고 상태만 완료로 바뀐다. 마지막 단계를 넘긴 기록이다.
+      const last = steps.length - 1;
+      if (revision.changes.status?.to === 'done' && last >= 0) {
+        records[last]!.moves.push({ kind: steps[last]!.shape === 'gate' ? 'pass' : 'next', by: revision.by, at: revision.at, version: revision.version, to: null });
+      }
+      continue;
+    }
+    const from = stepRef(change.from);
+    const to = stepRef(change.to);
+    const toIndex = to === null ? undefined : indexOf.get(to.key);
+    if (toIndex !== undefined) records[toIndex]!.arrivedAt ??= revision.at;
+    const fromIndex = from === null ? undefined : indexOf.get(from.key);
+    // 흐름이 바뀌어 지금 흐름에 없는 단계의 기록은 붙일 곳이 없다.
+    if (fromIndex === undefined || (to !== null && toIndex === undefined)) continue;
+    const forward = to === null ? revision.changes.status?.to === 'done' : toIndex! > fromIndex;
+    const kind = to === null && !forward ? 'reset' : !forward ? 'back' : steps[fromIndex]!.shape === 'gate' ? 'pass' : 'next';
+    records[fromIndex]!.moves.push({ kind, by: revision.by, at: revision.at, version: revision.version, to });
+  }
+  return records;
 }
 
 /** 칸반 카드에 보이는 세 단계(이전, 현재, 다음). 흐름도에서 잘라 온다. */

@@ -13,6 +13,8 @@ interface I18n {
   t(key: MessageKey, vars?: Vars): string;
   /** 날짜를 이 언어의 표기로. */
   date(iso: string): string;
+  /** 날짜와 시각을 이 언어의 표기로. 누가 언제 했는지 적을 때 쓴다. */
+  dateTime(iso: string): string;
   /** API 오류를 사람이 읽을 문구로. */
   errorText(error: unknown): string;
 }
@@ -46,11 +48,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18n>(() => {
     const t = (key: MessageKey, vars?: Vars) => format(lang, key, vars);
     const dates = new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { month: 'long', day: 'numeric' });
+    const times = new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     return {
       lang,
       setLang,
       t,
       date: (iso) => dates.format(new Date(iso)),
+      dateTime: (iso) => times.format(new Date(iso)),
       errorText: (error) => {
         const code = error instanceof ApiError ? error.code : 'unknown';
         // 서버가 거절 사유를 고정된 이름으로 알려 주면 그 문구를 쓴다.

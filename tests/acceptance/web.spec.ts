@@ -424,6 +424,103 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   expect(errors.filter((text) => !text.includes('400'))).toEqual([]);
 });
 
+test('흐름도의 단계를 키보드나 마우스로 고르면 책임자와, 넘기거나 돌려보낸 사람과 시각이 그림 아래에 펼쳐진다', async ({ page, browser }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  const project = unique('단계 정보 시험');
+  await createProject(page, project);
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  await page.getByLabel('새 업무 제목').fill('단계 정보 보기');
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '단계 정보 보기' }).click();
+  await expect(page.getByRole('heading', { name: '단계 정보 보기', level: 1 })).toBeVisible();
+
+  const flow = page.getByRole('region', { name: '업무 흐름' });
+  const act = (name: string) => page.getByRole('group', { name: '상태' }).getByRole('button', { name });
+  // 시작 전에는 모든 단계가 아직 오지 않은 단계다.
+  await flow.getByRole('button', { name: '요건 확정: 예정' }).click();
+  await expect(flow.getByRole('region', { name: '요건 확정 단계 정보' })).toContainText('아직 오지 않은 단계입니다');
+
+  // 작업 결과를 적고 시작해 리뷰까지 넘긴 뒤, 리뷰에서 한 번 돌려보내고 다시 넘겨 통과시킨다.
+  await page.getByRole('tab', { name: '작업 결과' }).click();
+  await page.getByRole('region', { name: '작업 결과' }).getByRole('button', { name: '결과 적기' }).click();
+  await page.getByRole('region', { name: '작업 결과' }).getByRole('textbox', { name: '작업 결과' }).fill('화면에서 확인함');
+  await page.getByRole('region', { name: '작업 결과' }).getByRole('button', { name: '저장' }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
+  await act('시작').click();
+  await expect(page.getByRole('status')).toContainText('시작했습니다');
+
+  // 지금 단계는 책임자와 이 단계에 온 시각이 나온다. 고른 단계는 단추가 펼쳐진 상태로 읽힌다.
+  const req = flow.getByRole('button', { name: '요건 확정: 현재' });
+  await expect(req).toHaveAttribute('aria-expanded', 'true');
+  const reqDetail = flow.getByRole('region', { name: '요건 확정 단계 정보' });
+  await expect(reqDetail).toContainText('책임자');
+  await expect(reqDetail).toContainText('앨리스 시험');
+  await expect(reqDetail).toContainText('이 단계에 온 시각');
+  // 같은 단계를 다시 고르면 닫힌다.
+  await req.click();
+  await expect(reqDetail).toHaveCount(0);
+  await expect(req).toHaveAttribute('aria-expanded', 'false');
+
+  await act('다음 단계: 작업').click();
+  await expect(page.getByRole('status')).toContainText('작업 단계로 넘어갔습니다');
+  await act('다음 단계: 리뷰').click();
+  await expect(page.getByRole('status')).toContainText('리뷰 단계로 넘어갔습니다');
+  await act('수정 요청: 작업으로 되돌리기').click();
+  await expect(page.getByRole('status')).toContainText('작업 단계로 되돌렸습니다');
+  // 돌려보낸 판단 단계는 다시 올 단계이지만 돌려보낸 기록은 남아 있다.
+  await flow.getByRole('button', { name: '리뷰 (판단 단계): 예정' }).click();
+  await expect(flow.getByRole('region', { name: '리뷰 단계 정보' }).getByRole('listitem')).toHaveText([/수정 요청.*앨리스 시험.*작업으로 되돌림/]);
+  await act('다음 단계: 리뷰').click();
+  await expect(page.getByRole('status')).toContainText('리뷰 단계로 넘어갔습니다');
+  await act('통과하고 완료').click();
+  await expect(page.getByRole('status')).toContainText('완료했습니다');
+
+  // 키보드: 단추에 포커스를 두고 Enter로 열고 Space로 닫는다.
+  const review = flow.getByRole('button', { name: '리뷰 (판단 단계): 끝남' });
+  await expect(review).toHaveAttribute('aria-expanded', 'true');
+  await review.focus();
+  await page.keyboard.press('Space');
+  await expect(flow.getByRole('region', { name: '리뷰 단계 정보' })).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const reviewDetail = flow.getByRole('region', { name: '리뷰 단계 정보' });
+  await expect(reviewDetail).toContainText('판단');
+  await expect(reviewDetail).toContainText('끝남');
+  // 판단 단계는 통과와 수정 요청으로 돌아간 기록이 최근 것부터 나온다. 누가 언제 했는지 함께 적는다.
+  await expect(reviewDetail.getByRole('listitem')).toHaveText([/통과.*앨리스 시험.*업무를 완료함/, /수정 요청.*앨리스 시험.*작업으로 되돌림/]);
+  await expect(reviewDetail.getByRole('listitem').first().locator('time')).toHaveText(/\d{1,2}:\d{2}/);
+  await expect(reviewDetail.getByRole('listitem').first().locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+  await expect(review).toHaveAttribute('aria-controls', (await reviewDetail.getAttribute('id'))!);
+
+  // 키보드로 앞 단계로 옮겨 가 고른다. 지난 작업 단계는 넘긴 사람과 시각이 넘긴 횟수만큼 나온다.
+  await page.keyboard.press('Shift+Tab');
+  await expect(flow.getByRole('button', { name: '작업: 끝남' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const workDetail = flow.getByRole('region', { name: '작업 단계 정보' });
+  await expect(workDetail.getByRole('listitem')).toHaveText([/넘김.*앨리스 시험.*리뷰로 넘김/, /넘김.*앨리스 시험.*리뷰로 넘김/]);
+  await expect(reviewDetail).toHaveCount(0);
+  // 그림은 그대로 그림으로 읽힌다.
+  await expect(flow.getByRole('img')).toHaveAttribute('aria-label', '3단계를 모두 마침');
+
+  // 손가락으로 누르는 좁은 화면: 누르는 곳이 44px 이상이고, 눌러서 펼친 뒤에도 화면이 가로로 밀리지 않는다.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'ko-KR' });
+  const phone = await context.newPage();
+  await signIn(phone, 'alice');
+  await phone.goto(new URL(page.url()).pathname);
+  const phoneFlow = phone.getByRole('region', { name: '업무 흐름' });
+  const target = phoneFlow.getByRole('button', { name: '리뷰 (판단 단계): 끝남' });
+  const box = (await target.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  await target.tap();
+  await expect(phoneFlow.getByRole('region', { name: '리뷰 단계 정보' }).getByRole('listitem')).toHaveCount(2);
+  expect(await phone.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  await context.close();
+  expect(errors).toEqual([]);
+});
+
 test('칸반에서 카드를 끌어 옮기고 순서를 바꾼다. 갈 수 없는 열에는 놓이지 않는다', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, 'alice');

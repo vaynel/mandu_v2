@@ -1,9 +1,10 @@
 import { ImagePlus } from 'lucide-react';
 import { useState } from 'react';
+import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
 import { Count } from '../ui/Count.js';
-import { Flow, FlowLegend, type FlowStep } from '../ui/Flow.js';
+import { Flow, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLegend, type FlowStep } from '../ui/Flow.js';
 import { Fold } from '../ui/Fold.js';
 import { Panel } from '../ui/Panel.js';
 import { Part } from '../ui/Part.js';
@@ -26,6 +27,65 @@ function flowAt(at: number): FlowStep[] {
     const gate = index === 2;
     return { key: name, name, shape: gate ? 'gate' : 'step', state, backTo: gate ? 2 : null, backLabel: '수정 요청', text: `${name}: ${STATE_TEXT[state]}` };
   });
+}
+
+/** 단계를 고를 수 있는 흐름도. open은 처음에 골라 둔 단계다. 고른 단계의 정보는 그림 아래에 펼친다. */
+function FlowDemo({ id, at, open = null }: { id: string; at: number; open?: string | null }) {
+  const [picked, setPicked] = useState<string | null>(open);
+  const steps = flowAt(at);
+  const step = steps.find((item) => item.key === picked);
+  return (
+    <Flow
+      label="업무 흐름"
+      alt={at < NAMES.length ? `3단계 가운데 ${NAMES[at]}` : '3단계를 모두 마침'}
+      steps={steps}
+      end={{ name: '완료', done: at >= NAMES.length }}
+      focus={at}
+      selected={step?.key ?? null}
+      onSelect={(key) => setPicked((now) => (now === key ? null : key))}
+      detailId={`${id}-detail`}
+    >
+      {step === undefined ? null : (
+        <FlowDetail
+          id={`${id}-detail`}
+          label={`${step.name} 단계 정보`}
+          title={step.name}
+          tags={
+            <>
+              <Tag>{step.shape === 'gate' ? '판단' : '작업'}</Tag>
+              <Tag tone={step.state === 'done' ? 'ok' : step.state === 'next' ? 'line' : step.shape === 'gate' ? 'turn' : 'neutral'}>{STATE_TEXT[step.state]}</Tag>
+            </>
+          }
+        >
+          {step.state === 'now' ? (
+            <FlowFacts>
+              <FlowFact label="책임자">
+                <Who name="앨리스" none="미배정" />
+              </FlowFact>
+              <FlowFact label="이 단계에 온 시각" at="2026-12-23T05:03:00Z">
+                12월 23일 오후 2:03
+              </FlowFact>
+            </FlowFacts>
+          ) : null}
+          {step.state === 'next' ? (
+            <FlowHint>아직 오지 않은 단계입니다. 앞 단계를 넘기면 이 단계가 시작됩니다</FlowHint>
+          ) : step.shape === 'gate' ? (
+            <Entries ordered>
+              <Entry tag={<Tag tone="line">수정 요청</Tag>} who="밥" extra="작업으로 되돌림" at="2026-12-23T04:10:00Z" time="12월 23일 오후 1:10">
+                {null}
+              </Entry>
+            </Entries>
+          ) : step.state === 'done' ? (
+            <Entries ordered>
+              <Entry tag={<Tag>넘김</Tag>} who="앨리스" extra="리뷰로 넘김" at="2026-12-23T05:03:00Z" time="12월 23일 오후 2:03">
+                {null}
+              </Entry>
+            </Entries>
+          ) : null}
+        </FlowDetail>
+      )}
+    </Flow>
+  );
 }
 
 function trackAt(at: number): TrackStep[] {
@@ -129,17 +189,17 @@ export function ElementsTask() {
         )}
       </Specimen>
 
-      <Specimen name="Flow" title="흐름도" note="업무가 거치는 단계. 사각형은 작업, 마름모는 판단이며 점선은 돌아가는 길이다. 좁으면 옆으로 민다.">
+      <Specimen name="Flow" title="흐름도" note="업무가 거치는 단계. 사각형은 작업, 마름모는 판단이며 점선은 돌아가는 길이다. 단계를 누르면 그 단계의 정보가 아래에 펼쳐진다. 좁으면 옆으로 민다.">
         {(mode) => (
           <>
             <Panel id={`flow-now-${mode}`} title="작업 중" note={<FlowLegend step="작업" gate="판단(리뷰, 승인)" back="돌아가는 단계" />} flush>
-              <Flow label="업무 흐름" alt="3단계 가운데 작업" steps={flowAt(1)} end={{ name: '완료', done: false }} focus={1} />
+              <FlowDemo id={`flow-now-${mode}`} at={1} />
             </Panel>
-            <Panel id={`flow-gate-${mode}`} title="판단 단계: 사람 차례" flush>
-              <Flow label="업무 흐름" alt="3단계 가운데 리뷰" steps={flowAt(2)} end={{ name: '완료', done: false }} focus={2} />
+            <Panel id={`flow-gate-${mode}`} title="판단 단계: 사람 차례, 단계를 고름" flush>
+              <FlowDemo id={`flow-gate-${mode}`} at={2} open="리뷰" />
             </Panel>
-            <Panel id={`flow-done-${mode}`} title="모두 끝남" flush>
-              <Flow label="업무 흐름" alt="3단계를 모두 마침" steps={flowAt(3)} end={{ name: '완료', done: true }} focus={3} />
+            <Panel id={`flow-done-${mode}`} title="모두 끝남, 지난 단계를 고름" flush>
+              <FlowDemo id={`flow-done-${mode}`} at={3} open="작업" />
             </Panel>
           </>
         )}
