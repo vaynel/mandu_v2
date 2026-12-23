@@ -17,6 +17,7 @@
   "dependencies": {
     "@fastify/cookie": "11.1.6",
     "@fastify/rate-limit": "11.3.1",
+    "@fastify/static": "11.0.0",
     "@mandu/contracts": "0.0.0",
     "@mandu/db": "0.0.0",
     "fastify": "5.12.10",

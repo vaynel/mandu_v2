@@ -39,6 +39,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: 화면 시험용 브라우저 설치
+        run: npx playwright install --with-deps chromium-headless-shell
+        working-directory: tests/acceptance
       - name: 시험 환경 시작
         run: npm run env:up
       - name: 인수 시험

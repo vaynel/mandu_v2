@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { type APIRequestContext, expect, request, test } from '@playwright/test';
-import { parseMessage } from '@mandu/contracts';
-import { createPool, type Pool } from '@mandu/db';
-import { apiUrl, issuerUrl, migratorDb, testUserPassword } from './env.js';
+import { type APIRequestContext, expect, test } from '@playwright/test';
+import type { Pool } from '@mandu/db';
+import { apiUrl, issuerUrl } from './env.js';
 import { addProject, removeMember, type SeededProject } from './fixtures.js';
+import { createHarness, expectError, type Harness, projectIds } from './http.js';
 
 /* 로그인과 API를 거친 프로젝트 접근.
    시험용 Keycloak의 계정(alice, bob, carol, dave)으로 실제 로그인 절차를 밟는다.
@@ -11,70 +11,21 @@ import { addProject, removeMember, type SeededProject } from './fixtures.js';
 
 const SESSION_COOKIE = 'mandu_session';
 
+let harness: Harness;
 let owner: Pool;
-const contexts: APIRequestContext[] = [];
 
-test.beforeAll(async () => {
-  owner = createPool({ ...migratorDb, max: 2 });
+test.beforeAll(() => {
+  harness = createHarness();
+  owner = harness.owner;
 });
 
 test.afterAll(async () => {
-  await Promise.all(contexts.map((context) => context.dispose()));
-  await owner.end();
+  await harness.dispose();
 });
 
-async function newContext(): Promise<APIRequestContext> {
-  const context = await request.newContext({ baseURL: apiUrl });
-  contexts.push(context);
-  return context;
-}
-
-function loginFormAction(html: string): string {
-  const action = /<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"/.exec(html)?.[1];
-  if (action === undefined) throw new Error('Keycloak 로그인 화면에서 제출 주소를 찾지 못함');
-  return action.replaceAll('&amp;', '&');
-}
-
-/** 로그인 화면까지 가서 계정 정보를 제출하고, Keycloak이 돌려보내는 콜백 주소를 받는다. 콜백은 아직 부르지 않는다. */
-async function authenticate(context: APIRequestContext, username: string, returnTo?: string): Promise<string> {
-  const loginPage = await context.get('/auth/login', { params: returnTo === undefined ? {} : { returnTo } });
-  expect(loginPage.url()).toContain(`${issuerUrl}/protocol/openid-connect/auth`);
-  const submitted = await context.post(loginFormAction(await loginPage.text()), {
-    form: { username, password: testUserPassword, credentialId: '' },
-    maxRedirects: 0,
-  });
-  expect(submitted.status(), await submitted.text()).toBe(302);
-  const callback = submitted.headers().location!;
-  expect(callback).toContain(`${apiUrl}/auth/callback?`);
-  return callback;
-}
-
-/** 로그인을 끝낸 요청 맥락과 그 계정의 정보를 돌려준다. */
-async function login(username: string): Promise<{ context: APIRequestContext; me: { id: string; displayName: string }; userId: string }> {
-  const context = await newContext();
-  const callback = await authenticate(context, username);
-  const landed = await context.get(callback, { maxRedirects: 0 });
-  expect(landed.status()).toBe(302);
-  expect(landed.headers().location).toBe('/');
-
-  const response = await context.get('/api/v1/me');
-  expect(response.status()).toBe(200);
-  const me = (await response.json()).user as { id: string; displayName: string };
-  const { rows } = await owner.query<{ id: string }>('select id from mandu.users where public_id = $1', [me.id]);
-  return { context, me, userId: rows[0]!.id };
-}
-
-async function projectIds(context: APIRequestContext): Promise<string[]> {
-  const response = await context.get('/api/v1/projects');
-  expect(response.status()).toBe(200);
-  return ((await response.json()).projects as Array<{ id: string }>).map((project) => project.id);
-}
-
-async function expectError(response: { status(): number; json(): Promise<unknown> }, status: number, code: string): Promise<void> {
-  expect(response.status()).toBe(status);
-  // 오류 본문도 공유 계약의 오류 형식이어야 한다.
-  expect(parseMessage(await response.json())).toMatchObject({ kind: 'error', code });
-}
+const newContext = () => harness.newContext();
+const authenticate = (context: APIRequestContext, username: string, returnTo?: string) => harness.authenticate(context, username, returnTo);
+const login = (username: string) => harness.login(username);
 
 async function sessionCookie(context: APIRequestContext) {
   const cookie = (await context.storageState()).cookies.find((item) => item.name === SESSION_COOKIE);
@@ -104,11 +55,12 @@ test('임의로 만든 세션 쿠키는 로그인으로 인정하지 않는다',
 });
 
 test('로그인하면 내 계정이 보이고, 처음 로그인한 계정에는 관리 권한도 생성 권한도 없다', async () => {
-  const { context, me } = await login('dave');
+  // 다른 시험이 권한을 주거나 초대하지 않는 계정으로 확인한다.
+  const { context, me } = await login('frank');
 
   const response = await context.get('/api/v1/me');
   expect(await response.json()).toEqual({
-    user: { id: me.id, displayName: '데이브 시험', isInstallAdmin: false, canCreateProjects: false },
+    user: { id: me.id, displayName: '프랭크 시험', isInstallAdmin: false, canCreateProjects: false },
   });
   expect(await projectIds(context)).toEqual([]);
 });
@@ -172,6 +124,8 @@ test('프로젝트 상세에는 구성원과 역할만 보이고 내부 번호�
       name: project.name,
       timeZone: 'Asia/Seoul',
       role: 'member',
+      state: 'active',
+      version: 1,
       members: [
         { id: alice.me.id, displayName: '앨리스 시험', role: 'owner' },
         { id: carol.me.id, displayName: '캐럴 시험', role: 'member' },
@@ -199,7 +153,12 @@ test('로그아웃하면 그 세션으로는 더 조회할 수 없다', async ()
   const cookie = await sessionCookie(context);
 
   const response = await context.post('/auth/logout', { headers: { origin: apiUrl } });
-  expect(response.status()).toBe(204);
+  expect(response.status()).toBe(200);
+  // 로그인 서버의 세션도 끝낼 수 있게 그 주소를 알려 준다. 끝나면 Mandu 첫 화면으로 돌아온다.
+  const redirectTo = new URL((await response.json()).redirectTo);
+  expect(`${redirectTo.origin}${redirectTo.pathname}`).toBe(`${issuerUrl}/protocol/openid-connect/logout`);
+  expect(redirectTo.searchParams.get('post_logout_redirect_uri')).toBe(`${apiUrl}/`);
+  expect(redirectTo.searchParams.get('client_id')).toBe('mandu-web');
 
   await expectError(await context.get('/api/v1/me'), 401, 'unauthenticated');
   // 쿠키 값을 따로 보관해 두었다가 다시 보내도 통하지 않는다.
@@ -242,11 +201,18 @@ test('로그인 응답을 꾸며 내거나 다시 쓰면 거절한다', async ()
   await expectError(await context.get(callback.toString(), { maxRedirects: 0 }), 400, 'invalid_request');
   await expectError(await context.get('/api/v1/me'), 401, 'unauthenticated');
 
-  // 정상 콜백도 한 번만 쓸 수 있다.
+  // 정상 콜백도 한 번만 쓸 수 있다. 로그인을 마친 브라우저가 같은 주소를 다시 열면 새 세션 없이 첫 화면으로 간다.
   const again = await newContext();
   const used = await authenticate(again, 'alice');
   expect((await again.get(used, { maxRedirects: 0 })).status()).toBe(302);
-  await expectError(await again.get(used, { maxRedirects: 0 }), 400, 'invalid_request');
+  const before = (await again.storageState()).cookies.find((cookie) => cookie.name === SESSION_COOKIE)!.value;
+  const replay = await again.get(used, { maxRedirects: 0 });
+  expect(replay.status()).toBe(302);
+  expect(replay.headers().location).toBe('/');
+  expect((await again.storageState()).cookies.find((cookie) => cookie.name === SESSION_COOKIE)!.value).toBe(before);
+
+  // 같은 주소를 가로챈 다른 브라우저는 여전히 거절된다.
+  await expectError(await (await newContext()).get(used, { maxRedirects: 0 }), 400, 'invalid_request');
 });
 
 test('한 브라우저의 로그인 응답을 다른 브라우저가 쓸 수 없다', async () => {

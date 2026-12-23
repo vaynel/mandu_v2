@@ -1,0 +1,81 @@
+/* 시안(mandu.css)에 없던, 실제 화면에서 새로 필요한 부분만 둔다. 색과 간격은 시안의 토큰을 쓴다. */
+
+.login--single { grid-template-columns: minmax(0, 1fr); }
+.login--single .login__main { margin: 0 auto; }
+
+.projects__account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.projects__name { overflow: hidden; max-width: 16em; font-size: 13px; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.projects__account .av--me { margin-left: 0; }
+
+.panel--next { margin-top: 16px; }
+.panel--before { margin-bottom: 16px; }
+.switcher__glyph--lg { width: 32px; height: 32px; border-radius: var(--r-3); font-size: 14px; }
+.roster__me { margin-left: 8px; }
+.roster__actions { text-align: right; }
+
+.emptynote { display: grid; gap: 4px; padding: 20px 16px; font-size: 14px; color: var(--text-2); }
+.loadnote { display: grid; justify-items: start; gap: 12px; padding: 48px 24px; font-size: 14px; color: var(--text-2); }
+.notice { margin: 0 0 16px; padding: 10px 14px; border-radius: var(--r-3); background: var(--turn-bg); font-size: 13px; color: var(--turn-ink); }
+.backlink { margin: 0 0 12px; font-size: 13px; }
+.backlink a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.backlink a:hover { color: var(--text); }
+.leave { margin: 24px 0 0; }
+
+.form__actions { display: flex; gap: 8px; }
+.formerror { margin: 0; font-size: 13px; color: var(--stop); }
+.inp[aria-invalid='true'] { border-color: var(--stop); }
+.inp--code { font-family: var(--mono); font-size: 13px; }
+
+.codebox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px; }
+.codebox code { padding: 6px 10px; border-radius: var(--r-2); background: var(--sunken, rgba(24, 24, 27, 0.05)); font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+.codebox p { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-3); }
+
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn--danger { background: var(--stop); color: #fff; box-shadow: 0 0 0 1px #991b1b, 0 1px 2px rgba(24, 24, 27, 0.2); }
+.btn--danger:hover { background: #a11a1a; }
+
+.dialog { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: var(--r-4); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); }
+.dialog::backdrop { background: rgba(24, 24, 27, 0.4); }
+.dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.dialog p { margin: 8px 0 0; font-size: 14px; color: var(--text-2); }
+.dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+/* 프로젝트 틀과 업무 */
+.projects__body--wide { max-width: 1264px; }
+.pagehead__tabs { margin-left: auto; }
+.toolbar__end { margin-left: auto; }
+.quickadd { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.quickadd__input { flex: 1; max-width: none; height: 36px; }
+.panel__body--add { padding: 12px 16px; border-top: 1px solid var(--line); }
+.panel__body--add .quickadd { margin: 0; }
+.tasklist__sub { margin-left: 8px; }
+.tasklist__child td:first-child { padding-left: 36px; }
+.tasklist__child .table__title { font-weight: 400; }
+.card .pop--menu { left: auto; right: 8px; top: 36px; min-width: 216px; }
+
+.taskhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; }
+.taskhead__title { font-size: 18px; font-weight: 700; line-height: 1.4; }
+.taskhead__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.taskmeta { margin: 0 0 16px; font-size: 12px; color: var(--text-3); }
+.taskmeta a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+.notice--quiet { background: var(--sunken, rgba(24, 24, 27, 0.05)); color: var(--text-2); }
+fieldset.plain { min-width: 0; margin: 0; padding: 0; border: 0; }
+.inp--wide { max-width: none; }
+.frow__ctl.field { justify-items: stretch; }
+.field textarea { resize: vertical; font: inherit; }
+.field textarea:disabled, .inp:disabled { background: var(--sunken, rgba(24, 24, 27, 0.04)); color: var(--text-2); }
+.form__actions--page { margin: 16px 0 0; }
+.dialog__field { margin-top: 16px; }
+.dialog__field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+
+@media (max-width: 900px) {
+  /* 열이 셋뿐이라 좁은 화면에서도 옆으로 밀지 않고 한 화면에 담는다. */
+  .table.roster--members { min-width: 0; }
+  .roster--members th, .roster--members td { padding-left: 8px; padding-right: 8px; }
+  .roster--members .inp { max-width: 112px; }
+  .projects__name { display: none; }
+  .projects__top { padding: 0 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { transition: none; }
+}

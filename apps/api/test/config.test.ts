@@ -69,6 +69,12 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, MANDU_AUTH_RATE_LIMIT_PER_MINUTE: 'many' })).toThrow(/MANDU_AUTH_RATE_LIMIT_PER_MINUTE/);
   });
 
+  it('화면 폴더는 화면 파일이 들어 있는 절대 경로여야 한다', () => {
+    expect(loadConfig(base).webDir).toBeUndefined();
+    expect(() => loadConfig({ ...base, MANDU_WEB_DIR: 'relative/dist' })).toThrow(/MANDU_WEB_DIR/);
+    expect(() => loadConfig({ ...base, MANDU_WEB_DIR: '/nonexistent/mandu-web' })).toThrow(/MANDU_WEB_DIR/);
+  });
+
   it('오류 문구에 비밀값을 싣지 않는다', () => {
     try {
       loadConfig({ ...base, MANDU_PUBLIC_URL: 'http://mandu.example' });

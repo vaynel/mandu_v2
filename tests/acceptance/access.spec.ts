@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { assertAppRole, createPool, migrate, type Pool, ScopeError, signIn, type Transaction, withScope } from '@mandu/db';
+import { assertAppRole, createPool, listAccounts, migrate, type Pool, ScopeError, setAccountRights, signIn, type Transaction, withScope } from '@mandu/db';
 import { appDb, migratorDb, superuserDb } from './env.js';
 import { addProject, addUser, removeMember, type SeededProject } from './fixtures.js';
 
@@ -284,4 +284,43 @@ test('정지한 계정은 로그인으로 되살아나지 않는다', async () =
   expect(await signIn(app, login)).toBeNull();
   const { rows } = await owner.query<{ disabled: boolean }>('select disabled_at is not null as disabled from mandu.users where id = $1', [user!.id]);
   expect(rows[0]!.disabled).toBe(true);
+});
+
+test('운영자는 계정 코드로 프로젝트 생성 권한과 관리 권한을 주고 거둔다', async () => {
+  const login = { issuer: 'https://login.test/realms/mandu', subject: randomUUID(), displayName: `운영자 지정 ${randomUUID().slice(0, 8)}` };
+  const account = (await signIn(app, login))!;
+
+  const listed = (await listAccounts(migratorDb)).find((row) => row.id === account.publicId);
+  expect(listed).toMatchObject({ displayName: login.displayName, canCreateProjects: false, isInstallAdmin: false, disabled: false });
+
+  await setAccountRights(migratorDb, account.publicId, { canCreateProjects: true });
+  expect(await signIn(app, login)).toMatchObject({ canCreateProjects: true, isInstallAdmin: false });
+
+  await setAccountRights(migratorDb, account.publicId, { isInstallAdmin: true, canCreateProjects: false });
+  expect(await signIn(app, login)).toMatchObject({ canCreateProjects: false, isInstallAdmin: true });
+
+  // 없는 계정이면 아무것도 바꾸지 않고 알려 준다. 앱 계정으로는 실행할 수 없다.
+  await expect(setAccountRights(migratorDb, randomUUID(), { canCreateProjects: true })).rejects.toThrow(/No such account/);
+  await expect(setAccountRights(appDb, account.publicId, { isInstallAdmin: true })).rejects.toThrow(/permission denied/);
+});
+
+test('예상 버전을 비워 보내도 버전 확인을 건너뛰지 못한다', async () => {
+  const f = await seed();
+  const accounts = await owner.query<{ id: string; public_id: string }>('select id, public_id from mandu.users where id = any($1)', [[f.alice, f.carol]]);
+  const carolCode = accounts.rows.find((row) => row.id === f.carol)!.public_id;
+  const calls: Array<[string, unknown[]]> = [
+    ['select mandu.change_role($1, $2, $3, null)', [f.aliceProject.publicId, carolCode, 'viewer']],
+    ['select mandu.remove_member($1, $2, null)', [f.aliceProject.publicId, carolCode]],
+    ['select mandu.set_project_state($1, $2, null)', [f.aliceProject.publicId, 'archived']],
+    ['select mandu.set_project_state($1, null, 1)', [f.aliceProject.publicId]],
+  ];
+  for (const [text, params] of calls) {
+    await expect(withScope(app, { userId: f.alice, access: 'write' }, (tx) => tx.query(text, params)), text).rejects.toMatchObject({
+      code: expect.stringMatching(/^MD40[09]$/),
+    });
+  }
+  await expect(
+    withScope(app, { userId: f.carol, access: 'write' }, (tx) => tx.query('select mandu.leave_project($1, null)', [f.aliceProject.publicId])),
+  ).rejects.toMatchObject({ code: 'MD409' });
+  expect(await projectNames(f.carol)).toEqual([f.aliceProject.name]);
 });
