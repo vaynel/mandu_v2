@@ -1,0 +1,119 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>로그인 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body class="bare" data-page="login">
+<div class="langsw langsw--float" role="group" aria-label="언어">
+  <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+</div>
+<main class="main" id="main"><div class="login">
+      <section class="login__main">
+        <p class="login__brand"><svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/><path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/></svg><span translate="no">Mandu</span></p>
+        <h1>업무마다 흐름이 보이고, 사람이 정할 일만 따로 모입니다</h1>
+        <p class="login__lede">사람과 AI가 같은 팀에서 일합니다. 누가 어느 단계에 있는지, 무엇이 내 답변을 기다리는지 한눈에 봅니다</p>
+        <a class="btn btn--primary btn--xl" href="projects.html">조직 계정으로 로그인</a>
+        <p class="login__note">로그인은 조직의 계정 서비스에서 진행합니다. Mandu는 비밀번호를 받지 않습니다</p>
+      </section>
+      <section class="login__show" aria-hidden="true">
+        <div class="login__card"><article class="card" data-task="invite">
+      <h3 class="card__title"><a href="task-invite.html">초대 링크 만료 시간 단축</a></h3>
+      
+      <ol class="track" aria-label="단계"><li class="is-done  "><span class="sr">완료: </span>기획</li><li class="is-now is-gate is-turn"><span class="sr">현재: </span>정책 확인<span class="sr"> (판단 단계)</span></li><li class="is-next  "><span class="sr">예정: </span>개발</li></ol>
+      <p class="card__state card__state--turn is-mine"><i class="dia" aria-hidden="true"></i><span>내 답변 대기</span><em>2일째</em></p>
+      <div class="card__foot">
+        <span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span>
+        <span class="card__meta">
+          <span class="pri pri--high">높음</span>
+          <span title="코드 리뷰 필수"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/> <path d="m9 12 2 2 4-4"/></svg><span class="sr">코드 리뷰 필수</span></span>
+          <span>12월 26일</span>
+        </span>
+      </div>
+    </article></div>
+        <div class="panel login__flow"><svg class="flow__svg" viewBox="0 0 992 276" role="group" aria-label="초대 링크 만료 시간 단축 업무 흐름. 요건 확정(완료), 기획(완료), 정책 확인(사람 확인 대기), 사전 조사(진행 중), 개발(대기), 코드 리뷰(시작 전), 문서화(시작 전), 문서 리뷰(시작 전), 최종 승인(시작 전) 순서다. 코드 리뷰에서 수정 요청 시 개발(으)로 돌아간다. 문서 리뷰에서 수정 요청 시 문서화(으)로 돌아간다. 최종 승인에서 반려 시 개발(으)로 돌아간다.">
+      <defs>
+        <marker id="ah-done" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#3f3f46"/></marker>
+        <marker id="ah-next" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#a0a0aa"/></marker>
+      </defs>
+      <path class="fc-loop" d="M496 80V64Q496 56 488 56H408Q400 56 400 64V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="448" y="50">수정 요청</text><path class="fc-loop" d="M716 80V64Q716 56 708 56H628Q620 56 620 64V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="668" y="50">수정 요청</text><path class="fc-loop" d="M826 80V42Q826 34 818 34H380Q372 34 372 42V83" marker-end="url(#ah-next)"/><text class="fc-elabel" x="599" y="28">반려</text>
+      <path class="fc-edge fc-edge--done" d="M90 104H129" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--done" d="M200 104H229" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--done" d="M200 104H211Q221 104 221 114V194Q221 204 231 204H239" marker-end="url(#ah-done)"/><path class="fc-edge fc-edge--next" d="M320 104H349" marker-end="url(#ah-next)"/><path class="fc-edge fc-edge--next" d="M310 204H321Q331 204 331 194V114Q331 104 341 104H349" marker-end="url(#ah-next)"/><path class="fc-edge fc-edge--next" d="M420 104H449" marker-end="url(#ah-next)"/><path class="fc-edge fc-edge--next" d="M540 104H569" marker-end="url(#ah-next)"/><text class="fc-elabel" x="556" y="96">통과</text><path class="fc-edge fc-edge--next" d="M640 104H669" marker-end="url(#ah-next)"/><path class="fc-edge fc-edge--next" d="M760 104H779" marker-end="url(#ah-next)"/><text class="fc-elabel" x="771" y="96">승인</text><path class="fc-edge fc-edge--next" d="M870 104H907" marker-end="url(#ah-next)"/><text class="fc-elabel" x="890" y="96">승인</text>
+      <g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="req" aria-label="요건 확정, 서윤아, 완료">
+        <rect class="fc-ring" x="16" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="22" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="56" y="108">요건 확정</text>
+        <text class="fc-who" x="56" y="141">서윤아</text>
+        
+      </g><g class="fc-node fc-node--done" tabindex="0" role="button" aria-pressed="false" data-step="plan" aria-label="기획, 기획 담당, 완료">
+        <rect class="fc-ring" x="126" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="132" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="166" y="108">기획</text>
+        <text class="fc-who" x="166" y="141">기획 담당</text>
+        
+      </g><g class="fc-node fc-node--turn" tabindex="0" role="button" aria-pressed="true" data-step="policy" aria-label="정책 확인, 서윤아, 사람 확인 대기">
+        <rect class="fc-ring" x="226" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M232 104L276 80L320 104L276 128Z"/>
+        <text class="fc-text" x="276" y="108">정책 확인</text>
+        <text class="fc-who" x="276" y="148">서윤아</text>
+        <text class="fc-note" x="276" y="164">대기 2일째</text>
+      </g><g class="fc-node fc-node--run" tabindex="0" role="button" aria-pressed="false" data-step="survey" aria-label="사전 조사, 개발 담당, 진행 중">
+        <rect class="fc-ring" x="236" y="181" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="242" y="187" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="276" y="208">사전 조사</text>
+        <text class="fc-who" x="276" y="241">개발 담당</text>
+        <text class="fc-note" x="276" y="257">진행 중 38분</text>
+      </g><g class="fc-node fc-node--blocked" tabindex="0" role="button" aria-pressed="false" data-step="dev" aria-label="개발, 개발 담당, 대기">
+        <rect class="fc-ring" x="346" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="352" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="386" y="108">개발</text>
+        <text class="fc-who" x="386" y="141">개발 담당</text>
+        <text class="fc-note" x="386" y="157">확인 후 시작</text>
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="review" aria-label="코드 리뷰, 리뷰 담당, 시작 전">
+        <rect class="fc-ring" x="446" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M452 104L496 80L540 104L496 128Z"/>
+        <text class="fc-text" x="496" y="108">코드 리뷰</text>
+        <text class="fc-who" x="496" y="148">리뷰 담당</text>
+        
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="doc" aria-label="문서화, 문서 담당, 시작 전">
+        <rect class="fc-ring" x="566" y="81" width="80" height="46" rx="12"/>
+        <rect class="fc-shape" x="572" y="87" width="68" height="34" rx="8"/>
+        <text class="fc-text" x="606" y="108">문서화</text>
+        <text class="fc-who" x="606" y="141">문서 담당</text>
+        
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="docreview" aria-label="문서 리뷰, 서윤아, 시작 전">
+        <rect class="fc-ring" x="666" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M672 104L716 80L760 104L716 128Z"/>
+        <text class="fc-text" x="716" y="108">문서 리뷰</text>
+        <text class="fc-who" x="716" y="148">서윤아</text>
+        
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="approve" aria-label="최종 승인, 서윤아, 시작 전">
+        <rect class="fc-ring" x="776" y="74" width="100" height="60" rx="12"/>
+        <path class="fc-shape" d="M782 104L826 80L870 104L826 128Z"/>
+        <text class="fc-text" x="826" y="108">최종 승인</text>
+        <text class="fc-who" x="826" y="148">서윤아</text>
+        
+      </g><g class="fc-node fc-node--next" tabindex="0" role="button" aria-pressed="false" data-step="end" aria-label="완료, 시작 전">
+        <rect class="fc-ring" x="904" y="83" width="64" height="42" rx="12"/>
+        <rect class="fc-shape" x="910" y="89" width="52" height="30" rx="15"/>
+        <text class="fc-text" x="936" y="108">완료</text>
+        
+        
+      </g>
+    </svg></div>
+      </section>
+    </div></main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

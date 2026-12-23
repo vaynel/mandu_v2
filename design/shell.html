@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>{{title}} | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body data-page="{{page}}">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Mandu 업무 화면으로 이동">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/>
+        <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <span translate="no">Mandu</span>
+    </a>
+
+    <a class="search" href="search.html">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="search"></svg>
+      <span>업무, 문서, 단계 검색</span>
+      <kbd>⌘&nbsp;K</kbd>
+    </a>
+
+    <nav class="topbar__right" aria-label="내 알림">
+      <a class="toplink" href="decisions.html" data-nav="decisions"{{decisions_current}}>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="inbox"></svg>
+        <span>내 결정함</span>
+        <span class="count count--turn" aria-label="확인 대기 3건">3</span>
+      </a>
+      <div class="pop-anchor">
+        <button class="iconbtn" type="button" data-pop="alerts" aria-haspopup="dialog" aria-expanded="false" aria-label="알림, 읽지 않은 알림 4건">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="bell"></svg>
+          <span class="iconbtn__dot" aria-hidden="true"></span>
+        </button>
+        <div class="pop pop--alerts" id="pop-alerts" role="dialog" aria-label="알림" hidden>{{alerts}}</div>
+      </div>
+      <div class="langsw" role="group" aria-label="언어">
+        <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+      </div>
+      <a class="av av--me" href="login.html" title="서윤아 (소유자), 로그인 화면 보기">윤</a>
+    </nav>
+  </header>
+
+  <nav class="side" aria-label="프로젝트 메뉴">
+    <ul class="nav" id="nav">{{nav}}</ul>
+    <div class="side__servers">
+      <p class="side__label">주문 서비스의 개발 서버</p>
+      <ul>
+        <li><span class="dot dot--ok" aria-hidden="true"></span>개발 서버 A<span class="side__state">연결됨</span></li>
+        <li><span class="dot dot--stop" aria-hidden="true"></span>개발 서버 B<span class="side__state side__state--stop">응답 없음 4분</span></li>
+      </ul>
+      <button class="side__reset" type="button" data-reset-mock="1">시안 처음 상태로</button>
+    </div>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1">{{main}}</main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

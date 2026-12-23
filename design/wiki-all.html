@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>Wiki 모든 문서 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body data-page="wikiAll">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Mandu 업무 화면으로 이동">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/>
+        <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <span translate="no">Mandu</span>
+    </a>
+
+    <a class="search" href="search.html">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="search"><path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/></svg>
+      <span>업무, 문서, 단계 검색</span>
+      <kbd>⌘&nbsp;K</kbd>
+    </a>
+
+    <nav class="topbar__right" aria-label="내 알림">
+      <a class="toplink" href="decisions.html" data-nav="decisions">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="inbox"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/></svg>
+        <span>내 결정함</span>
+        <span class="count count--turn" aria-label="확인 대기 3건">3</span>
+      </a>
+      <div class="pop-anchor">
+        <button class="iconbtn" type="button" data-pop="alerts" aria-haspopup="dialog" aria-expanded="false" aria-label="알림, 읽지 않은 알림 4건">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="bell"><path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+          <span class="iconbtn__dot" aria-hidden="true"></span>
+        </button>
+        <div class="pop pop--alerts" id="pop-alerts" role="dialog" aria-label="알림" hidden><div class="alerts__head">알림<span>읽지 않음 4</span></div><div class="alerts"><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>답변 요청: 이미 보낸 초대 링크도 24시간으로 줄일까요?</strong><small>주문 서비스, 개발 담당, 2일 전</small></a><a href="wiki-review.html" class=""><i class="dia" aria-hidden="true"></i><strong>문서 리뷰 요청: 무료 배송 기준 변경안 v4</strong><small>주문 서비스, 문서 담당, 3시간 전</small></a><a href="team.html" class=""><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg><strong>연결 끊김: 개발 서버 B</strong><small>재고 차감 동시성 테스트 보강, 4분 전</small></a><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>기한 초과: 정산 재시도 횟수 답변</strong><small>정산 서비스, 기한 1일 초과</small></a><a href="index.html" class="is-read"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><strong>승인 완료: 초대 수락 시 권한 재검사</strong><small>주문 서비스, 12월 19일</small></a></div></div>
+      </div>
+      <div class="langsw" role="group" aria-label="언어">
+        <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+      </div>
+      <a class="av av--me" href="login.html" title="서윤아 (소유자), 로그인 화면 보기">윤</a>
+    </nav>
+  </header>
+
+  <nav class="side" aria-label="프로젝트 메뉴">
+    <ul class="nav" id="nav"><li class="nav__label"><span>프로젝트</span><a href="projects.html" title="모든 프로젝트와 초대" aria-label="모든 프로젝트와 초대"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg></a></li><li><details open>
+      <summary title="주문 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">주</span><span class="nav__name">주문 서비스</span></summary>
+      <ul><li><a href="dashboard.html" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="index.html" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="team.html" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="wiki-home.html" title="Wiki" aria-current="page"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="settings.html" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li><li><details >
+      <summary title="정산 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">정</span><span class="nav__name">정산 서비스</span><span class="count count--turn" aria-label="내 확인 1건">1</span></summary>
+      <ul><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li></ul>
+    <div class="side__servers">
+      <p class="side__label">주문 서비스의 개발 서버</p>
+      <ul>
+        <li><span class="dot dot--ok" aria-hidden="true"></span>개발 서버 A<span class="side__state">연결됨</span></li>
+        <li><span class="dot dot--stop" aria-hidden="true"></span>개발 서버 B<span class="side__state side__state--stop">응답 없음 4분</span></li>
+      </ul>
+      <button class="side__reset" type="button" data-reset-mock="1">시안 처음 상태로</button>
+    </div>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1"><div class="page wikipage">
+    <div class="wiki wiki--two">
+      <nav class="panel tree" aria-label="Wiki 문서 트리">
+      <div class="tree__head">
+        <a class="tree__search" href="search.html"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/></svg><span>문서 검색</span></a>
+        <button class="iconbtn" type="button" aria-label="새 문서" data-toast="새 문서 만들기는 이번 시안에 포함되지 않았습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg></button>
+      </div>
+      <ul class="tree__list">
+        <li><a class="tree__home" href="wiki-home.html" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>Wiki 홈</span></a></li>
+        <li><a class="tree__home" href="wiki-all.html" aria-current="page"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg><span>모든 문서</span><span class="count">25</span></a></li>
+        <li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>서비스 개요</span><span class="count">2</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>주문 서비스 한눈에 보기</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>용어집</span></a></li></ul></details></li><li><details open><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>주문</span><span class="count">4</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>주문 상태 흐름</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>주문 취소와 환불</span></a></li><li><details open><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>결제</span><span class="count">2</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>결제 실패 재시도</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>쿠폰 중복 적용</span></a></li></ul></details></li></ul></details></li><li><details open><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>배송과 요금</span><span class="count">3</span></summary>
+        <ul><li><a href="wiki.html" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>무료 배송 기준</span><i class="dia" title="리뷰 대기 중인 변경안 있음"></i><span class="sr">변경안 리뷰 대기</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>배송지 변경</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>배송 추적</span></a></li></ul></details></li><li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>회원과 권한</span><span class="count">2</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>초대 링크 만료</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>초대 수락 시 권한 확인</span></a></li></ul></details></li><li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>개발 가이드</span><span class="count">3</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>API 오류 응답 규칙</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>브랜치와 PR 규칙</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>테스트 작성 기준</span></a></li></ul></details></li><li><details open><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>회의록</span><span class="count">4</span></summary>
+        <ul><li><a href="wiki-minutes.html" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>12월 배송 정책 회의록</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>초대 정책 회의록</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>운영 회의록</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>10월 배송 정책 회의록</span></a></li></ul></details></li><li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>요구사항</span><span class="count">2</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>주문 서비스 요구사항</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>쿠폰 정책 요구사항</span></a></li></ul></details></li><li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>설계</span><span class="count">2</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>주문 목록 조회 설계</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>재고 차감 동시성 설계</span></a></li></ul></details></li><li><details ><summary><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>작업 보고서</span><span class="count">3</span></summary>
+        <ul><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>코드 리뷰 결과: 등급별 배송비 계산</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>초대 내역 집계</span></a></li><li><a href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/></svg><span>초대 수락 시 권한 재검사 작업 보고</span></a></li></ul></details></li>
+      </ul>
+    </nav>
+      <section>
+        <div class="pagehead"><h1>모든 문서</h1><p class="lede" style="font-size:13px">정리된 설명과 회의록, 요구사항, 작업 보고서가 한 곳에 있습니다</p>
+          <div class="pagehead__actions"><button class="btn btn--primary" type="button" data-toast="새 문서 만들기는 이번 시안에 포함되지 않았습니다"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>새 문서</button></div>
+        </div>
+        <div class="panel tablewrap"><table class="table">
+          <thead><tr><th scope="col">제목</th><th scope="col">폴더</th><th scope="col">작성</th><th scope="col">수정일</th><th scope="col">버전</th><th scope="col">연결된 업무</th></tr></thead>
+          <tbody><tr>
+            <td><a class="table__title" href="wiki.html" >무료 배송 기준</a> <span class="tag tag--turn"><i class="dia" aria-hidden="true"></i>변경안 리뷰 대기</span></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>배송과 요금</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="docs" aria-hidden="true">문</span><span>문서 담당</span></span></td>
+            <td>11월 4일</td>
+            <td>v3</td>
+            <td>2건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">배송지 변경</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>배송과 요금</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="docs" aria-hidden="true">문</span><span>문서 담당</span></span></td>
+            <td>11월 12일</td>
+            <td>v2</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">초대 링크 만료</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>회원과 권한</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="docs" aria-hidden="true">문</span><span>문서 담당</span></span></td>
+            <td>12월 12일</td>
+            <td>v3</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">초대 수락 시 권한 확인</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>회원과 권한</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="docs" aria-hidden="true">문</span><span>문서 담당</span></span></td>
+            <td>12월 19일</td>
+            <td>v2</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">쿠폰 중복 적용</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>주문 / 결제</span></td>
+            <td><span class="who"><span class="av " data-w="haram" aria-hidden="true">하</span><span>이하람</span></span></td>
+            <td>12월 8일</td>
+            <td>v1</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-minutes.html" >12월 배송 정책 회의록</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>회의록</span></td>
+            <td><span class="who"><span class="av " data-w="haram" aria-hidden="true">하</span><span>이하람</span></span></td>
+            <td>12월 15일</td>
+            <td>v3</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">초대 정책 회의록</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>회의록</span></td>
+            <td><span class="who"><span class="av " data-w="yuna" aria-hidden="true">윤</span><span>서윤아</span></span></td>
+            <td>12월 17일</td>
+            <td>v2</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">운영 회의록</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>회의록</span></td>
+            <td><span class="who"><span class="av " data-w="yuna" aria-hidden="true">윤</span><span>서윤아</span></span></td>
+            <td>12월 10일</td>
+            <td>v1</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">주문 서비스 요구사항</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>요구사항</span></td>
+            <td><span class="who"><span class="av " data-w="yuna" aria-hidden="true">윤</span><span>서윤아</span></span></td>
+            <td>11월 20일</td>
+            <td>v6</td>
+            <td>5건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">재고 차감 동시성 설계</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>설계</span></td>
+            <td><span class="who"><span class="av " data-w="dohyun" aria-hidden="true">도</span><span>박도현</span></span></td>
+            <td>12월 12일</td>
+            <td>v4</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">코드 리뷰 결과: 등급별 배송비 계산</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>작업 보고서</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="review" aria-hidden="true">리</span><span>리뷰 담당</span></span></td>
+            <td>12월 21일</td>
+            <td>v1</td>
+            <td>1건</td>
+          </tr><tr>
+            <td><a class="table__title" href="wiki-all.html" data-toast="이번 시안에는 ‘무료 배송 기준’과 ‘12월 배송 정책 회의록’만 본문이 있습니다">초대 내역 집계</a></td>
+            <td><span class="stepcell stepcell--idle"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>작업 보고서</span></td>
+            <td><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span></td>
+            <td>12월 20일</td>
+            <td>v1</td>
+            <td>1건</td>
+          </tr></tbody>
+        </table></div>
+      </section>
+    </div>
+  </div></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

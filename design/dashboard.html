@@ -1,0 +1,287 @@
+<!doctype html>
+<!-- node design/build.mjs 로 만든 파일. shell.html과 app.js를 고친 뒤 다시 만든다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F6F6F7">
+<title>대시보드 | Mandu 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="mandu.css">
+</head>
+<body data-page="overview">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Mandu 업무 화면으로 이동">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor"/>
+        <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <span translate="no">Mandu</span>
+    </a>
+
+    <a class="search" href="search.html">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="search"><path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/></svg>
+      <span>업무, 문서, 단계 검색</span>
+      <kbd>⌘&nbsp;K</kbd>
+    </a>
+
+    <nav class="topbar__right" aria-label="내 알림">
+      <a class="toplink" href="decisions.html" data-nav="decisions">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="inbox"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/></svg>
+        <span>내 결정함</span>
+        <span class="count count--turn" aria-label="확인 대기 3건">3</span>
+      </a>
+      <div class="pop-anchor">
+        <button class="iconbtn" type="button" data-pop="alerts" aria-haspopup="dialog" aria-expanded="false" aria-label="알림, 읽지 않은 알림 4건">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-ic="bell"><path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+          <span class="iconbtn__dot" aria-hidden="true"></span>
+        </button>
+        <div class="pop pop--alerts" id="pop-alerts" role="dialog" aria-label="알림" hidden><div class="alerts__head">알림<span>읽지 않음 4</span></div><div class="alerts"><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>답변 요청: 이미 보낸 초대 링크도 24시간으로 줄일까요?</strong><small>주문 서비스, 개발 담당, 2일 전</small></a><a href="wiki-review.html" class=""><i class="dia" aria-hidden="true"></i><strong>문서 리뷰 요청: 무료 배송 기준 변경안 v4</strong><small>주문 서비스, 문서 담당, 3시간 전</small></a><a href="team.html" class=""><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg><strong>연결 끊김: 개발 서버 B</strong><small>재고 차감 동시성 테스트 보강, 4분 전</small></a><a href="decisions.html" class=""><i class="dia" aria-hidden="true"></i><strong>기한 초과: 정산 재시도 횟수 답변</strong><small>정산 서비스, 기한 1일 초과</small></a><a href="index.html" class="is-read"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><strong>승인 완료: 초대 수락 시 권한 재검사</strong><small>주문 서비스, 12월 19일</small></a></div></div>
+      </div>
+      <div class="langsw" role="group" aria-label="언어">
+        <button type="button" data-lang="ko" aria-pressed="true" translate="no">한국어</button><button type="button" data-lang="en" aria-pressed="false" translate="no">EN</button>
+      </div>
+      <a class="av av--me" href="login.html" title="서윤아 (소유자), 로그인 화면 보기">윤</a>
+    </nav>
+  </header>
+
+  <nav class="side" aria-label="프로젝트 메뉴">
+    <ul class="nav" id="nav"><li class="nav__label"><span>프로젝트</span><a href="projects.html" title="모든 프로젝트와 초대" aria-label="모든 프로젝트와 초대"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg></a></li><li><details open>
+      <summary title="주문 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">주</span><span class="nav__name">주문 서비스</span></summary>
+      <ul><li><a href="dashboard.html" title="대시보드" aria-current="page"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="index.html" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="team.html" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="wiki-home.html" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="settings.html" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li><li><details >
+      <summary title="정산 서비스"><svg class="ic tree__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="switcher__glyph" aria-hidden="true">정</span><span class="nav__name">정산 서비스</span><span class="count count--turn" aria-label="내 확인 1건">1</span></summary>
+      <ul><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="대시보드" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/> <rect width="7" height="5" x="14" y="3" rx="1"/> <rect width="7" height="9" x="14" y="12" rx="1"/> <rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>대시보드</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="업무" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 7v7"/> <path d="M12 7v4"/> <path d="M16 7v9"/></svg><span>업무</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="팀" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M18 21a8 8 0 0 0-16 0"/> <circle cx="10" cy="8" r="5"/> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg><span>팀</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="Wiki" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16"/> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg><span>Wiki</span></a></li><li><a href="projects.html" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다" title="설정" ><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg><span>설정</span></a></li></ul>
+    </details></li></ul>
+    <div class="side__servers">
+      <p class="side__label">주문 서비스의 개발 서버</p>
+      <ul>
+        <li><span class="dot dot--ok" aria-hidden="true"></span>개발 서버 A<span class="side__state">연결됨</span></li>
+        <li><span class="dot dot--stop" aria-hidden="true"></span>개발 서버 B<span class="side__state side__state--stop">응답 없음 4분</span></li>
+      </ul>
+      <button class="side__reset" type="button" data-reset-mock="1">시안 처음 상태로</button>
+    </div>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1"><div class="page">
+      <div class="pagehead"><h1>대시보드</h1>
+        <nav class="seg" aria-label="기간">
+          <a href="dashboard.html" data-toast="필터 선택은 이번 시안에 포함되지 않았습니다">7일</a><a href="dashboard.html" aria-current="page">14일</a><a href="dashboard.html" data-toast="필터 선택은 이번 시안에 포함되지 않았습니다">30일</a>
+        </nav>
+        <div class="pagehead__actions"><a class="btn" href="settings.html"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/></svg>프로젝트 설정</a></div>
+      </div>
+
+      <div class="tiles">
+        <a class="panel tile" href="decisions.html"><span class="tile__label"><i class="dia" aria-hidden="true"></i>사람 확인 대기</span><b class="tile__value">3건</b><span class="tile__delta">평균 1.4일째, 지난주 평균은 0.8일</span></a>
+        <a class="panel tile" href="task-stock.html"><span class="tile__label"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg>막힌 업무</span><b class="tile__value">1건</b><span class="tile__delta">개발 서버 B 연결 끊김 4분째</span></a>
+        <a class="panel tile" href="list.html"><span class="tile__label"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/> <path d="M12 6v6l4 2"/></svg>지연</span><b class="tile__value">1건</b><span class="tile__delta">지난주보다 1건 적음</span></a>
+        <a class="panel tile" href="index.html"><span class="tile__label"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>이번 주 완료</span><b class="tile__value">2건</b><span class="tile__delta">지난주보다 1건 많음</span></a>
+      </div>
+
+      <div class="dashgrid">
+        <section class="panel" aria-labelledby="dash-time">
+          <header class="panel__head"><h2 id="dash-time">시간이 어디에 쓰였나</h2><span class="panel__note">하루 기준, 최근 14일</span></header>
+          <div class="panel__body">
+            <ul class="vizlegend"><li><i class="viz-ai"></i>AI 작업</li><li><i class="viz-human"></i>사람 작업</li><li><i class="viz-wait"></i>사람 확인 대기</li></ul>
+            <svg class="viz" viewBox="0 0 720 292" role="group" aria-label="최근 14일 동안 하루에 쓰인 시간. 평일에는 AI 작업이 3시간 안팎으로 일정하고, 사람 확인 대기는 12월 17일부터 늘어 21일에 5.2시간으로 가장 길었다.">
+      <line class="viz-grid" x1="40" x2="708" y1="260" y2="260"/><text class="viz-tick" x="32" y="264" text-anchor="end">0</text><line class="viz-grid" x1="40" x2="708" y1="180.00000000000003" y2="180.00000000000003"/><text class="viz-tick" x="32" y="184.00000000000003" text-anchor="end">4</text><line class="viz-grid" x1="40" x2="708" y1="100.00000000000001" y2="100.00000000000001"/><text class="viz-tick" x="32" y="104.00000000000001" text-anchor="end">8</text><line class="viz-grid" x1="40" x2="708" y1="20" y2="20"/><text class="viz-tick" x="32" y="24" text-anchor="end">12</text>
+      <text class="viz-tick" x="32" y="10" text-anchor="end">시간</text>
+      <g class="viz-col" tabindex="0" role="img" aria-label="12월 9일 (수), AI 작업 2.1시간, 사람 작업 1.5시간, 사람 확인 대기 0.8시간, 합계 4.4시간" data-tip="12월 9일 (수)|AI 작업 2.1시간|사람 작업 1.5시간|사람 확인 대기 0.8시간|합계 4.4시간">
+        <rect class="viz-hit" x="40" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="53.85714285714286" y="218" width="20" height="42"/><rect class="viz-human" x="53.85714285714286" y="188" width="20" height="28"/><path class="viz-wait" d="M53.85714285714286 186V176Q53.85714285714286 172 57.85714285714286 172H69.85714285714286Q73.85714285714286 172 73.85714285714286 176V186Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 10일 (목), AI 작업 3.0시간, 사람 작업 1.2시간, 사람 확인 대기 1.6시간, 합계 5.8시간" data-tip="12월 10일 (목)|AI 작업 3.0시간|사람 작업 1.2시간|사람 확인 대기 1.6시간|합계 5.8시간">
+        <rect class="viz-hit" x="87.71428571428572" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="101.57142857142858" y="200" width="20" height="60"/><rect class="viz-human" x="101.57142857142858" y="175.99999999999997" width="20" height="22.00000000000003"/><path class="viz-wait" d="M101.57142857142858 173.99999999999997V148Q101.57142857142858 144 105.57142857142858 144H117.57142857142858Q121.57142857142858 144 121.57142857142858 148V173.99999999999997Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="111.57142857142858" y="282">12/10</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 11일 (금), AI 작업 2.6시간, 사람 작업 2.0시간, 사람 확인 대기 2.4시간, 합계 7.0시간" data-tip="12월 11일 (금)|AI 작업 2.6시간|사람 작업 2.0시간|사람 확인 대기 2.4시간|합계 7.0시간">
+        <rect class="viz-hit" x="135.42857142857144" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="149.2857142857143" y="208" width="20" height="52"/><rect class="viz-human" x="149.2857142857143" y="168" width="20" height="38"/><path class="viz-wait" d="M149.2857142857143 166V123.99999999999999Q149.2857142857143 119.99999999999999 153.2857142857143 119.99999999999999H165.2857142857143Q169.2857142857143 119.99999999999999 169.2857142857143 123.99999999999999V166Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 12일 (토), AI 작업 0.4시간, 사람 작업 0.0시간, 사람 확인 대기 0.0시간, 합계 0.4시간" data-tip="12월 12일 (토)|AI 작업 0.4시간|사람 작업 0.0시간|사람 확인 대기 0.0시간|합계 0.4시간">
+        <rect class="viz-hit" x="183.14285714285714" y="20" width="47.714285714285715" height="240"/>
+        <path class="viz-ai" d="M197 260V256Q197 252 201 252H213Q217 252 217 256V260Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="207" y="282">12/12</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 13일 (일), AI 작업 0.0시간, 사람 작업 0.0시간, 사람 확인 대기 0.0시간, 합계 0.0시간" data-tip="12월 13일 (일)|AI 작업 0.0시간|사람 작업 0.0시간|사람 확인 대기 0.0시간|합계 0.0시간">
+        <rect class="viz-hit" x="230.85714285714286" y="20" width="47.714285714285715" height="240"/>
+        
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 14일 (월), AI 작업 3.4시간, 사람 작업 1.8시간, 사람 확인 대기 1.2시간, 합계 6.4시간" data-tip="12월 14일 (월)|AI 작업 3.4시간|사람 작업 1.8시간|사람 확인 대기 1.2시간|합계 6.4시간">
+        <rect class="viz-hit" x="278.57142857142856" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="292.4285714285714" y="192" width="20" height="68"/><rect class="viz-human" x="292.4285714285714" y="156" width="20" height="34"/><path class="viz-wait" d="M292.4285714285714 154V136Q292.4285714285714 132 296.4285714285714 132H308.4285714285714Q312.4285714285714 132 312.4285714285714 136V154Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="302.4285714285714" y="282">12/14</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 15일 (화), AI 작업 3.8시간, 사람 작업 1.4시간, 사람 확인 대기 0.6시간, 합계 5.8시간" data-tip="12월 15일 (화)|AI 작업 3.8시간|사람 작업 1.4시간|사람 확인 대기 0.6시간|합계 5.8시간">
+        <rect class="viz-hit" x="326.2857142857143" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="340.1428571428571" y="184" width="20" height="76"/><rect class="viz-human" x="340.1428571428571" y="156" width="20" height="26"/><path class="viz-wait" d="M340.1428571428571 154V148.00000000000006Q340.1428571428571 144.00000000000006 344.1428571428571 144.00000000000006H356.1428571428571Q360.1428571428571 144.00000000000006 360.1428571428571 148.00000000000006V154Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 16일 (수), AI 작업 2.9시간, 사람 작업 2.2시간, 사람 확인 대기 2.8시간, 합계 7.9시간" data-tip="12월 16일 (수)|AI 작업 2.9시간|사람 작업 2.2시간|사람 확인 대기 2.8시간|합계 7.9시간">
+        <rect class="viz-hit" x="374" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="387.85714285714283" y="202" width="20" height="58"/><rect class="viz-human" x="387.85714285714283" y="158" width="20" height="42"/><path class="viz-wait" d="M387.85714285714283 156V106Q387.85714285714283 102 391.85714285714283 102H403.85714285714283Q407.85714285714283 102 407.85714285714283 106V156Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="397.85714285714283" y="282">12/16</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 17일 (목), AI 작업 3.1시간, 사람 작업 1.6시간, 사람 확인 대기 3.6시간, 합계 8.3시간" data-tip="12월 17일 (목)|AI 작업 3.1시간|사람 작업 1.6시간|사람 확인 대기 3.6시간|합계 8.3시간">
+        <rect class="viz-hit" x="421.7142857142857" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="435.57142857142856" y="198" width="20" height="62"/><rect class="viz-human" x="435.57142857142856" y="166" width="20" height="30"/><path class="viz-wait" d="M435.57142857142856 164V97.99999999999997Q435.57142857142856 93.99999999999997 439.57142857142856 93.99999999999997H451.57142857142856Q455.57142857142856 93.99999999999997 455.57142857142856 97.99999999999997V164Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 18일 (금), AI 작업 2.4시간, 사람 작업 1.9시간, 사람 확인 대기 4.4시간, 합계 8.7시간" data-tip="12월 18일 (금)|AI 작업 2.4시간|사람 작업 1.9시간|사람 확인 대기 4.4시간|합계 8.7시간">
+        <rect class="viz-hit" x="469.42857142857144" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="483.2857142857143" y="212" width="20" height="48"/><rect class="viz-human" x="483.2857142857143" y="174" width="20" height="36"/><path class="viz-wait" d="M483.2857142857143 172V90Q483.2857142857143 86 487.2857142857143 86H499.2857142857143Q503.2857142857143 86 503.2857142857143 90V172Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="493.2857142857143" y="282">12/18</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 19일 (토), AI 작업 0.6시간, 사람 작업 0.0시간, 사람 확인 대기 0.0시간, 합계 0.6시간" data-tip="12월 19일 (토)|AI 작업 0.6시간|사람 작업 0.0시간|사람 확인 대기 0.0시간|합계 0.6시간">
+        <rect class="viz-hit" x="517.1428571428571" y="20" width="47.714285714285715" height="240"/>
+        <path class="viz-ai" d="M531 260V252Q531 248 535 248H547Q551 248 551 252V260Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 20일 (일), AI 작업 0.3시간, 사람 작업 0.0시간, 사람 확인 대기 0.0시간, 합계 0.3시간" data-tip="12월 20일 (일)|AI 작업 0.3시간|사람 작업 0.0시간|사람 확인 대기 0.0시간|합계 0.3시간">
+        <rect class="viz-hit" x="564.8571428571429" y="20" width="47.714285714285715" height="240"/>
+        <path class="viz-ai" d="M578.7142857142858 260V258Q578.7142857142858 254 582.7142857142858 254H594.7142857142858Q598.7142857142858 254 598.7142857142858 258V260Z"/>
+        
+        <text class="viz-tick viz-tick--x " x="588.7142857142858" y="282">12/20</text>
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 21일 (월), AI 작업 3.6시간, 사람 작업 1.7시간, 사람 확인 대기 5.2시간, 합계 10.5시간" data-tip="12월 21일 (월)|AI 작업 3.6시간|사람 작업 1.7시간|사람 확인 대기 5.2시간|합계 10.5시간">
+        <rect class="viz-hit" x="612.5714285714286" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="626.4285714285714" y="188" width="20" height="72"/><rect class="viz-human" x="626.4285714285714" y="154" width="20" height="32"/><path class="viz-wait" d="M626.4285714285714 152V54Q626.4285714285714 50 630.4285714285714 50H642.4285714285714Q646.4285714285714 50 646.4285714285714 54V152Z"/>
+        
+        
+      </g><g class="viz-col" tabindex="0" role="img" aria-label="12월 22일 (화), AI 작업 3.2시간, 사람 작업 1.3시간, 사람 확인 대기 4.5시간, 합계 9.0시간" data-tip="12월 22일 (화)|AI 작업 3.2시간|사람 작업 1.3시간|사람 확인 대기 4.5시간|합계 9.0시간">
+        <rect class="viz-hit" x="660.2857142857143" y="20" width="47.714285714285715" height="240"/>
+        <rect class="viz-ai" x="674.1428571428572" y="196" width="20" height="64"/><rect class="viz-human" x="674.1428571428572" y="170" width="20" height="24"/><path class="viz-wait" d="M674.1428571428572 168V84Q674.1428571428572 80 678.1428571428572 80H690.1428571428572Q694.1428571428572 80 694.1428571428572 84V168Z"/>
+        <text class="viz-val" x="684.1428571428572" y="74">9.0</text>
+        <text class="viz-tick viz-tick--x is-now" x="684.1428571428572" y="282">오늘</text>
+      </g>
+    </svg>
+            <p class="viznote"><i class="dia" aria-hidden="true"></i>사람 확인 대기가 12월 17일부터 평일마다 AI 작업 시간을 넘었습니다. 가장 오래 기다린 것은 초대 링크 업무의 정책 확인입니다</p>
+            <details class="vizdata"><summary>표로 보기</summary>
+    <div class="tablewrap"><table class="table"><thead><tr><th scope="col">날짜</th><th scope="col">AI 작업</th><th scope="col">사람 작업</th><th scope="col">사람 확인 대기</th><th scope="col">합계</th></tr></thead>
+    <tbody><tr><td>12/9 (수)</td><td>2.1</td><td>1.5</td><td>0.8</td><td>4.4</td></tr><tr><td>12/10 (목)</td><td>3.0</td><td>1.2</td><td>1.6</td><td>5.8</td></tr><tr><td>12/11 (금)</td><td>2.6</td><td>2.0</td><td>2.4</td><td>7.0</td></tr><tr><td>12/12 (토)</td><td>0.4</td><td>0.0</td><td>0.0</td><td>0.4</td></tr><tr><td>12/13 (일)</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.0</td></tr><tr><td>12/14 (월)</td><td>3.4</td><td>1.8</td><td>1.2</td><td>6.4</td></tr><tr><td>12/15 (화)</td><td>3.8</td><td>1.4</td><td>0.6</td><td>5.8</td></tr><tr><td>12/16 (수)</td><td>2.9</td><td>2.2</td><td>2.8</td><td>7.9</td></tr><tr><td>12/17 (목)</td><td>3.1</td><td>1.6</td><td>3.6</td><td>8.3</td></tr><tr><td>12/18 (금)</td><td>2.4</td><td>1.9</td><td>4.4</td><td>8.7</td></tr><tr><td>12/19 (토)</td><td>0.6</td><td>0.0</td><td>0.0</td><td>0.6</td></tr><tr><td>12/20 (일)</td><td>0.3</td><td>0.0</td><td>0.0</td><td>0.3</td></tr><tr><td>12/21 (월)</td><td>3.6</td><td>1.7</td><td>5.2</td><td>10.5</td></tr><tr><td>12/22 (화)</td><td>3.2</td><td>1.3</td><td>4.5</td><td>9.0</td></tr></tbody></table></div></details>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="dash-stage">
+          <header class="panel__head"><h2 id="dash-stage">단계별 평균 소요</h2><span class="panel__note">단위: 일</span></header>
+          <div class="panel__body">
+            <ul class="vizlegend"><li><i class="viz-ai"></i>작업과 AI 리뷰</li><li><i class="viz-wait"></i>사람 확인</li></ul>
+            <ol class="hbars"><li tabindex="0" data-tip="요건 확정|평균 0.3일|사람이 확인하는 단계">
+              <span class="hbars__name">요건 확정</span>
+              <span class="hbars__track"><i class="viz-wait" style="width:14.3%"></i></span>
+              <span class="hbars__val">0.3</span>
+            </li><li tabindex="0" data-tip="기획|평균 0.4일|작업과 AI 리뷰 단계">
+              <span class="hbars__name">기획</span>
+              <span class="hbars__track"><i class="viz-ai" style="width:19.0%"></i></span>
+              <span class="hbars__val">0.4</span>
+            </li><li tabindex="0" data-tip="정책 확인|평균 2.1일|사람이 확인하는 단계">
+              <span class="hbars__name">정책 확인</span>
+              <span class="hbars__track"><i class="viz-wait" style="width:100.0%"></i></span>
+              <span class="hbars__val">2.1</span>
+            </li><li tabindex="0" data-tip="개발|평균 1.6일|작업과 AI 리뷰 단계">
+              <span class="hbars__name">개발</span>
+              <span class="hbars__track"><i class="viz-ai" style="width:76.2%"></i></span>
+              <span class="hbars__val">1.6</span>
+            </li><li tabindex="0" data-tip="코드 리뷰|평균 0.5일|작업과 AI 리뷰 단계">
+              <span class="hbars__name">코드 리뷰</span>
+              <span class="hbars__track"><i class="viz-ai" style="width:23.8%"></i></span>
+              <span class="hbars__val">0.5</span>
+            </li><li tabindex="0" data-tip="문서화|평균 0.3일|작업과 AI 리뷰 단계">
+              <span class="hbars__name">문서화</span>
+              <span class="hbars__track"><i class="viz-ai" style="width:14.3%"></i></span>
+              <span class="hbars__val">0.3</span>
+            </li><li tabindex="0" data-tip="문서 리뷰|평균 0.9일|사람이 확인하는 단계">
+              <span class="hbars__name">문서 리뷰</span>
+              <span class="hbars__track"><i class="viz-wait" style="width:42.9%"></i></span>
+              <span class="hbars__val">0.9</span>
+            </li><li tabindex="0" data-tip="최종 승인|평균 0.7일|사람이 확인하는 단계">
+              <span class="hbars__name">최종 승인</span>
+              <span class="hbars__track"><i class="viz-wait" style="width:33.3%"></i></span>
+              <span class="hbars__val">0.7</span>
+            </li></ol>
+            <p class="viznote">사람이 확인하는 네 단계가 전체 6.8일 중 4.0일입니다</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="dashgrid dashgrid--3">
+        <section class="panel">
+          <header class="panel__head"><h2>사람 확인 대기</h2><span class="panel__note">3건</span>
+            <a class="btn btn--quiet" href="decisions.html" style="margin-left:8px">결정함</a></header>
+          <ul class="rows"><li><a href="task-invite.html">
+      <span class="rows__mark"><i class="dia" aria-hidden="true"></i></span>
+      <span class="rows__main"><strong>초대 링크 만료 시간 단축</strong><small class="is-turn">내 답변 대기, 2일째</small></span>
+      <span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span>
+    </a></li><li><a href="task-tracking.html">
+      <span class="rows__mark"><i class="dia" aria-hidden="true"></i></span>
+      <span class="rows__main"><strong>주문 상세에 배송 추적 번호 추가</strong><small class="is-turn">박도현 리뷰 대기, 5시간째</small></span>
+      <span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span>
+    </a></li><li><a href="task-shipping.html">
+      <span class="rows__mark"><i class="dia" aria-hidden="true"></i></span>
+      <span class="rows__main"><strong>회원 등급별 무료 배송 기준 변경</strong><small class="is-turn">내 문서 리뷰 대기, 3시간째</small></span>
+      <span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span>
+    </a></li></ul>
+        </section>
+
+        <section class="panel">
+          <header class="panel__head"><h2>주의할 업무</h2><span class="panel__note">막힘, 지연, 마감 임박</span></header>
+          <ul class="rows">
+            <li><a href="task-stock.html">
+      <span class="rows__mark"><svg class="ic " viewBox="0 0 24 24" aria-hidden="true"><path d="m19 5 3-3"/> <path d="m2 22 3-3"/> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/> <path d="M7.5 13.5 10 11"/> <path d="M10.5 16.5 13 14"/> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></svg></span>
+      <span class="rows__main"><strong>재고 차감 동시성 테스트 보강</strong><small class="is-late">서버 연결 끊김, 4분째</small></span>
+      <span class="who"><span class="av av--ai" data-w="qa" aria-hidden="true">Q</span><span>QA 담당</span></span>
+    </a></li>
+            <li><a href="task-coupon.html">
+      <span class="rows__mark"><span class="dot dot--ink" aria-hidden="true"></span></span>
+      <span class="rows__main"><strong>쿠폰 중복 적용 차단</strong><small class="is-late">12월 21일 마감, 1일 지연</small></span>
+      <span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span>
+    </a></li>
+            <li><a href="task-notice.html">
+      <span class="rows__mark"><span class="dot dot--ink" aria-hidden="true"></span></span>
+      <span class="rows__main"><strong>정산 주기 변경 안내 문구 확정</strong><small class="">오늘 마감. 박도현 작업 중</small></span>
+      <span class="who"><span class="av " data-w="dohyun" aria-hidden="true">도</span><span>박도현</span></span>
+    </a></li>
+          </ul>
+        </section>
+
+        <section class="panel" aria-labelledby="dash-load">
+          <header class="panel__head"><h2 id="dash-load">팀원별 진행 중 업무</h2><a class="btn btn--quiet" href="team.html" style="margin-left:auto">팀</a></header>
+          <div class="panel__body">
+            <ol class="hbars hbars--who"><li tabindex="0" data-tip="개발 담당|진행 중 5건">
+              <span class="hbars__name"><span class="who"><span class="av av--ai" data-w="dev" aria-hidden="true">개</span><span>개발 담당</span></span></span>
+              <span class="hbars__track"><i class="viz-ai" style="width:100.0%"></i></span>
+              <span class="hbars__val">5</span>
+            </li><li tabindex="0" data-tip="박도현|진행 중 2건">
+              <span class="hbars__name"><span class="who"><span class="av " data-w="dohyun" aria-hidden="true">도</span><span>박도현</span></span></span>
+              <span class="hbars__track"><i class="viz-ai" style="width:40.0%"></i></span>
+              <span class="hbars__val">2</span>
+            </li><li tabindex="0" data-tip="이하람|진행 중 1건">
+              <span class="hbars__name"><span class="who"><span class="av " data-w="haram" aria-hidden="true">하</span><span>이하람</span></span></span>
+              <span class="hbars__track"><i class="viz-ai" style="width:20.0%"></i></span>
+              <span class="hbars__val">1</span>
+            </li><li tabindex="0" data-tip="QA 담당|진행 중 1건">
+              <span class="hbars__name"><span class="who"><span class="av av--ai" data-w="qa" aria-hidden="true">Q</span><span>QA 담당</span></span></span>
+              <span class="hbars__track"><i class="viz-ai" style="width:20.0%"></i></span>
+              <span class="hbars__val">1</span>
+            </li></ol>
+          </div>
+        </section>
+      </div>
+    </div></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>
