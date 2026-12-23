@@ -138,19 +138,19 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   await expect(alice.page.getByRole('alert')).toContainText('계정 코드 형식이 아닙니다');
 
   await alice.page.getByLabel('계정 코드').fill(await accountCode(bob.page));
-  await alice.page.getByLabel('역할', { exact: true }).selectOption({ label: '열람자' });
+  await alice.page.getByLabel('역할', { exact: true }).selectOption({ label: '팀원' });
   await alice.page.getByRole('button', { name: '초대 보내기' }).click();
   await expect(alice.page.getByRole('region', { name: '보낸 초대' })).toContainText('밥 시험');
-  await expect(alice.page.getByRole('region', { name: '보낸 초대' })).toContainText('열람자로 초대');
+  await expect(alice.page.getByRole('region', { name: '보낸 초대' })).toContainText('팀원으로 초대');
 
   // 받은 사람 화면
   await bob.page.reload();
   const invitation = bob.page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: name });
-  await expect(invitation).toContainText('앨리스 시험 님이 열람자로 초대');
+  await expect(invitation).toContainText('앨리스 시험 님이 팀원으로 초대');
   await invitation.getByRole('button', { name: '수락' }).click();
   await expectProject(bob.page, name);
   await openMembers(bob.page);
-  // 열람자에게는 초대와 관리 기능이 보이지 않는다.
+  // 팀원에게는 초대와 관리 기능이 보이지 않는다.
   await expect(bob.page.getByRole('button', { name: '초대 보내기' })).toHaveCount(0);
   await expect(bob.page.getByRole('button', { name: '제외' })).toHaveCount(0);
 
@@ -164,8 +164,13 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
 
   // 소유자가 역할을 바꾼다.
   await alice.page.reload();
-  await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '구성원' });
-  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 구성원으로 바꿨습니다');
+  await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '팀장' });
+  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 팀장으로 바꿨습니다');
+  await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('admin');
+  // 역할은 팀장과 팀원 두 가지뿐이다.
+  await expect(alice.page.getByLabel('밥 시험 역할').getByRole('option')).toHaveText(['팀장', '팀원']);
+  await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '팀원' });
+  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 팀원으로 바꿨습니다');
   await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('member');
 
   // 역할이 바뀐 뒤 화면을 새로 읽는다.
@@ -178,8 +183,22 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   await bob.page.keyboard.press('Enter');
   await expect(bob.page.getByRole('button', { name: '구성원이 만든 업무 상태 바꾸기' })).toBeVisible();
 
-  // 제외는 한 번 더 묻고, Esc로 닫으면 아무 일도 일어나지 않는다.
+  // 소유권을 넘기겠다고 요청했다가 취소한다. 받는 사람이 수락하기 전에는 아무것도 바뀌지 않는다.
   const bobRow = alice.page.getByRole('row', { name: /밥 시험/ });
+  await bobRow.getByRole('button', { name: '소유권 넘기기' }).click();
+  await alice.page.getByRole('dialog', { name: '밥 시험 님에게 소유권을 넘길까요?' }).getByRole('button', { name: '소유권 넘기기' }).click();
+  const sent = alice.page.getByRole('region', { name: '보낸 초대' });
+  await expect(sent).toContainText('소유권 이전 요청');
+  await bob.page.goto('/');
+  await expect(bob.page.getByRole('region', { name: '받은 초대' })).toContainText('앨리스 시험 님이 소유권을 넘기려고 합니다');
+  await sent.getByRole('button', { name: '취소' }).click();
+  await expect(sent).not.toContainText('소유권 이전 요청');
+  // 받는 사람은 보던 프로젝트 화면으로 돌아간다.
+  await bob.page.goBack();
+  await expect(bob.page.getByRole('region', { name: '할 일' })).toBeVisible();
+  await expect(alice.page.getByRole('row', { name: /앨리스 시험/ })).toContainText('소유자');
+
+  // 제외는 한 번 더 묻고, Esc로 닫으면 아무 일도 일어나지 않는다.
   await bobRow.getByRole('button', { name: '제외' }).click();
   const dialog = alice.page.getByRole('dialog', { name: '밥 시험 님을 제외할까요?' });
   await expect(dialog).toBeVisible();

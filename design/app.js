@@ -21,8 +21,8 @@
 
   const PEOPLE = {
     yuna: { name: '서윤아', glyph: '윤', role: '소유자' },
-    dohyun: { name: '박도현', glyph: '도', role: '구성원' },
-    haram: { name: '이하람', glyph: '하', role: '구성원' },
+    dohyun: { name: '박도현', glyph: '도', role: '팀장' },
+    haram: { name: '이하람', glyph: '하', role: '팀원' },
   };
   const PERSONAS = {
     plan: { name: '기획 담당', glyph: '기', tool: 'Claude Code' },
@@ -1670,10 +1670,11 @@
 
   const MEMBERS = [
     { id: 'yuna', role: '소유자', duties: ['정책 답변', '문서 리뷰', '최종 승인'], since: '11월 3일' },
-    { id: 'dohyun', role: '관리자', duties: ['코드 리뷰'], since: '11월 3일' },
-    { id: 'haram', role: '구성원', duties: [], since: '11월 18일' },
+    { id: 'dohyun', role: '팀장', duties: ['코드 리뷰'], since: '11월 3일' },
+    { id: 'haram', role: '팀원', duties: [], since: '11월 18일' },
   ];
-  const ROLES = ['소유자', '관리자', '구성원', '열람자'];
+  // 권한은 팀장과 팀원 두 가지. 소유자는 프로젝트를 만든 사람이고 소유권을 넘길 수 있다.
+  const ROLES = ['소유자', '팀장', '팀원'];
 
   const viewSettingsMembers = () => `<div class="page page--form">${settingsHead('settings/members')}
     <section class="panel">
@@ -1694,7 +1695,7 @@
     <section class="panel" style="margin-top:16px">
       <header class="panel__head"><h2>보낸 초대</h2><span class="panel__note">한 번만 쓸 수 있고 기한이 지나면 만료됩니다</span></header>
       <ul class="rows">
-        <li><div class="rows__static"><span class="rows__mark">${ic('clock')}</span><span class="rows__main"><strong>최서진</strong><small>구성원으로 초대. 12월 25일 만료</small></span>
+        <li><div class="rows__static"><span class="rows__mark">${ic('clock')}</span><span class="rows__main"><strong>최서진</strong><small>팀원으로 초대. 12월 25일 만료</small></span>
           <button class="btn btn--quiet" type="button" data-toast="초대를 취소했습니다. 취소한 링크는 다시 쓸 수 없습니다">취소</button></div></li>
       </ul>
     </section>
@@ -1707,13 +1708,14 @@
       <div class="tablewrap"><table class="table perms">
         <thead><tr><th scope="col">할 수 있는 일</th>${ROLES.map(r => `<th scope="col">${r}</th>`).join('')}<th scope="col">AI 팀원</th></tr></thead>
         <tbody>${[
-          ['업무와 문서 보기', 1, 1, 1, 1, '맡은 범위'],
-          ['업무 만들기, 고치기, AI에 맡기기', 1, 1, '맡은 범위', 0, '맡은 범위'],
-          ['작업 중지', 1, 1, '맡은 업무', 0, '요청만'],
-          ['답변, 리뷰, 문서 게시 승인', '지정 시', '지정 시', '지정 시', 0, '요청만'],
-          ['최종 승인', 1, 0, 0, 0, 0],
-          ['구성원 초대와 역할 변경', 1, '구성원 이하', 0, 0, 0],
-          ['저장소, 서버, AI 한도 변경', 1, 0, 0, 0, 0],
+          ['업무와 문서 보기', 1, 1, 1, '맡은 범위'],
+          ['업무 만들기, 고치기, AI에 맡기기', 1, 1, '맡은 범위', '맡은 범위'],
+          ['작업 중지', 1, 1, '맡은 업무', '요청만'],
+          ['답변, 리뷰, 문서 게시 승인', '지정 시', '지정 시', '지정 시', '요청만'],
+          ['최종 승인', 1, 1, 0, 0],
+          ['구성원 초대와 역할 변경', 1, '팀원만', 0, 0],
+          ['프로젝트 보관, 소유권 넘기기', 1, 0, 0, 0],
+          ['저장소, 서버, AI 한도 변경', 1, 0, 0, 0],
         ].map(([label, ...cells]) => `<tr><th scope="row">${label}</th>${cells.map(c => `<td>${c === 1 ? `${ic('check')}<span class="sr">가능</span>` : c === 0 ? '<span class="perms__no">불가</span>' : `<span class="count">${c}</span>`}</td>`).join('')}</tr>`).join('')}</tbody>
       </table></div>
     </section>
@@ -1991,7 +1993,7 @@
               <span class="rows__main"><strong>주문 서비스</strong><small>소유자. 진행 중 4, 리뷰 중 3</small></span>
               <span class="tag tag--turn">${dia}내 확인 2건</span></a></li>
             <li><a href="#/projects" data-toast="이번 시안에는 주문 서비스만 담겨 있습니다"><span class="switcher__glyph" aria-hidden="true">정</span>
-              <span class="rows__main"><strong>정산 서비스</strong><small>관리자. 진행 중 2, 리뷰 중 1</small></span>
+              <span class="rows__main"><strong>정산 서비스</strong><small>팀장. 진행 중 2, 리뷰 중 1</small></span>
               <span class="tag tag--stop">기한 지난 확인 1건</span></a></li>
           </ul>
         </section>

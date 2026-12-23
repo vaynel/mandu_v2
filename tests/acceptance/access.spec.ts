@@ -309,7 +309,7 @@ test('예상 버전을 비워 보내도 버전 확인을 건너뛰지 못한다'
   const accounts = await owner.query<{ id: string; public_id: string }>('select id, public_id from mandu.users where id = any($1)', [[f.alice, f.carol]]);
   const carolCode = accounts.rows.find((row) => row.id === f.carol)!.public_id;
   const calls: Array<[string, unknown[]]> = [
-    ['select mandu.change_role($1, $2, $3, null)', [f.aliceProject.publicId, carolCode, 'viewer']],
+    ['select mandu.change_role($1, $2, $3, null)', [f.aliceProject.publicId, carolCode, 'member']],
     ['select mandu.remove_member($1, $2, null)', [f.aliceProject.publicId, carolCode]],
     ['select mandu.set_project_state($1, $2, null)', [f.aliceProject.publicId, 'archived']],
     ['select mandu.set_project_state($1, null, 1)', [f.aliceProject.publicId]],

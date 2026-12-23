@@ -38,7 +38,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const [over, setOver] = useState<Movable | null>(null);
   const search = useSearch();
   const filters = useMemo(() => parseFilters(search), [search]);
-  const canWrite = project.state === 'active' && project.role !== 'viewer';
+  const canWrite = project.state === 'active';
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
   const base = `/projects/${project.id}`;
 
@@ -472,7 +472,7 @@ function FilterBar({ filters, project, onChange, shown, total }: { filters: Filt
   useEffect(() => {
     setText((current) => (current.trim() === filters.q ? current : filters.q));
   }, [filters.q]);
-  const owners = project.members.filter((member) => member.role !== 'viewer');
+  const owners = project.members;
 
   return (
     <div className="toolbar" role="search">

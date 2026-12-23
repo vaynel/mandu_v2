@@ -75,7 +75,7 @@
 
     // 팀
     '팀원': 'Member', '팀원 구분': 'Member type', '팀원 목록': 'Members', '사람': 'People', '지금 하는 일': 'Doing now', '작업 환경': 'Environment', '맡은 업무': 'Tasks',
-    'AI 팀원 설정': 'AI teammate settings', '팀원 초대': 'Invite', '나': 'me', '소유자': 'Owner', '관리자': 'Admin', '구성원': 'Member', '열람자': 'Viewer',
+    'AI 팀원 설정': 'AI teammate settings', '팀원 초대': 'Invite', '나': 'me', '소유자': 'Owner', '팀장': 'Team lead', '구성원': 'Member', ,
     '웹': 'Web', '개발 서버': 'Dev servers', '기본': 'Default', '연결 끊김': 'Disconnected', '리뷰 대기': 'Awaiting review', '배정된 단계 없음': 'No step assigned',
     '오늘 AI 사용량': 'AI usage today', '업무에 걸린 시간': 'Time on tasks', '토큰': 'Tokens', '재시도': 'Retries',
     '비용은 각자 연결한 계정의 제공사 내역에서 확인합니다': 'Check cost in the provider account each person connected',
@@ -110,7 +110,7 @@
     '마감일과 지연은 이 시간대의 날짜로 계산합니다': 'Due dates and lateness use dates in this time zone',
     '맡은 확인': 'Sign-off duties', '참여일': 'Joined', '관리': 'Manage', '보낸 초대': 'Sent invitations', '제외': 'Remove', '정책 답변': 'Policy answers',
     '한 번만 쓸 수 있고 기한이 지나면 만료됩니다': 'Single use, expires after the deadline',
-    '역할별로 할 수 있는 일': 'What each role can do', '할 수 있는 일': 'Action', '업무와 문서 보기': 'View tasks and docs', '맡은 범위': 'own scope', '불가': 'no', '지정 시': 'if assigned', '요청만': 'request only', '구성원 이하': 'members and below', '가능': 'yes',
+    '역할별로 할 수 있는 일': 'What each role can do', '할 수 있는 일': 'Action', '업무와 문서 보기': 'View tasks and docs', '맡은 범위': 'own scope', '불가': 'no', '지정 시': 'if assigned', '요청만': 'request only', '팀원만': 'members only', '가능': 'yes',
     '업무 만들기, 고치기, AI에 맡기기': 'Create, edit and delegate tasks', '답변, 리뷰, 문서 게시 승인': 'Answer, review, approve publishing', '구성원 초대와 역할 변경': 'Invite members, change roles', '저장소, 서버, AI 한도 변경': 'Change repo, servers, AI limits',
     'AI 팀원 목록': 'AI teammates', 'AI 팀원 추가': 'Add AI teammate', '하는 일': 'Job', '실행 도구': 'Tool', '맡는 단계': 'Steps it takes', '할 수 있는 것': 'Permissions', '권한': 'Access',
     '사람에게 묻는 경우': 'When it asks a person', '한도': 'Limits', '업무당 시간': 'Time per task', '업무당 토큰': 'Tokens per task', '결과를 넘길 곳': 'Hands off to',

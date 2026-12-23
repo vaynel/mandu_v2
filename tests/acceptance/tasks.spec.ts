@@ -47,14 +47,14 @@ interface Team {
   dave: LoggedIn;
 }
 
-/** 앨리스가 소유자, 밥이 관리자, 캐럴이 구성원, 데이브가 열람자인 프로젝트. */
+/** 앨리스가 소유자, 밥이 팀장, 캐럴과 데이브가 팀원인 프로젝트. */
 async function team(): Promise<Team> {
   const [alice, bob, carol, dave] = await Promise.all([harness.login('alice'), harness.login('bob'), harness.login('carol'), harness.login('dave')]);
   await harness.owner.query('update mandu.users set can_create_projects = true where id = $1', [alice.userId]);
   const created = await write(alice.context, '/api/v1/projects', { name: `업무 시험 ${randomUUID().slice(0, 8)}`, timeZone: 'Asia/Seoul' });
   expect(created.status(), await created.text()).toBe(201);
   const projectId = (await created.json()).project.id as string;
-  for (const [who, role] of [[bob, 'admin'], [carol, 'member'], [dave, 'viewer']] as const) {
+  for (const [who, role] of [[bob, 'admin'], [carol, 'member'], [dave, 'member']] as const) {
     const invited = await write(alice.context, `/api/v1/projects/${projectId}/invitations`, { accountId: who.me.id, role });
     expect(invited.status(), await invited.text()).toBe(201);
     expect((await write(who.context, `/api/v1/invitations/${(await invited.json()).invitation.id}/accept`)).status()).toBe(200);
@@ -141,13 +141,12 @@ test('프로젝트 밖의 사람에게는 업무가 보이지 않고, 있는지�
   expect((await listTasks(t.alice.context, t.projectId)).map((item) => item.title)).toEqual(['비공개 업무']);
 });
 
-test('열람자는 등록도 수정도 못 하고, 구성원은 자기가 만들었거나 맡은 업무만 고친다', async () => {
+test('팀원은 자기가 만들었거나 맡은 업무만 고친다', async () => {
   const t = await team();
   const byAlice = await createTask(t.alice.context, t.projectId, { title: '앨리스의 업무' });
   const byCarol = await createTask(t.carol.context, t.projectId, { title: '캐럴의 업무' });
 
-  await expectError(await write(t.dave.context, `/api/v1/projects/${t.projectId}/tasks`, { title: '열람자의 업무' }), 403, 'forbidden');
-  await expectError(await patch(t.dave.context, byCarol, { title: '열람자가 고침' }), 403, 'forbidden');
+  await expectError(await patch(t.dave.context, byCarol, { title: '다른 팀원이 고침' }), 403, 'forbidden');
 
   await expectError(await patch(t.carol.context, byAlice, { title: '남의 업무를 고침' }), 403, 'forbidden');
   expect((await changed(await patch(t.carol.context, byCarol, { title: '캐럴이 고친 제목' }))).title).toBe('캐럴이 고친 제목');
@@ -300,8 +299,6 @@ test('리뷰가 필수인 업무는 일곱 단계를 거치고, 코드 리뷰와
   const seenByCarol = (await listTasks(t.carol.context, t.projectId)).find((item) => item.id === task.id)!;
   const seenByBob = (await listTasks(t.bob.context, t.projectId)).find((item) => item.id === task.id)!;
   expect([seenByCarol.canAdvance, seenByBob.canAdvance]).toEqual([false, true]);
-  // 열람자는 판단할 수 없다.
-  await expectError(await next(t.dave.context, task), 403, 'forbidden');
 
   // 수정 요청이면 개발로 돌아간다.
   task = await changed(await back(t.bob.context, task));
@@ -431,7 +428,7 @@ test('목록의 업무마다 내가 고칠 수 있는지 알려 준다', async (
   const editable = async (who: LoggedIn) =>
     Object.fromEntries((await listTasks(who.context, t.projectId)).map((task) => [task.title, task.canEdit]));
 
-  // 소유자와 관리자는 모두, 구성원은 자기가 만들었거나 맡은 것만, 열람자는 아무것도 고치지 못한다.
+  // 소유자와 팀장은 모두, 팀원은 자기가 만들었거나 맡은 것만 고친다. 데이브는 만든 것도 맡은 것도 없다.
   expect(await editable(t.alice)).toEqual({ '앨리스의 업무': true, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
   expect(await editable(t.bob)).toEqual({ '앨리스의 업무': true, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
   expect(await editable(t.carol)).toEqual({ '앨리스의 업무': false, '캐럴의 업무': true, '캐럴이 맡은 업무': true });
