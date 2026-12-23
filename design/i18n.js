@@ -39,7 +39,7 @@
     '예정:': 'Upcoming:', '현재:': 'Now:', '완료:': 'Done:', '(판단 단계)': '(decision step)', '(사람)': '(person)',
 
     // 업무 상세
-    '업무 흐름': 'Workflow', '작업': 'Work', '판단(리뷰, 승인)': 'Decision (review, approval)', '시작 전, 되돌아가는 길': 'Not started, way back',
+    '업무 흐름': 'Workflow', '작업': 'Work', '판단(리뷰, 승인)': 'Decision (review, approval)', '시작 전, 수정 요청·반려 시 돌아가는 단계': 'Not started, where it returns on rejection',
     '업무 흐름 그림, 좁은 화면에서는 가로로 넘겨 봅니다': 'Workflow diagram, scroll sideways on narrow screens', '업무 흐름 그림': 'Workflow diagram',
     '작업 단계': 'Work step', '판단 단계': 'Decision step', '끝': 'End', '상태': 'Status', '요청': 'Requested by',
     '이 단계에서 하는 일': 'What this step does', '결과에 따라': 'Depending on the result', '근거': 'Evidence',

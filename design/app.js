@@ -621,7 +621,7 @@
               <span><i class="lg-gate"></i>판단(리뷰, 승인)</span>
               <span><i class="lg-run"></i>진행 중</span>
               <span><i class="lg-turn"></i>사람 확인 대기</span>
-              <span><i class="lg-wait"></i>시작 전, 되돌아가는 길</span>
+              <span><i class="lg-wait"></i>시작 전, 수정 요청·반려 시 돌아가는 단계</span>
             </div>
           </header>
           <div class="flow__scroll" tabindex="0" role="group" aria-label="업무 흐름 그림, 좁은 화면에서는 가로로 넘겨 봅니다">${flowSvg(t, sel)}</div>
