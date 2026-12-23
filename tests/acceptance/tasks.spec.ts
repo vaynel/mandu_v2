@@ -806,6 +806,11 @@ test('업무에 화면 그림을 붙이고, 그 프로젝트의 구성원만 볼
 
   // 그 업무를 고칠 수 있는 사람만 붙인다.
   await expectError(await upload(t.dave.context, task, PNG, 'image/png'), 403, 'forbidden');
+  // 프로젝트 밖의 사람과 없는 업무는 같은 오류로 거절한다. 저장소에 쓰기 전에 DB가 판단한다(쓰지 않는 것은 단위 시험에서 확인).
+  const stranger = await harness.login('erin');
+  await expectError(await upload(stranger.context, task, PNG, 'image/png'), 403, 'forbidden');
+  await expectError(await upload(t.carol.context, { id: randomUUID() }, PNG, 'image/png'), 403, 'forbidden');
+  expect((await harness.owner.query('select 1 from mandu.task_files f join mandu.tasks k on k.id = f.task_id where k.public_id = $1', [task.id])).rowCount).toBe(0);
   const added = await upload(t.carol.context, task, PNG, 'image/png', '이전 화면.png');
   expect(added.status(), await added.text()).toBe(201);
   const detail = (await added.json()).task as WithFiles;
@@ -829,7 +834,7 @@ test('업무에 화면 그림을 붙이고, 그 프로젝트의 구성원만 볼
   expect(seen.headers()['content-disposition']).toBe(`inline; filename*=UTF-8''${encodeURIComponent('이전 화면.png')}`);
 
   // 다른 프로젝트 사람과 로그인하지 않은 사람에게는 없는 파일과 같다.
-  const outsider = await harness.login('erin');
+  const outsider = stranger;
   await expectError(await outsider.context.get(`/api/v1/files/${file.id}`), 403, 'forbidden');
   await expectError(await outsider.context.get(`/api/v1/files/${randomUUID()}`), 403, 'forbidden');
   expect((await (await harness.newContext()).get(`/api/v1/files/${file.id}`)).status()).toBe(401);

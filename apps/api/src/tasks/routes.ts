@@ -5,7 +5,7 @@ import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { HttpError, invalidRequest } from '../errors.js';
 import { emptySchema, projectParams, wrap } from '../projects/routes.js';
-import { cleanName, createFileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
+import { cleanName, createFileStore, type FileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
 
 /* 업무. 허용 여부, 버전 대조와 상태 이동 규칙은 DB 함수가 판단하고, 여기서는 형식을 확인해 넘긴다. */
 
@@ -194,7 +194,14 @@ async function detailOf(tx: Transaction, taskId: string): Promise<Detail> {
   return rows[0]!.task;
 }
 
-export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
+export interface TaskRouteDeps {
+  config: Config;
+  pool: Pool;
+  /** 그림의 저장소. 넘기지 않으면 설정의 폴더(MANDU_FILES_DIR)에 만든다. 시험에서 저장소에 무엇이 쓰이는지 볼 때 넘긴다. */
+  fileStore?: FileStore;
+}
+
+export function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): void {
   const { config, pool } = deps;
 
   app.get(
@@ -453,12 +460,12 @@ const fileParams = { type: 'object', required: ['file'], properties: { file: { t
 
 /**
  * 업무에 붙이는 화면 그림.
- * 올릴 때: 크기를 제한하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다. 권한은 DB 함수가 판단한다.
+ * 올릴 때: 크기를 제한하고, 붙일 수 있는 사람인지 DB 함수로 확인하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다.
  * 내려 줄 때: 요청마다 그 프로젝트의 구성원인지 다시 확인하고, 확인해 둔 형식으로만 내려 준다.
  */
-function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
+function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps): void {
   const { config, pool } = deps;
-  const store = config.filesDir === undefined ? null : createFileStore(config.filesDir);
+  const store = deps.fileStore ?? (config.filesDir === undefined ? null : createFileStore(config.filesDir));
   const unavailable = () => new HttpError(404, 'invalid_request', 'Unknown path');
 
   // 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
@@ -482,6 +489,9 @@ function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: 
         const user = await requireUser(pool, config, request);
         if (store === null) throw unavailable();
         const { task } = request.params as { task: string };
+        // 저장소에 쓰기 전에, 이 사람이 이 업무에 붙일 수 있는지 DB에 먼저 묻는다. 거절되면 디스크에 아무것도 쓰지 않는다.
+        // 여기서 통과해도 붙이는 순간에 mandu.add_task_file이 다시 판단한다(그 사이에 권한이나 업무가 바뀔 수 있다).
+        await withScope(pool, { userId: user.id }, (tx) => tx.query('select mandu.check_task_attach($1)', [task]));
         const bytes = request.body;
         if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
         // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.

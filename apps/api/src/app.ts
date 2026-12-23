@@ -13,6 +13,7 @@ import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
+import type { FileStore } from './tasks/files.js';
 import { registerTaskRoutes } from './tasks/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -50,6 +51,8 @@ export interface AppDeps {
   config: Config;
   pool: Pool;
   oidc: Oidc;
+  /** 그림의 저장소. 시험에서만 넘긴다. 넘기지 않으면 설정의 폴더에 만든다. */
+  fileStore?: FileStore;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
