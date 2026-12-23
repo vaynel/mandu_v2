@@ -1,11 +1,11 @@
 import { type Pool, type Transaction, withScope } from '@mandu/db';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { HttpError, invalidRequest } from '../errors.js';
 import { emptySchema, projectParams, wrap } from '../projects/routes.js';
-import { cleanName, createFileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
+import { cleanName, createFileStore, type FileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
 
 /* 업무. 허용 여부, 버전 대조와 상태 이동 규칙은 DB 함수가 판단하고, 여기서는 형식을 확인해 넘긴다. */
 
@@ -189,13 +189,39 @@ interface Detail {
   [key: string]: unknown;
 }
 
+/**
+ * DB에서 지운 그림의 내용을 저장소에서 지운다. DB의 트랜잭션이 확정된 뒤에만 부른다(되돌려진 삭제 때문에 내용을 잃지 않게).
+ * 지우지 못해도 요청은 실패로 돌리지 않는다. DB에서는 이미 지워졌으므로 다시 시도해도 같은 열쇠를 알 수 없다.
+ * 대신 남은 열쇠를 경고로 기록해 운영자가 찾아 지울 수 있게 한다. 열쇠는 서버가 만든 임의의 값이라 기록해도 내용이 드러나지 않는다.
+ */
+async function discardStored(store: FileStore | null, keys: readonly string[], log: FastifyBaseLogger): Promise<void> {
+  await Promise.all(
+    keys.map(async (storageKey) => {
+      try {
+        if (store === null) throw new Error('File store is not configured');
+        await store.remove(storageKey);
+      } catch (error) {
+        log.warn({ err: error, storageKey }, 'stored file was not removed');
+      }
+    }),
+  );
+}
+
 async function detailOf(tx: Transaction, taskId: string): Promise<Detail> {
   const { rows } = await tx.query<{ task: Detail }>('select mandu.task_detail($1) as task', [taskId]);
   return rows[0]!.task;
 }
 
-export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
+export interface TaskRouteDeps {
+  config: Config;
+  pool: Pool;
+  /** 그림의 저장소. 넘기지 않으면 설정의 폴더(MANDU_FILES_DIR)에 만든다. 시험에서 저장소에 무엇이 쓰이는지 볼 때 넘긴다. */
+  fileStore?: FileStore;
+}
+
+export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): Promise<void> {
   const { config, pool } = deps;
+  const store = deps.fileStore ?? (config.filesDir === undefined ? null : createFileStore(config.filesDir));
 
   app.get(
     '/api/v1/projects/:project/tasks',
@@ -340,7 +366,7 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
     );
   }
 
-  // 삭제. 소유자와 팀장만 한다. 하위 업무도 함께 지운다.
+  // 삭제. 소유자와 팀장만 한다. 하위 업무도 함께 지운다. 붙어 있던 그림의 내용도 저장소에서 지운다.
   app.post<{ Body: WriteBody<Record<string, never>> }>(
     '/api/v1/tasks/:task/delete',
     { schema: { params: taskParams, body: writeBody('change'), response: { 200: emptySchema } } },
@@ -348,12 +374,18 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
       const user = await requireUser(pool, config, request);
       const { task } = request.params as { task: string };
       const { update } = request.body;
+      // 지워진 그림의 저장소 열쇠. 응답과 요청 기록(mandu.operations)에는 싣지 않는다.
+      let storageKeys: string[] = [];
       const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
         runOperation(tx, update, 'delete_task', task, {}, async () => {
-          await tx.query('select mandu.delete_task($1, $2)', [task, update.expectedVersion]);
+          const { rows } = await tx.query<{ keys: unknown }>('select mandu.delete_task($1, $2) as keys', [task, update.expectedVersion]);
+          const keys = rows[0]?.keys;
+          storageKeys = Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : [];
           return { status: 200, body: {} };
         }),
       );
+      // 여기까지 왔으면 삭제가 확정됐다. 거절되거나 되돌려졌으면 위에서 예외로 끝나 저장소를 건드리지 않는다.
+      await discardStored(store, storageKeys, request.log);
       return reply.code(outcome.status).send(outcome.body);
     },
   );
@@ -420,7 +452,7 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
     );
   }
 
-  registerFileRoutes(app, deps);
+  await registerFileRoutes(app, deps, store);
 
   for (const [verb, reopen] of [['cancel', false], ['reopen', true]] as const) {
     app.post<{ Body: WriteBody<{ reason: string }> }>(
@@ -453,55 +485,63 @@ const fileParams = { type: 'object', required: ['file'], properties: { file: { t
 
 /**
  * 업무에 붙이는 화면 그림.
- * 올릴 때: 크기를 제한하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다. 권한은 DB 함수가 판단한다.
+ * 올릴 때: 크기를 제한하고, 붙일 수 있는 사람인지 DB 함수로 확인하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다.
  * 내려 줄 때: 요청마다 그 프로젝트의 구성원인지 다시 확인하고, 확인해 둔 형식으로만 내려 준다.
  */
-function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
+async function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps, store: FileStore | null): Promise<void> {
   const { config, pool } = deps;
-  const store = config.filesDir === undefined ? null : createFileStore(config.filesDir);
   const unavailable = () => new HttpError(404, 'invalid_request', 'Unknown path');
 
-  // 그림은 JSON이 아니라 내용 그대로 받는다. 이 형식들만 이 경로에서 받아들이고 크기 제한을 따로 둔다.
-  app.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
+  // 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
+  // 앱 전체에 등록하면 다른 경로도 그림 형식으로 보낸 본문을 JSON 상한(256 KiB)이 아니라 5MB까지 읽는다.
+  await app.register(async (scope) => {
+    // 이 경로는 그림만 받는다. JSON이나 글자로 보낸 본문은 읽지 않고 거절한다.
+    scope.removeContentTypeParser(['application/json', 'text/plain']);
+    scope.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
 
-  app.post<{ Body: unknown; Querystring: { name: string } }>(
-    '/api/v1/tasks/:task/files',
-    {
-      bodyLimit: MAX_FILE_BYTES,
-      schema: {
-        params: taskParams,
-        querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
-        response: { 201: wrap('task', detailSchema) },
+    scope.post<{ Body: unknown; Querystring: { name: string } }>(
+      '/api/v1/tasks/:task/files',
+      {
+        bodyLimit: MAX_FILE_BYTES,
+        schema: {
+          params: taskParams,
+          querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
+          response: { 201: wrap('task', detailSchema) },
+        },
       },
-    },
-    async (request, reply) => {
-      const user = await requireUser(pool, config, request);
-      if (store === null) throw unavailable();
-      const { task } = request.params as { task: string };
-      const bytes = request.body;
-      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
-      // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
-      const type = sniffImage(bytes);
-      const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
-      if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
-      const name = cleanName(request.query.name);
-      if (name === '') throw invalidRequest('file.name_invalid');
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        if (store === null) throw unavailable();
+        const { task } = request.params as { task: string };
+        // 저장소에 쓰기 전에, 이 사람이 이 업무에 붙일 수 있는지 DB에 먼저 묻는다. 거절되면 디스크에 아무것도 쓰지 않는다.
+        // 여기서 통과해도 붙이는 순간에 mandu.add_task_file이 다시 판단한다(그 사이에 권한이나 업무가 바뀔 수 있다).
+        await withScope(pool, { userId: user.id }, (tx) => tx.query('select mandu.check_task_attach($1)', [task]));
+        const bytes = request.body;
+        if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
+        // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
+        const type = sniffImage(bytes);
+        const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+        if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
+        const name = cleanName(request.query.name);
+        if (name === '') throw invalidRequest('file.name_invalid');
 
-      const stored = await store.put(bytes);
-      try {
-        const detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
-          await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
-          return detailOf(tx, task);
-        });
-        return await reply.code(201).send({ task: detail });
-      } catch (error) {
-        // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
-        await store.remove(stored.key).catch(() => undefined);
-        throw error;
-      }
-    },
-  );
-
+        const stored = await store.put(bytes);
+        let detail: Detail;
+        try {
+          detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
+            await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
+            return detailOf(tx, task);
+          });
+        } catch (error) {
+          // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
+          await discardStored(store, [stored.key], request.log);
+          throw error;
+        }
+        // 등록이 확정된 뒤에 답한다. 답을 보내다 난 오류로는 내용을 지우지 않는다(DB의 기록이 없는 내용을 가리키게 된다).
+        return reply.code(201).send({ task: detail });
+      },
+    );
+  });
   app.get('/api/v1/files/:file', { schema: { params: fileParams } }, async (request, reply) => {
     const user = await requireUser(pool, config, request);
     if (store === null) throw unavailable();
@@ -541,7 +581,7 @@ function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: 
       );
       // 저장소의 내용은 DB에서 뗀 것이 확정된 뒤에 지운다. 응답에는 열쇠를 싣지 않는다.
       const body = outcome.body as { task: unknown; storageKey?: string };
-      if (body.storageKey !== undefined) await store.remove(body.storageKey).catch(() => undefined);
+      if (body.storageKey !== undefined) await discardStored(store, [body.storageKey], request.log);
       return reply.code(outcome.status).send({ task: body.task });
     },
   );

@@ -5,7 +5,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { type Pool, ScopeError } from '@mandu/db';
 import { join, sep } from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Oidc } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { requireUser } from './auth/session.js';
@@ -13,6 +13,7 @@ import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
+import type { FileStore } from './tasks/files.js';
 import { registerTaskRoutes } from './tasks/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -26,6 +27,10 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
   "form-action 'self'",
 ].join('; ');
+
+// 한 번 https로 접속한 브라우저가 1년 동안 이 호스트에 https로만 접속하게 한다. 첫 접속을 http로 돌려 가로채는 것을 막는다.
+// 같은 도메인의 다른 하위 도메인에는 다른 서비스가 있으므로 includeSubDomains와 preload는 넣지 않는다.
+const STRICT_TRANSPORT_SECURITY = 'max-age=31536000';
 
 // API 문서 화면(Swagger)은 자기 스타일을 문서 안에 직접 적는다. 그 경로에서만 스타일 제한을 푼다.
 const DOCS_PATH = '/api/docs';
@@ -46,22 +51,48 @@ const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
 ];
 
+// 보안 사건으로 따로 표시해 남기는 응답.
+const DENIED: Record<number, string | undefined> = { 401: 'unauthenticated', 403: 'forbidden', 429: 'rate_limited' };
+
+/** 주소에서 질의 값을 뺀 경로. */
+function pathOnly(url: string): string {
+  return url.split('?', 1)[0] ?? '';
+}
+
+/** 요청 기록에 적는 값. Fastify의 기본값에서 주소의 질의 값만 뺐다. 헤더와 본문은 기본값에도 없다. */
+function requestForLog(request: FastifyRequest) {
+  return { method: request.method, url: pathOnly(request.url), host: request.host, remoteAddress: request.ip };
+}
+
 export interface AppDeps {
   config: Config;
   pool: Pool;
   oidc: Oidc;
+  /** 그림의 저장소. 시험에서만 넘긴다. 넘기지 않으면 설정의 폴더에 만든다. */
+  fileStore?: FileStore;
+  /** 로그를 받을 곳. 시험에서 무엇이 기록되는지 볼 때만 넘긴다. 넘기지 않으면 표준 출력에 쓴다. */
+  logStream?: { write(line: string): void };
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config } = deps;
   const app = Fastify({
-    logger: { level: config.logLevel, redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] },
+    logger: {
+      level: config.logLevel,
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      // 요청 기록에는 방법, 경로와 보낸 주소만 적는다. 헤더와 본문은 적지 않고, 주소의 질의 값도 뺀다.
+      // 로그인 콜백의 일회용 코드와 올리는 파일의 이름이 질의 값으로 온다.
+      serializers: { req: requestForLog },
+      ...(deps.logStream === undefined ? {} : { stream: deps.logStream }),
+    },
     // 제어 JSON의 상한(256 KiB). 파일은 별도 경로로 받는다.
     bodyLimit: 256 * 1024,
     trustProxy: config.trustProxy,
     // 정의하지 않은 필드는 조용히 지우지 않고 거절하며, 값의 형식을 임의로 바꿔 받지 않는다.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   });
+  // 공개 주소가 https일 때만 보낸다. 쿠키의 Secure 속성과 같은 기준이다(sessionCookies). 개발과 시험의 http 주소에서는 보내지 않는다.
+  const strictTransport = config.publicUrl.protocol === 'https:';
   await app.register(cookie);
   // 같은 주소에서 오는 요청 수를 제한한다. 프록시 뒤에서는 MANDU_TRUST_PROXY를 켜야 사용자별로 센다.
   await app.register(rateLimit, {
@@ -77,7 +108,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (request.headers.origin !== config.publicUrl.origin) throw forbidden();
   });
 
+  // 거절한 요청(로그인 안 함, 권한 없음, 요청 수 초과)을 한 번에 찾을 수 있게 같은 표시(security: 'denied')로 남긴다.
+  // 누구의 요청인지는 로그인을 확인한 요청의 기록에 붙는다(currentUser). 쿠키, 본문과 질의 값은 적지 않는다.
+  app.addHook('onResponse', async (request, reply) => {
+    const reason = DENIED[reply.statusCode];
+    if (reason === undefined) return;
+    request.log.warn(
+      { security: 'denied', reason, statusCode: reply.statusCode, method: request.method, path: pathOnly(request.url), route: request.routeOptions.url ?? null },
+      'request denied',
+    );
+  });
+
   app.addHook('onSend', async (_request, reply) => {
+    // 응답 쪽 기록(요청 끝)도 요청과 같은 기록기를 쓰게 한다. 로그인을 확인하며 붙인 사용자가 거기에도 남는다.
+    reply.log = _request.log;
     // 이름에 내용 지문이 든 화면 파일만 저장을 허용하고(아래에서 지정) 나머지는 저장하지 않게 한다.
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
@@ -88,6 +132,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       reply.header('content-security-policy', _request.url.startsWith(DOCS_PATH) ? DOCS_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
     }
     reply.header('x-frame-options', 'DENY');
+    if (strictTransport) reply.header('strict-transport-security', STRICT_TRANSPORT_SECURITY);
   });
 
   // API 문서. 경로마다 적어 둔 스키마에서 만들므로 코드와 어긋나지 않는다. 경로를 등록하기 전에 붙여야 한다.
@@ -162,7 +207,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
   registerInvitationRoutes(app, deps);
-  registerTaskRoutes(app, deps);
+  await registerTaskRoutes(app, deps);
   return app;
 }
 

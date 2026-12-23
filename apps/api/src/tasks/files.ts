@@ -51,8 +51,14 @@ export function createFileStore(root: string): FileStore {
       const path = pathOf(key);
       await mkdir(join(root, key.slice(0, 2)), { recursive: true, mode: 0o700 });
       const temp = `${path}.${randomUUID()}.tmp`;
-      await writeFile(temp, bytes, { mode: 0o600, flag: 'wx' });
-      await rename(temp, path);
+      try {
+        await writeFile(temp, bytes, { mode: 0o600, flag: 'wx' });
+        await rename(temp, path);
+      } catch (error) {
+        // 쓰다가 실패하면(디스크가 찼을 때 등) 쓰다 만 내용을 남기지 않는다.
+        await rm(temp, { force: true }).catch(() => undefined);
+        throw error;
+      }
       return { key, sha256: createHash('sha256').update(bytes).digest() };
     },
     async open(key) {
