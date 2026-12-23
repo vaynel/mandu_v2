@@ -13,7 +13,7 @@ import { Flow, useActionText } from './steps.js';
 import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
 
 const PRIORITIES: Priority[] = ['urgent', 'high', 'normal', 'low'];
-type TabKey = 'detail' | 'sub' | 'links' | 'requests' | 'history';
+type TabKey = 'detail' | 'result' | 'sub' | 'links' | 'requests' | 'history';
 
 interface Draft {
   title: string;
@@ -50,7 +50,6 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
   if (draft.title.trim() !== before.title) changes.title = draft.title.trim();
   if (draft.goal !== before.goal) changes.goal = draft.goal;
   if (draft.criteria !== before.criteria) changes.criteria = draft.criteria;
-  if (draft.result !== before.result) changes.result = draft.result;
   if (draft.ownerId !== before.ownerId) changes.ownerId = draft.ownerId === '' ? null : draft.ownerId;
   if (draft.priority !== before.priority) changes.priority = draft.priority;
   if (draft.start !== before.start) changes.start = draft.start === '' ? null : draft.start;
@@ -94,9 +93,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const [tab, setTab] = useState<TabKey | null>(null);
   // 평소에는 읽는 화면이고, 고칠 때만 입력란으로 바꾼다.
   const [editing, setEditing] = useState(false);
+  const [editingResult, setEditingResult] = useState(false);
   useEffect(() => {
     setTab(null);
     setEditing(false);
+    setEditingResult(false);
   }, [taskId]);
   const ids = { title: useId(), goal: useId(), criteria: useId(), result: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
@@ -134,13 +135,16 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const openRequests = task.changeRequests.filter((item) => item.state === 'open').length;
   const tabs: Array<{ key: TabKey; label: string; count: number; alert?: boolean }> = [
     { key: 'detail', label: t('task.section.detail'), count: 0 },
+    // 작업 결과는 따로 탭으로 둔다. 리뷰하는 사람이 내용과 섞이지 않게 결과만 본다.
+    { key: 'result', label: t('task.field.result'), count: 0 },
     ...(task.parentId === null ? [{ key: 'sub' as const, label: t('task.subtasks.title'), count: task.subtasks.total }] : []),
     { key: 'links', label: t('task.links.title'), count: task.predecessors.length + task.successors.length },
     { key: 'requests', label: t('requests.title'), count: openRequests, alert: true },
     { key: 'history', label: t('history.title'), count: task.history.length },
   ];
   const waitingOn = task.predecessors.filter((item) => item.status !== 'done').length;
-  const preferred: TabKey = task.changeRequests.some((item) => item.canDecide) ? 'requests' : 'detail';
+  // 내가 처리할 수정 요청이 있으면 그 탭을, 리뷰 단계의 업무는 작업 결과 탭을 먼저 보여 준다.
+  const preferred: TabKey = task.changeRequests.some((item) => item.canDecide) ? 'requests' : task.status === 'review' ? 'result' : 'detail';
   const active = tab !== null && tabs.some((item) => item.key === tab) ? tab : preferred;
 
   async function remove() {
@@ -177,8 +181,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       toast(errorText(error));
       // 결과가 없어 리뷰로 넘기지 못했으면 바로 결과를 적을 수 있게 내용 탭의 입력란을 연다.
       if (error instanceof ApiError && error.message === 'task.result_required') {
-        setTab('detail');
-        setEditing(true);
+        setTab('result');
+        setEditingResult(true);
       }
     } finally {
       setBusy(false);
@@ -196,7 +200,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     }
     // 고칠 수 없는 업무는 바꾼 내용을 수정 요청으로 올린다. 승인돼야 반영된다.
     if (requesting) {
-      const { reviewRequired: _review, docsRequired: _docs, result: _result, ...requested } = changes;
+      const { reviewRequired: _review, docsRequired: _docs, ...requested } = changes;
       await send(() => api.requestChange(task!.id, requested, requestNote.trim()), t('requests.sent'));
       setRequestNote('');
       setEditing(false);
@@ -364,7 +368,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                     <input id={ids.title} className="inp inp--wide" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => set('title', event.target.value)} />
                   </div>
                 </div>
-                {(['goal', 'criteria', ...(requesting ? [] : ['result' as const])] as const).map((field) => (
+                {(['goal', 'criteria'] as const).map((field) => (
                   <div className="frow" key={field}>
                     <label className="frow__label" htmlFor={ids[field]}>
                       {t(`task.field.${field}`)}
@@ -373,10 +377,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                       {/* 입력란은 글 길이에 맞춰 늘어난다. 안에서 따로 스크롤하지 않는다. */}
                       <textarea
                         id={ids[field]}
-                        className={field === 'result' ? 'is-data' : undefined}
                         rows={Math.min(40, Math.max(4, draft[field].split('\n').length + 1))}
                         value={draft[field]}
-                        maxLength={field === 'result' ? 20000 : 10000}
+                        maxLength={10000}
                         onChange={(event) => set(field, event.target.value)}
                       />
                       <small>{t(`task.field.${field}.hint`)}</small>
@@ -396,8 +399,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
               </div>
             ) : (
               <div className="panel__body readout">
-                {/* 리뷰 단계에서는 리뷰하는 사람이 먼저 볼 작업 결과를 맨 위에 둔다. */}
-                {(task.status === 'review' ? (['result', 'goal', 'criteria'] as const) : (['goal', 'criteria', 'result'] as const)).map((field) => (
+                {(['goal', 'criteria'] as const).map((field) => (
                   <section key={field} className={`readout__part readout__part--${field}`} aria-labelledby={`${ids[field]}-read`}>
                     <h4 id={`${ids[field]}-read`}>{t(`task.field.${field}`)}</h4>
                     <Prose text={task[field]} empty={t(`task.field.${field}.empty`)} />
@@ -477,6 +479,69 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
       />
 
+      </div>
+
+      <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
+        <section className="panel formpanel" aria-labelledby="task-result-title">
+          <header className="panel__head">
+            <h3 id="task-result-title">{t('task.field.result')}</h3>
+            {editingResult || !editable ? null : (
+              <button className="btn btn--xs panel__action" type="button" onClick={() => setEditingResult(true)}>
+                {t(task.result.trim() === '' ? 'task.result.write' : 'task.edit')}
+              </button>
+            )}
+          </header>
+          {editingResult ? (
+            <form
+              className="panel__body form"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (draft.result === task.result) {
+                  setEditingResult(false);
+                  return;
+                }
+                void send(() => api.updateTask(task, { result: draft.result }), t('task.saved')).then((ok) => (ok ? setEditingResult(false) : undefined));
+              }}
+            >
+              <div className="field">
+                <label className="sr" htmlFor={ids.result}>
+                  {t('task.field.result')}
+                </label>
+                {/* 입력란은 글 길이에 맞춰 늘어난다. 줄과 칸을 맞춰 적기 쉽게 글자 폭이 같은 글꼴을 쓴다. */}
+                <textarea
+                  id={ids.result}
+                  className="is-data"
+                  rows={Math.min(40, Math.max(8, draft.result.split('\n').length + 1))}
+                  value={draft.result}
+                  maxLength={20000}
+                  disabled={busy}
+                  onChange={(event) => set('result', event.target.value)}
+                />
+                <small>{t('task.field.result.hint')}</small>
+              </div>
+              <p className="form__actions">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    set('result', task.result);
+                    setEditingResult(false);
+                  }}
+                >
+                  {t('confirm.cancel')}
+                </button>
+                <button className="btn btn--primary" type="submit" disabled={busy}>
+                  {t('task.save')}
+                </button>
+              </p>
+            </form>
+          ) : (
+            <div className="panel__body">
+              <Prose text={task.result} empty={t('task.field.result.empty')} />
+            </div>
+          )}
+        </section>
       </div>
 
       <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
