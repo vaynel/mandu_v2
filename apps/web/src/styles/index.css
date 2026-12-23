@@ -1,6 +1,4 @@
-/* 스타일을 불러오는 순서. 옛 화면의 CSS는 가장 낮은 층에 두어, 새 값으로 적은 클래스가 항상 이긴다.
-   화면을 모두 옮기면 legacy 층의 두 파일을 지운다. */
-@layer legacy, theme, base, components, utilities;
-@import "./mandu.css" layer(legacy);
-@import "./app.css" layer(legacy);
+/* 스타일을 불러오는 순서. 값은 theme.css에 있고, 모양은 apps/web/src/ui의 요소가 Tailwind 클래스로 정한다. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/preflight.css" layer(base);
 @import "./theme.css";

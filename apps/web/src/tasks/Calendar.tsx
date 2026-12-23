@@ -3,6 +3,12 @@ import { useMemo, useState } from 'react';
 import type { TaskCard } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { onLinkClick } from '../lib/router.js';
+import { Button } from '../ui/Button.js';
+import { IconButton } from '../ui/IconButton.js';
+import { MonthDay, MonthGrid, MonthItem, MonthNav } from '../ui/MonthGrid.js';
+import { EmptyNote, Note } from '../ui/Note.js';
+import { Panel } from '../ui/Panel.js';
+import { Row, Rows } from '../ui/Rows.js';
 import { monthGrid, shiftMonth } from './calendar-days.js';
 import { daysLate, TASK_DRAG } from './rules.js';
 
@@ -44,94 +50,75 @@ export function Calendar({
   const movable = (task: TaskCard) => task.canEdit && task.status !== 'done' && task.status !== 'canceled';
 
   return (
-    <>
-      <div className="calnav">
-        <h2 className="calnav__title" aria-live="polite">
-          {title}
-        </h2>
-        <button className="btn btn--quiet" type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('calendar.prev')}>
-          <ChevronLeft className="ic" aria-hidden="true" />
-        </button>
-        <button className="btn btn--quiet" type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label={t('calendar.next')}>
-          <ChevronRight className="ic" aria-hidden="true" />
-        </button>
-        <button className="btn" type="button" onClick={() => setMonth(today.slice(0, 7))} disabled={month === today.slice(0, 7)}>
+    <div className="flex flex-col gap-3">
+      <MonthNav title={title}>
+        <IconButton label={t('calendar.prev')} onClick={() => setMonth(shiftMonth(month, -1))}>
+          <ChevronLeft className="size-4" aria-hidden="true" />
+        </IconButton>
+        <IconButton label={t('calendar.next')} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <ChevronRight className="size-4" aria-hidden="true" />
+        </IconButton>
+        <Button onClick={() => setMonth(today.slice(0, 7))} disabled={month === today.slice(0, 7)}>
           {t('calendar.today')}
-        </button>
-      </div>
-      <div className="cal">
-        <div className="cal__grid" role="grid" aria-label={title}>
-          {days.slice(0, 7).map((day) => (
-            <div className="cal__dow" key={day.date} role="columnheader">
-              {weekday.format(new Date(`${day.date}T00:00:00Z`))}
-            </div>
-          ))}
-          {days.map((day) => {
-            const items = byDay.get(day.date) ?? [];
-            return (
-              <div
-                key={day.date}
-                role="gridcell"
-                aria-label={fullDate.format(new Date(`${day.date}T00:00:00Z`))}
-                className={`cal__day${day.inMonth ? '' : ' is-out'}${day.date === today ? ' is-today' : ''}${over === day.date ? ' is-over' : ''}`}
-                onDragOver={(event) => {
-                  if (busy) return;
-                  event.preventDefault();
-                  setOver(day.date);
-                }}
-                onDragLeave={() => setOver((current) => (current === day.date ? null : current))}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setOver(null);
-                  const task = tasks.find((item) => item.id === event.dataTransfer.getData(TASK_DRAG));
-                  if (task !== undefined && movable(task) && task.due !== day.date) onMoveDue(task, day.date);
-                }}
-              >
-                <span className="cal__date">{Number(day.date.slice(8))}</span>
-                {items.map((task) => {
-                  const late = task.status !== 'done' && daysLate(task.due, today) > 0;
-                  return (
-                    <a
-                      key={task.id}
-                      className={`cal__item${task.status === 'done' ? ' is-done' : late ? ' is-late' : ''}`}
-                      href={taskHref(task)}
-                      onClick={onLinkClick}
-                      draggable={movable(task)}
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData(TASK_DRAG, task.id);
-                        event.dataTransfer.effectAllowed = 'move';
-                      }}
-                    >
-                      <span className="dot" aria-hidden="true" />
-                      <span>{task.title}</span>
-                    </a>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-        <section className="panel cal__side" aria-labelledby="cal-unscheduled">
-          <header className="panel__head">
-            <h2 id="cal-unscheduled">{t('calendar.unscheduled')}</h2>
-            <span className="panel__note">{unscheduled.length}</span>
-          </header>
-          {unscheduled.length === 0 ? (
-            <p className="cal__empty">{t('calendar.unscheduled.empty')}</p>
-          ) : (
-            <ul>
-              {unscheduled.map((task) => (
-                <li key={task.id}>
-                  <a href={taskHref(task)} onClick={onLinkClick}>
-                    {task.title}
-                  </a>
-                </li>
+        </Button>
+      </MonthNav>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <MonthGrid label={title} weekdays={days.slice(0, 7).map((day) => weekday.format(new Date(`${day.date}T00:00:00Z`)))}>
+          {days.map((day) => (
+            <MonthDay
+              key={day.date}
+              label={fullDate.format(new Date(`${day.date}T00:00:00Z`))}
+              day={Number(day.date.slice(8))}
+              out={!day.inMonth}
+              today={day.date === today}
+              over={over === day.date}
+              onDragOver={(event) => {
+                if (busy) return;
+                event.preventDefault();
+                setOver(day.date);
+              }}
+              onDragLeave={() => setOver((current) => (current === day.date ? null : current))}
+              onDrop={(event) => {
+                event.preventDefault();
+                setOver(null);
+                const task = tasks.find((item) => item.id === event.dataTransfer.getData(TASK_DRAG));
+                if (task !== undefined && movable(task) && task.due !== day.date) onMoveDue(task, day.date);
+              }}
+            >
+              {(byDay.get(day.date) ?? []).map((task) => (
+                <MonthItem
+                  key={task.id}
+                  status={task.status}
+                  late={task.status !== 'done' && daysLate(task.due, today) > 0}
+                  href={taskHref(task)}
+                  onNavigate={onLinkClick}
+                  draggable={movable(task)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(TASK_DRAG, task.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                >
+                  {task.title}
+                </MonthItem>
               ))}
-            </ul>
-          )}
-          <p className="cal__legend">{t('calendar.hint')}</p>
-        </section>
+            </MonthDay>
+          ))}
+        </MonthGrid>
+        <div className="flex flex-none flex-col gap-2 lg:w-side">
+          <Panel id="cal-unscheduled" title={t('calendar.unscheduled')} note={unscheduled.length} flush>
+            {unscheduled.length === 0 ? (
+              <EmptyNote>{t('calendar.unscheduled.empty')}</EmptyNote>
+            ) : (
+              <Rows>
+                {unscheduled.map((task) => (
+                  <Row key={task.id} dense title={task.title} href={taskHref(task)} onNavigate={onLinkClick} />
+                ))}
+              </Rows>
+            )}
+          </Panel>
+          <Note>{t('calendar.hint')}</Note>
+        </div>
       </div>
-    </>
+    </div>
   );
 }

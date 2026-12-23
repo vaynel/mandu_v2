@@ -30,11 +30,7 @@
       }
     }
   },
-  "ignorePatterns": [
-    "apps/web/src/components.tsx",
-    "apps/web/src/tasks/Calendar.tsx",
-    "apps/web/src/tasks/Tasks.tsx"
-  ],
+  "ignorePatterns": [],
   "rules": {
     "better-tailwindcss/no-unknown-classes": "error",
     "better-tailwindcss/no-conflicting-classes": "error",

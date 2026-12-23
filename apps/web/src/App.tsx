@@ -55,7 +55,7 @@ function Screens() {
       ) : route.page === 'search' ? (
         <Soon title="soon.search.title" body="soon.search" />
       ) : route.page === 'task' ? (
-        <ProjectScope projectId={route.id} legacy>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
+        <ProjectScope projectId={route.id}>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
       ) : route.page === 'not-found' ? (
         <Page form>
           <PageHead title={t('app.notFound.title')} />
@@ -66,7 +66,7 @@ function Screens() {
           </div>
         </Page>
       ) : route.view === 'board' || route.view === 'list' || route.view === 'calendar' ? (
-        <ProjectScope projectId={route.id} legacy>{(project) => <Tasks me={me} project={project} view={route.view as 'board' | 'list' | 'calendar'} />}</ProjectScope>
+        <ProjectScope projectId={route.id}>{(project) => <Tasks me={me} project={project} view={route.view as 'board' | 'list' | 'calendar'} />}</ProjectScope>
       ) : route.view === 'settings' || route.view === 'members' || route.view === 'account' ? (
         <ProjectScope projectId={route.id} narrow>
           {(project, reload) => (
