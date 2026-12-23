@@ -137,11 +137,11 @@ function MenuDemo({ id }: { id: string }) {
   const [picked, setPicked] = useState('normal');
   return (
     <div className="relative">
-      <IconButton label="더 보기" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((now) => !now)}>
+      <IconButton label="더 보기" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((now) => !now)}>
         <MoreHorizontal className="size-4" aria-hidden="true" />
       </IconButton>
       {open ? (
-        <Menu id={id} label="우선순위">
+        <Menu id={id} label="우선순위" onClose={() => setOpen(false)}>
           {[
             ['urgent', '긴급'],
             ['high', '높음'],
@@ -263,7 +263,7 @@ export function Elements() {
       <Specimen name="Field" title="입력 묶음" note="입력의 이름, 설명과 오류를 한 묶음으로 둔다.">
         {(mode) => (
           <div className="flex flex-col gap-4">
-            <Field label="제목" htmlFor={`f1-${mode}`} required>
+            <Field label="제목" htmlFor={`f1-${mode}`} required="필수">
               <Input id={`f1-${mode}`} defaultValue="디자인 가이드 생성" />
             </Field>
             <Field label="마감일" htmlFor={`f2-${mode}`} hint="시작일보다 늦어야 한다" error="마감일이 시작일보다 빠릅니다">

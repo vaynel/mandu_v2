@@ -219,6 +219,17 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   }
 
   const locked = !(editable || requesting) || busy;
+  // 수정 요청의 이유와 보내기 단추. 한 번에 한 곳에만 둔다: 내용을 고치는 중이면 내용 아래, 아니면 세부 정보 칸.
+  const requestNoteField = (
+    <Field label={t('requests.note.own')} htmlFor={noteId}>
+      <Textarea id={noteId} form={formId} value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} disabled={busy} onChange={(event) => setRequestNote(event.target.value)} />
+    </Field>
+  );
+  const requestSendButton = (
+    <Button type="submit" form={formId} disabled={busy}>
+      {t('requests.send')}
+    </Button>
+  );
   const late = open && daysLate(task.due, today) > 0;
   const subtasksDone = task.subtasks.total - task.subtasks.open;
 
@@ -342,6 +353,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                         />
                       </Field>
                     ))}
+                    {requesting ? requestNoteField : null}
                     <div className="flex gap-2">
                       <Button
                         disabled={busy}
@@ -352,7 +364,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                       >
                         {t('confirm.cancel')}
                       </Button>
-                      {requesting ? null : (
+                      {requesting ? (
+                        requestSendButton
+                      ) : (
                         <Button type="submit" disabled={busy}>
                           {t('task.save')}
                         </Button>
@@ -492,7 +506,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                   </div>
                 </form>
               ) : (
-                <Prose text={task.result} empty={t('task.field.result.empty')} />
+                <Prose text={task.result} empty={t('task.field.result.empty')} heading="h3" />
               )}
             </Panel>
           </div>
@@ -588,14 +602,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                   {t('task.save')}
                 </Button>
               ) : null}
-              {requesting ? (
+              {/* 내용을 고치는 중에는 이유와 보내기 단추를 내용 쪽에 둔다. 좁은 화면에서는 이 칸이 접혀 있다. */}
+              {requesting && !editing ? (
                 <>
-                  <Field label={t('requests.note.own')} htmlFor={noteId}>
-                    <Textarea id={noteId} form={formId} value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} disabled={busy} onChange={(event) => setRequestNote(event.target.value)} />
-                  </Field>
-                  <Button type="submit" form={formId} disabled={busy}>
-                    {t('requests.send')}
-                  </Button>
+                  {requestNoteField}
+                  {requestSendButton}
                 </>
               ) : null}
             </div>

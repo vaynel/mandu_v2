@@ -32,8 +32,9 @@ export function TaskCard({
     <article className={cx('min-w-0', draggable && 'cursor-grab')} data-task={taskId} draggable={draggable} onDragStart={onDragStart}>
       <Card lift>
         <div className="flex items-start gap-1">
+          {/* 점은 제목 글 밖에 둔다. 글 안에 두면 띄어쓰기 없는 긴 제목이 통째로 다음 줄로 밀려 점만 첫 줄에 남는다. */}
+          {mark === undefined || mark === null ? null : <span className="mt-1.5 mr-0.5 flex flex-none empty:hidden">{mark}</span>}
           <h3 className="line-clamp-2 min-w-0 flex-1 text-base leading-snug font-semibold wrap-anywhere text-text" data-testid="card-title">
-            {mark === undefined || mark === null ? null : <span className="mr-1.5 inline-flex align-middle">{mark}</span>}
             <a className="outline-none after:absolute after:inset-0 after:rounded-lg after:outline-accent focus-visible:after:outline-2" href={href} onClick={onNavigate}>
               {title}
             </a>

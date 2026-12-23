@@ -137,6 +137,8 @@ for (const path of sources(SOURCES)) {
   read(path).split('\n').forEach((line, index) => {
     const at = `${path}:${index + 1}`;
     if (/className=\{(?!cx\(|`|[A-Za-z]*(Class|Classes|className)\b)/.test(line)) failures.push(`${at} className에는 글자, cx(), 이름이 Class로 끝나는 상수만 준다.`);
+    // 그림(SVG)의 색을 속성으로 직접 적으면 값 파일을 거치지 않는다. 요소와 견본 밖에서는 none과 currentColor만 쓴다.
+    if (path.endsWith('.tsx') && !/^apps\/web\/src\/(ui|guide)\//.test(path) && /\b(?:fill|stroke)=(?:"(?!(?:none|currentColor)")[^"]*"|'(?!(?:none|currentColor)')[^']*'|\{(?!\s*['"](?:none|currentColor)['"]\s*\})[^}]*\})/.test(line)) failures.push(`${at} SVG의 fill과 stroke에는 none과 currentColor만 쓴다. 색은 ${UI}의 요소가 정한다.`);
     if (/['"`\s][a-z:-]+-\[[^\]]+\]/.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)) failures.push(`${at} 임의 값은 쓸 수 없다. 값은 ${THEME}에 등록한다.`);
   });
 }

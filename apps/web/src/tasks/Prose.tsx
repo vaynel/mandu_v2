@@ -11,11 +11,11 @@ function withLinks(text: string): ProseInline[] {
  * 업무의 글을 읽는 화면. 적은 글을 고치지 않고 모양만 살린다:
  * [소제목]은 굵게, 번호와 점 목록은 항목별로, 줄과 칸을 맞춘 자료는 적은 그대로.
  */
-export function Prose({ text, empty }: { text: string; empty: string }) {
+export function Prose({ text, empty, heading }: { text: string; empty: string; /** 소제목의 단계. 패널 바로 아래에 두면 h3 */ heading?: 'h3' | 'h4' }) {
   const blocks: ProseBlock[] = parseProse(text).map((block) => {
     if (block.kind === 'paragraph') return { kind: 'paragraph', parts: withLinks(block.text) };
     if (block.kind === 'list') return { ...block, items: block.items.map(withLinks) };
     return block;
   });
-  return <ProseText blocks={blocks} empty={empty} onNavigate={onLinkClick} />;
+  return <ProseText blocks={blocks} empty={empty} heading={heading ?? 'h4'} onNavigate={onLinkClick} />;
 }

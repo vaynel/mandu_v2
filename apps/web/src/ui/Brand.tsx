@@ -12,7 +12,7 @@ export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
   );
 }
 
-/** 로고와 제품 이름. href를 주면 첫 화면으로 가는 링크가 된다. compact는 좁은 화면에서 이름을 감춘다. */
+/** 로고와 제품 이름. href를 주면 첫 화면으로 가는 링크가 된다. 손가락 기기에서는 그림만 남아도 누르는 영역이 44px을 넘게 넓힌다. compact는 좁은 화면에서 이름을 감춘다. */
 export function Brand({ compact = false, label, ...rest }: { compact?: boolean; label?: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'className' | 'style' | 'aria-label'>) {
   const inner = (
     <>
@@ -24,7 +24,7 @@ export function Brand({ compact = false, label, ...rest }: { compact?: boolean; 
   );
   if (rest.href === undefined) return <p className="flex items-center gap-2">{inner}</p>;
   return (
-    <a className={cx('flex items-center gap-2 rounded-md', focusClass)} aria-label={label} {...rest}>
+    <a className={cx('relative flex items-center gap-2 rounded-md pointer-coarse:after:absolute pointer-coarse:after:-inset-3', focusClass)} aria-label={label} {...rest}>
       {inner}
     </a>
   );

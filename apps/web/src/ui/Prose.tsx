@@ -33,18 +33,18 @@ function Inline({ parts, onNavigate }: { parts: ProseInline[]; onNavigate: Mouse
 
 /**
  * 사람이 적은 긴 글을 읽는 모양. 소제목은 굵게, 목록은 항목별로, 자료는 적은 그대로 보이고 긴 줄은 옆으로 민다.
- * 글이 없으면 empty를 보인다. onNavigate는 같은 사이트의 링크를 눌렀을 때 부른다.
+ * 글이 없으면 empty를 보인다. heading은 소제목의 단계다. 제목 단계를 건너뛰지 않게 바로 위 제목(패널은 h2, 작은 묶음은 h3)의 다음 단계를 준다. onNavigate는 같은 사이트의 링크를 눌렀을 때 부른다.
  */
-export function Prose({ blocks, empty, onNavigate }: { blocks: ProseBlock[]; empty: string; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
+export function Prose({ blocks, empty, heading: Heading = 'h4', onNavigate }: { blocks: ProseBlock[]; empty: string; heading?: 'h3' | 'h4'; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
   if (blocks.length === 0) return <p className="text-base text-text-3">{empty}</p>;
   return (
     <div className="flex max-w-prose min-w-0 flex-col gap-2 text-base leading-normal wrap-anywhere text-text">
       {blocks.map((block, index) => {
         if (block.kind === 'heading') {
           return (
-            <h4 key={index} className="mt-2 font-semibold first:mt-0">
+            <Heading key={index} className="mt-2 font-semibold first:mt-0">
               {block.text}
-            </h4>
+            </Heading>
           );
         }
         if (block.kind === 'data') {

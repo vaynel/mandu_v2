@@ -105,6 +105,10 @@ test('허용된 계정은 프로젝트를 만들고 소유자로 들어간다', 
   await page.getByRole('button', { name: '새 프로젝트' }).click();
   await page.getByRole('button', { name: '만들기' }).click();
   await expect(page.getByRole('alert')).toContainText('이름은 1~120자');
+  // 오류 문구는 입력의 설명으로 이어져, 입력에 들어가면 화면 읽기 프로그램이 함께 읽는다.
+  await expect(page.getByLabel('이름')).toHaveAccessibleDescription(/이름은 1~120자/);
+  const described = (await page.getByLabel('이름').getAttribute('aria-describedby'))!.split(' ')[0]!;
+  await expect(page.locator(`[id="${described}"]`)).toHaveRole('alert');
   await page.getByRole('button', { name: '취소' }).click();
 
   await createProject(page, name);
@@ -172,6 +176,11 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '팀원' });
   await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 팀원으로 바꿨습니다');
   await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('member');
+  // 모바일 폭에서도 역할 선택은 지금 역할의 글이 보일 만큼의 폭을 지킨다. 표가 좁으면 옆으로 민다.
+  await alice.page.setViewportSize({ width: 390, height: 844 });
+  const roleBox = await alice.page.getByLabel('밥 시험 역할').boundingBox();
+  expect(roleBox!.width).toBeGreaterThanOrEqual(88);
+  await alice.page.setViewportSize({ width: 1280, height: 720 });
 
   // 역할이 바뀐 뒤 화면을 새로 읽는다.
   await bob.page.reload();
@@ -339,6 +348,22 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   await page.keyboard.press('Enter');
   const todo = page.getByRole('region', { name: '할 일' });
   await expect(todo.getByRole('article')).toHaveCount(2);
+
+  // 카드 메뉴는 키보드로 쓴다: 열리면 첫 줄이 포커스를 받고, 화살표로 옮기며, Esc로 닫으면 여는 단추로 포커스가 돌아간다.
+  const cardMenu = page.getByRole('button', { name: '로그인 화면 만들기 상태 바꾸기' });
+  await cardMenu.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: '시작' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(cardMenu).toBeFocused();
+  // Tab으로 메뉴 밖으로 나가면 닫힌다.
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: '시작' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   // 책임자 없이 시작하면 이유를 알려 주고 카드는 제자리에 있다.
   await page.getByRole('button', { name: '로그인 화면 만들기 상태 바꾸기' }).click();
@@ -649,6 +674,13 @@ test('달력에서 업무를 다른 날짜로 끌면 마감일이 바뀌고 칸�
   const cell = (day: number) => page.getByRole('gridcell', { name: new RegExp(`^${Number(month.slice(5))}월 ${day}일`) });
   await expect(cell(10).getByRole('link', { name: '배포 준비' })).toBeVisible();
   await expect(page.getByRole('region', { name: '마감 미정' })).toContainText('마감일이 없는 업무가 없습니다');
+  // 달력은 요일 줄과 한 주마다 한 줄로 읽힌다. 줄마다 칸이 일곱 개다.
+  const rows = page.getByRole('grid').getByRole('row');
+  const days = await page.getByRole('grid').getByRole('gridcell').count();
+  expect(days % 7).toBe(0);
+  await expect(rows).toHaveCount(1 + days / 7);
+  await expect(rows.first().getByRole('columnheader')).toHaveCount(7);
+  await expect(rows.nth(1).getByRole('gridcell')).toHaveCount(7);
 
   await cell(10).getByRole('link', { name: '배포 준비' }).dragTo(cell(17));
   await expect(cell(17).getByRole('link', { name: '배포 준비' })).toBeVisible();
@@ -927,6 +959,113 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   expect(bob.errors).toEqual([]);
 });
 
+test('확인 창과 사유 창을 Esc나 취소로 닫으면 창을 연 단추로 포커스가 돌아가고, 오류 문구는 입력의 설명으로 읽힌다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('창 포커스 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  await page.getByLabel('새 업무 제목').fill('창을 여는 업무');
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '창을 여는 업무' }).click();
+
+  // 확인 창: 본문이 창의 설명으로 읽히고, Esc로 닫아도 취소로 닫아도 연 단추로 돌아간다.
+  const remove = page.getByRole('button', { name: '업무 삭제' });
+  await remove.click();
+  const confirm = page.getByRole('dialog', { name: '이 업무를 삭제할까요?' });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toHaveAccessibleDescription(/삭제한 업무는 목록에서 사라지고/);
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await confirm.getByRole('button', { name: '취소' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  // 창은 화면 가장자리와 여백을 둔다.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('heading', { name: '세부 정보' }).click();
+  await remove.click();
+  const narrow = (await confirm.boundingBox())!;
+  expect(narrow.x).toBeGreaterThanOrEqual(16);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(390 - 16);
+  await confirm.getByRole('button', { name: '취소' }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 사유 창: 사유 없이 보내면 오류가 입력의 설명으로 이어지고, 취소로 닫으면 연 단추로 돌아간다.
+  const cancel = page.getByRole('button', { name: '업무 취소' });
+  await cancel.click();
+  const reason = page.getByRole('dialog', { name: '이 업무를 취소할까요?' });
+  await reason.getByRole('button', { name: '업무 취소' }).click();
+  await expect(reason.getByRole('alert')).toContainText('사유를 입력해 주세요');
+  await expect(reason.getByLabel('사유')).toHaveAccessibleDescription('사유를 입력해 주세요');
+  await reason.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(reason).toHaveCount(0);
+  await expect(cancel).toBeFocused();
+
+  // 줄을 바꿔 적은 사유는 알림 줄에서도 줄이 나뉘어 보인다.
+  await cancel.click();
+  await reason.getByLabel('사유').fill('첫째 줄\n둘째 줄');
+  await reason.getByRole('button', { name: '업무 취소' }).click();
+  const note = page.getByRole('note').filter({ hasText: '첫째 줄' });
+  await expect(note).toBeVisible();
+  await expect(note.locator('p')).toHaveCSS('white-space', 'pre-line');
+  expect(errors).toEqual([]);
+});
+
+test('390px 손가락 기기에서 수정 요청하기를 누르면 보내기 단추가 보이고, 요청이 올라가며, 열린 수정 요청 탭이 화면 안에 있다', async ({ browser }) => {
+  const alice = await userPage(browser, 'alice');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'ko-KR' });
+  const bob = await context.newPage();
+  const errors = watchErrors(bob);
+  await signIn(bob, 'bob');
+  await allowCreating(alice.page);
+  const name = unique('모바일 요청 시험');
+  await createProject(alice.page, name);
+  await openMembers(alice.page);
+  await alice.page.getByLabel('계정 코드').fill(await accountCode(bob));
+  await alice.page.getByRole('button', { name: '초대 보내기' }).click();
+  await expect(alice.page.getByRole('region', { name: '보낸 초대' })).toContainText('밥 시험');
+  await bob.reload();
+  await bob.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '수락' }).tap();
+  await expectProject(bob, name);
+  // 좁은 화면에서 글을 감춘 위쪽 줄의 링크도 이름으로 찾는다.
+  await expect(bob.getByRole('link', { name: '내 결정함' })).toBeVisible();
+
+  await alice.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await alice.page.getByRole('button', { name: '업무 등록' }).click();
+  await alice.page.getByLabel('새 업무 제목').fill('모바일에서 고칠 업무');
+  await alice.page.keyboard.press('Enter');
+  await expect(alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' })).toBeVisible();
+
+  await bob.reload();
+  await bob.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' }).tap();
+  await bob.getByRole('button', { name: '수정 요청하기' }).tap();
+  // 세부 정보는 접혀 있어도, 이유를 적는 칸과 보내기 단추가 내용 아래에 보인다.
+  const send = bob.getByRole('button', { name: '수정 요청 보내기' });
+  await expect(send).toBeVisible();
+  await bob.getByLabel('제목', { exact: true }).fill('모바일에서 고친 제목');
+  await bob.getByLabel('요청하는 이유').fill('모바일에서 보냅니다');
+  await send.tap();
+  await expect(bob.getByRole('status')).toContainText('수정을 요청했습니다');
+  await expect(bob.getByRole('region', { name: '수정 요청' })).toContainText('승인 대기');
+  // 보낸 뒤 열린 수정 요청 탭은 옆으로 미는 탭 줄 안에서 화면 안으로 들어와 있다.
+  await expect(bob.getByRole('tab', { name: /수정 요청/ })).toBeInViewport({ ratio: 0.95 });
+
+  // 책임자 쪽: 처리할 요청이 있어 처음부터 열리는 수정 요청 탭도 모바일 폭에서 화면 안에 있다.
+  await alice.page.setViewportSize({ width: 390, height: 844 });
+  await alice.page.reload();
+  await alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' }).click();
+  const tab = alice.page.getByRole('tab', { name: /수정 요청/ });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  // 탭 줄의 아래 선과 겹치는 1px을 빼고 모두 보인다.
+  await expect(tab).toBeInViewport({ ratio: 0.95 });
+  await expect(alice.page.getByRole('region', { name: '수정 요청' })).toContainText('모바일에서 고친 제목');
+  expect(errors).toEqual([]);
+  expect(alice.errors).toEqual([]);
+  await context.close();
+});
+
 test('브라우저 탭에 파비콘이 뜨고, 로고를 누르면 첫 화면으로 간다', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, 'alice');
@@ -1070,6 +1209,8 @@ test('작업 결과에 화면 그림을 붙이고, 눌러서 크게 보고, 뗀�
   await expect(view.getByRole('link', { name: '새 창에서 원본 보기' })).toHaveAttribute('href', /\/api\/v1\/files\//);
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+  // 닫으면 그 그림을 연 단추로 포커스가 돌아간다.
+  await expect(shots.getByRole('button', { name: '지금 화면.png 크게 보기' })).toBeFocused();
 
   // 그림이 아닌 파일은 올리기 전에 이유를 알려 주고 받지 않는다.
   await shots.getByLabel('그림 붙이기').setInputFiles([{ name: '메모.txt', mimeType: 'text/plain', buffer: Buffer.from('글') }]);
@@ -1126,13 +1267,31 @@ test('견본 화면의 요소는 키보드로 쓸 수 있다: 탭은 화살표�
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   await light('Menu').getByRole('menuitemradio', { name: '긴급' }).click();
   await expect(light('Menu').getByRole('menuitemradio', { name: '긴급' })).toHaveAttribute('aria-checked', 'true');
+  // 메뉴: 위아래 화살표로 옮기고 끝에서 처음으로 돈다. Home과 End는 처음과 끝으로 가고, Esc로 닫으면 여는 단추로 포커스가 돌아간다.
+  await expect(light('Menu').getByRole('menuitemradio', { name: '긴급' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(light('Menu').getByRole('menuitemradio', { name: '높음' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(light('Menu').getByRole('menuitem', { name: '삭제' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(light('Menu').getByRole('menuitemradio', { name: '긴급' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(light('Menu').getByRole('menuitem', { name: '삭제' })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(light('Menu').getByRole('menuitemradio', { name: '긴급' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(light('Menu').getByRole('menu')).toHaveCount(0);
+  await expect(more).toBeFocused();
 
   // 대화상자: 열리면 제목으로 찾을 수 있고 Esc로 닫힌다.
   await light('Dialog').getByRole('button', { name: '창 열기' }).click();
   const dialog = page.getByRole('dialog', { name: '업무를 삭제할까요?' });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAccessibleDescription(/삭제하면 되돌릴 수 없습니다/);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await expect(light('Dialog').getByRole('button', { name: '창 열기' })).toBeFocused();
 
   // 잠깐 뜨는 알림은 화면 읽기 프로그램에 상태로 알린다.
   await light('Toast').getByRole('button', { name: '알림 띄우기' }).click();

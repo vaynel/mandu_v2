@@ -53,7 +53,7 @@ export function FrameLink({ icon, label, title, current, trailing, ...rest }: { 
     <a
       className={cx('flex h-ctl-md flex-none items-center gap-2 rounded-md px-2 text-sm font-medium text-text-2 hover:bg-surface hover:text-text current:bg-surface current:text-text current:shadow-card pointer-coarse:h-touch', focusClass)}
       aria-current={current ? 'page' : undefined}
-      aria-label={title}
+      aria-label={title ?? label}
       title={title}
       {...rest}
     >
