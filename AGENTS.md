@@ -16,7 +16,7 @@
 
 ## 1. 적용 범위
 
-- Mandu 개발 중 사람이 작성하거나 AI가 생성·수정하는 프로젝트 문서와 모든 다이어그램에 적용한다.
+- Mandu 개발 중 사람이 작성하거나 AI가 생성하거나 수정하는 프로젝트 문서와 모든 다이어그램에 적용한다.
 - 기존 문서를 수정할 때도 아래 위계와 표기 방식을 유지한다.
 - 기획 문서는 Markdown 원본을 기준으로 관리하며 통합 PDF를 생성하거나 갱신하지 않는다.
 - 인용한 원문과 외부에서 설치한 스킬은 원래 형식을 보존한다.
@@ -42,8 +42,8 @@
 | 시스템 설계 | [AI Orchestrator 설계서](docs/06-AI-Orchestrator-설계서.md) | 실행 상태, 권한 집행과 도구 연동 |
 | 기술 조사 | [Paperclip 재사용 검토서](docs/07-Paperclip-재사용-검토서.md) | AI 팀과 Wiki에서 재사용할 기능, 직접 개발할 부분과 검증 조건 |
 | 시스템 설계 | [Mandu Worker 연동 설계서](docs/08-Mandu-Worker-연동-설계서.md) | 개발 서버 연결, MCP 업무 도구, Hooks 활동 기록과 재접속 |
-| 시스템 설계 | [데이터 모델과 API 설계서](docs/09-데이터-모델과-API-설계서.md) | 실행권과 버전, 출처 계보, 웹·워커·MCP 통신 규약 |
-| 기능 명세 | [프로젝트와 업무 관리 기능 명세서](docs/10-프로젝트와-업무-관리-기능-명세서.md) | 구성원 권한, 칸반·일정, 알림과 핵심 화면 |
+| 시스템 설계 | [데이터 모델과 API 설계서](docs/09-데이터-모델과-API-설계서.md) | 실행권과 버전, 출처 계보, 웹, 워커, MCP 통신 규약 |
+| 기능 명세 | [프로젝트와 업무 관리 기능 명세서](docs/10-프로젝트와-업무-관리-기능-명세서.md) | 구성원 권한, 칸반, 일정, 알림과 핵심 화면 |
 | 개발 계획 | [MVP 개발 계획](docs/11-MVP-개발-계획.md) | 구현 순서, 작업별 선행 조건과 검증 계획 |
 | 공통 | 개발 및 문서 작성 규칙 | 저장소 전반의 작성 및 검증 방법 |
 
@@ -93,6 +93,7 @@
 - 각 장이나 절의 본문은 가급적 3~5줄 이내로 정리한다. 표와 다이어그램은 줄 수에서 제외한다.
 - 의미 단위로 줄을 바꾸고 제목, 목록, 표, 그림 사이에 빈 줄을 둔다.
 - 내용이 길어지면 소제목을 나누고, 비교하기 쉬운 정보는 표로 정리한다.
+- 문서와 화면의 글에 가운뎃점을 쓰지 않는다. 쉼표나 "와", "및" 같은 말로 풀어 쓴다.
 
 ### 4.2 요구사항과 검증 기준
 
@@ -129,6 +130,7 @@
 ### 6.1 문서 검증
 
 - `python3 scripts/toc.py --check`로 README, AGENTS와 docs 아래 Markdown의 목차를 검사한다. GitHub의 푸시와 풀 리퀘스트에서도 같은 검사를 실행한다.
+- `python3 scripts/check_middle_dot.py`로 저장소의 글 파일에 가운뎃점이 남았는지 검사한다. GitHub의 푸시와 풀 리퀘스트에서도 같은 검사를 실행한다.
 - 장과 절의 번호, 표와 그림의 번호, 목차와 문서 간 링크가 실제 대상과 일치하는지 확인한다.
 - 렌더링한 문서에서 줄바꿈, 표, 그림과 설명의 위치를 확인한다.
 
@@ -142,37 +144,37 @@
 
 ### 7.1 스킬 설치와 버전 고정
 
-- 외부에서 가져오는 개발·문서 스킬은 저장소 루트에서 `bash scripts/install-skills.sh`를 실행해 `.agents/skills/`에 설치한다.
+- 외부에서 가져오는 개발과 문서 스킬은 저장소 루트에서 `bash scripts/install-skills.sh`를 실행해 `.agents/skills/`에 설치한다.
 - 설치 스크립트는 모든 스킬을 검토한 Git 커밋 해시에 고정하며, `.agents/skills/`는 `.gitignore`로 제외해 외부 원문을 저장소에 중복 보관하지 않는다.
 - 필요한 스킬이 로컬에 없으면 해당 영역 작업을 시작하기 전에 먼저 설치하고, 설치된 스킬 파일의 원문은 임의로 수정하지 않는다.
 
 ### 7.2 작업별 필수 참고 스킬
 
-- AI는 아래 표의 작업 영역에 해당하는 코드를 작성·수정·검수하기 전에 반드시 해당 스킬의 `.agents/skills/<스킬명>/SKILL.md`를 먼저 읽고 기준을 적용한다.
+- AI는 아래 표의 작업 영역에 해당하는 코드를 작성, 수정하거나 검수하기 전에 반드시 해당 스킬의 `.agents/skills/<스킬명>/SKILL.md`를 먼저 읽고 기준을 적용한다.
 - 기존 `scripts/install-diagram-design.sh`는 `diagram-design` 단독 설치용으로 유지하며, 전체 개발 스킬 일괄 설치에는 `scripts/install-skills.sh`를 사용한다.
 
 *표 3. Mandu 개발과 문서 작업에 필수로 참고할 Git 스킬*
 
 | 스킬명 | GitHub 저장소와 고정 커밋 | 경로 | 필수 참고 시점 |
 | --- | --- | --- | --- |
-| `diagram-design` | [cathrynlavery/diagram-design](https://github.com/cathrynlavery/diagram-design) (`70eafe3b5ab4`) | `skills/diagram-design` | 문서·업무·Wiki 다이어그램 작성, 수정과 검증 |
-| `supabase-postgres-best-practices` | [supabase/agent-skills](https://github.com/supabase/agent-skills) (`c9be0e931b79`) | `skills/supabase-postgres-best-practices` | `packages/db` 스키마, 마이그레이션, 인덱스, RLS 행 보안과 락·쿼리 작성 |
+| `diagram-design` | [cathrynlavery/diagram-design](https://github.com/cathrynlavery/diagram-design) (`70eafe3b5ab4`) | `skills/diagram-design` | 문서, 업무, Wiki 다이어그램의 작성, 수정과 검증 |
+| `supabase-postgres-best-practices` | [supabase/agent-skills](https://github.com/supabase/agent-skills) (`c9be0e931b79`) | `skills/supabase-postgres-best-practices` | `packages/db` 스키마, 마이그레이션, 인덱스, RLS 행 보안, 락과 쿼리 작성 |
 | `mcp-builder` | [anthropics/skills](https://github.com/anthropics/skills) (`c82f95bc9d46`) | `skills/mcp-builder` | `apps/worker`의 `mandu mcp` 도구 구현, 스키마 검증과 오류 응답 설계 |
-| `react-best-practices` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) (`18e8440f8e9e`) | `skills/react-best-practices` | `apps/web`의 React 컴포넌트 구조, 상태·데이터 조회와 렌더링 최적화 |
+| `react-best-practices` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) (`18e8440f8e9e`) | `skills/react-best-practices` | `apps/web`의 React 컴포넌트 구조, 상태, 데이터 조회와 렌더링 최적화 |
 | `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) (`c82f95bc9d46`) | `skills/frontend-design` | 칸반, 업무 상세, 결정함, Wiki 비교 등 핵심 화면 레이아웃과 시각 구현 |
-| `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (`1752d28c1447`) | `.claude/skills/ui-ux-pro-max` | `apps/web`의 UI/UX 디자인 시스템, 정보 구조, 색상·타이포그래피와 상호작용 설계 |
-| `unslop` | [heydamir/unslop](https://github.com/heydamir/unslop) (`7b01aa91a3f0`) | `skills/unslop` | `apps/web` 구현·다듬기 시 AI 생성 티가 나는 상투적 UI 제거, 간격·위계·디테일 마감 |
+| `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (`1752d28c1447`) | `.claude/skills/ui-ux-pro-max` | `apps/web`의 UI/UX 디자인 시스템, 정보 구조, 색상, 타이포그래피와 상호작용 설계 |
+| `unslop` | [heydamir/unslop](https://github.com/heydamir/unslop) (`7b01aa91a3f0`) | `skills/unslop` | `apps/web` 구현하거나 다듬을 때 AI 생성 티가 나는 상투적 UI 제거, 간격, 위계, 디테일 마감 |
 | `web-design-guidelines` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) (`18e8440f8e9e`) | `skills/web-design-guidelines` | `apps/web` 구현 후 접근성, 키보드 이동, 포커스 상태와 UX 점검 |
 | `webapp-testing` | [anthropics/skills](https://github.com/anthropics/skills) (`c82f95bc9d46`) | `skills/webapp-testing` | `tests/acceptance`의 Playwright 기반 로컬 웹 앱 동작과 인수 시나리오 검증 |
-| `security-best-practices` | [openai/skills](https://github.com/openai/skills) (`49f948faa925`) | `skills/.curated/security-best-practices` | `apps/api`·`apps/web`·`apps/worker`의 인증, 권한, 파일 스트리밍과 입력 검증 리뷰 |
-| `security-threat-model` | [openai/skills](https://github.com/openai/skills) (`49f948faa925`) | `skills/.curated/security-threat-model` | Keycloak·RLS·mTLS 워커·OpenBao·AI 도구 간 신뢰 경계와 공격 경로 위협 모델링 |
-| `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (`ff8913ca9000`) | `skills/security-audit` | 마일스톤 완료 시 `apps/api`·`apps/worker`·`apps/renderer` 코드베이스 종합 보안 감사 |
-| `differential-review` | [trailofbits/skills](https://github.com/trailofbits/skills) (`c8b882174a4a`) | `plugins/differential-review/skills/differential-review` | 인증·권한·실행권·파일 서빙 변경 PR의 보안 회귀 집중 리뷰 |
-| `owasp-security` | [agamm/claude-code-owasp](https://github.com/agamm/claude-code-owasp) (`1ae29cb22518`) | `.claude/skills/owasp-security` | OWASP Top 10:2025·ASVS 5.0 및 LLM·에이전트 프롬프트 인젝션·권한 우회 점검 |
+| `security-best-practices` | [openai/skills](https://github.com/openai/skills) (`49f948faa925`) | `skills/.curated/security-best-practices` | `apps/api`, `apps/web`, `apps/worker`의 인증, 권한, 파일 스트리밍과 입력 검증 리뷰 |
+| `security-threat-model` | [openai/skills](https://github.com/openai/skills) (`49f948faa925`) | `skills/.curated/security-threat-model` | Keycloak, RLS, mTLS 워커, OpenBao, AI 도구 간 신뢰 경계와 공격 경로 위협 모델링 |
+| `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (`ff8913ca9000`) | `skills/security-audit` | 마일스톤 완료 시 `apps/api`, `apps/worker`, `apps/renderer` 코드베이스 종합 보안 감사 |
+| `differential-review` | [trailofbits/skills](https://github.com/trailofbits/skills) (`c8b882174a4a`) | `plugins/differential-review/skills/differential-review` | 인증, 권한, 실행권과 파일 서빙 변경 PR의 보안 회귀 집중 리뷰 |
+| `owasp-security` | [agamm/claude-code-owasp](https://github.com/agamm/claude-code-owasp) (`1ae29cb22518`) | `.claude/skills/owasp-security` | OWASP Top 10:2025, ASVS 5.0 및 LLM과 에이전트의 프롬프트 인젝션, 권한 우회 점검 |
 
 ### 7.3 적용 우선순위
 
-- 외부 스킬의 지침이 Mandu의 [설계 문서](README.md#2-문서-안내), 보안·권한 정책 또는 본 규칙과 충돌하면 **Mandu 문서와 본 규칙을 우선**한다.
+- 외부 스킬의 지침이 Mandu의 [설계 문서](README.md#2-문서-안내), 보안과 권한 정책 또는 본 규칙과 충돌하면 **Mandu 문서와 본 규칙을 우선**한다.
 - Mandu는 React + Vite, Fastify, 자체 호스팅 PostgreSQL을 사용하므로 Next.js나 호스팅 전용 기능처럼 스택이 다른 항목은 제외하고 공통 원칙만 적용한다.
 - 스킬 커밋을 올릴 때는 변경 내용을 확인한 뒤 `scripts/install-skills.sh`와 표 3의 커밋 해시를 함께 갱신한다.
 
@@ -182,7 +184,7 @@
 
 - AI가 올린 PR은 아래를 모두 만족하면 검수가 끝난 것으로 본다.
 - 로컬에서 `npm run typecheck`, `npm test`, `npm run test:acceptance`가 통과하고 GitHub의 CI가 모두 통과
-- 화면을 바꿨으면 바뀐 화면을 렌더링해 확인. 인증·권한·실행권·파일 서빙을 바꿨으면 [표 3](#72-작업별-필수-참고-스킬)의 보안 스킬로 점검한 결과를 반영
+- 화면을 바꿨으면 바뀐 화면을 렌더링해 확인. 인증, 권한, 실행권과 파일 서빙을 바꿨으면 [표 3](#72-작업별-필수-참고-스킬)의 보안 스킬로 점검한 결과를 반영
 - 시험이 실패하거나 확인하지 못한 항목이 있으면 검수 완료가 아니며, 그 내용을 사용자에게 보고
 
 ### 8.2 병합과 배포 순서
@@ -190,11 +192,11 @@
 - 검수가 끝난 PR은 AI가 사용자에게 다시 묻지 않고 `main`에 병합하고 개발 서버(dev2)에 배포한다.
 - 배포는 `main`에 병합한 뒤 `main`에서만 한다. 병합하지 않은 브랜치는 배포하지 않으며 `infra/dev-host/dev-host.sh setup`도 다른 브랜치에서는 거절
 - 다른 PR 위에 쌓은 PR은 아래 PR을 먼저 병합하고 대상 브랜치가 `main`인지 확인한 뒤 병합
-- 배포한 뒤 API 상태와 화면 파일 응답을 확인하고, 병합·배포한 내용과 확인하지 못한 것을 사용자에게 보고
+- 배포한 뒤 API 상태와 화면 파일 응답을 확인하고, 병합하고 배포한 내용과 확인하지 못한 것을 사용자에게 보고
 - 되돌리기 어려운 작업(데이터 삭제, 운영 설정이나 비밀값 변경, 강제 푸시)은 이 규칙에 포함하지 않으며 먼저 사용자에게 확인
 
 ### 8.3 업무 기록
 
-- 하는 일은 개발 서버의 "만두 개발" 프로젝트에 업무로 등록하고, 시작·리뷰·완료에 맞춰 단계를 옮긴다.
+- 하는 일은 개발 서버의 "만두 개발" 프로젝트에 업무로 등록하고, 시작, 리뷰, 완료에 맞춰 단계를 옮긴다.
 - 사용자가 정한 우선순위와 순서를 업무에 반영하고, 새로 정해진 일은 등록한 뒤 시작
 

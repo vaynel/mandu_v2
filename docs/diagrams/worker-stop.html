@@ -67,7 +67,7 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">MANDU V2 · 그림 2 · SEQUENCE</p>
+    <p class="eyebrow">MANDU V2 / 그림 2 / SEQUENCE</p>
     <h1>중지 응답 유실 시 자동 실행 종료 절차</h1>
     <div class="diagram-container" tabindex="0" role="region" aria-label="다이어그램">
       <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="worker-stop-title worker-stop-desc">
@@ -104,15 +104,15 @@
         <rect x="28" y="124" width="904" height="56" rx="6" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1"/>
         <text x="480" y="159" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="500" fill="#2d3142" text-anchor="middle">서버가 중지를 기록하고 실행권을 회수했지만 롱 폴링 응답이 워커에 도착하지 않음</text>
         <path d="M476 226 H140" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
-        <text x="308" y="216" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">별도 HTTPS 요청 · 실행권 갱신</text>
+        <text x="308" y="216" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">별도 HTTPS 요청: 실행권 갱신</text>
         <path d="M138 278 H474" stroke="#bf4520" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
-        <text x="306" y="268" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="600" fill="#bf4520" text-anchor="middle">중지 확인 · 실행권 갱신 거부</text>
+        <text x="306" y="268" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="600" fill="#bf4520" text-anchor="middle">중지 확인, 실행권 갱신 거부</text>
         <path d="M484 338 H820" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
-        <text x="652" y="328" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">신규 호출 차단 · 하위 작업까지 중지</text>
+        <text x="652" y="328" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">신규 호출 차단, 하위 작업까지 중지</text>
         <path d="M822 396 H486" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <text x="654" y="386" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">프로세스 종료 확인</text>
         <path d="M476 452 H140" stroke="#4f5d75" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
-        <text x="308" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">HTTPS · 실행 번호와 종료 근거 제출</text>
+        <text x="308" y="442" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">HTTPS: 실행 번호와 종료 근거 제출</text>
         <path d="M138 506 H474" stroke="#4f5d75" stroke-width="2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <text x="306" y="496" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">종료 기록 저장 확인</text>
         <text x="480" y="576" font-family="'Geist', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="500" fill="#4f5d75" text-anchor="middle">갱신 응답도 없으면 실행권 만료 시 작업을 중지합니다. 종료가 확인되기 전에는 재배정하지 않습니다.</text>

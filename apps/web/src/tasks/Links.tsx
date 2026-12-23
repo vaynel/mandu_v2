@@ -7,7 +7,7 @@ import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
 
 /**
- * 선행·후속 업무. 선행 업무가 모두 끝나야 이 업무를 시작할 수 있다.
+ * 선행과 후속 업무. 선행 업무가 모두 끝나야 이 업무를 시작할 수 있다.
  * 왼쪽에서 오른쪽으로 먼저 끝나야 하는 업무, 이 업무, 이 업무를 기다리는 업무를 놓는다.
  */
 export function Links({

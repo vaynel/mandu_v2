@@ -1,5 +1,5 @@
 /* Mandu 시안 — 토큰과 화면 스타일
-   방향: 중립 회색 바탕, 주황은 "사람 차례"에만 사용, 단계는 노선(직전·현재·다음)으로 표시 */
+   방향: 중립 회색 바탕, 주황은 "사람 차례"에만 사용, 단계는 노선(직전, 현재, 다음)으로 표시 */
 
 :root {
   --bg: #f6f6f7;
@@ -229,7 +229,7 @@ kbd { font: 500 11px/1 var(--mono); color: var(--text-3); padding: 4px 6px; bord
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: var(--r-3); background: var(--text); color: #fff; font-size: 13px; box-shadow: var(--shadow-2); opacity: 0; transform: translate(-50%, 8px); pointer-events: none; transition: opacity 180ms var(--ease), transform 180ms var(--ease); }
 .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- 단계 노선: 직전 · 현재 · 다음 ---------- */
+/* ---------- 단계 노선: 직전, 현재, 다음 ---------- */
 
 .track { display: flex; margin-top: 12px; }
 .track li { position: relative; flex: 1 1 0; min-width: 0; padding: 16px 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -401,7 +401,7 @@ kbd { font: 500 11px/1 var(--mono); color: var(--text-3); padding: 4px 6px; bord
 .fl-node--blocked .fl-label { fill: var(--text-2); }
 
 
-/* 플로차트: 사각형은 작업, 마름모는 판단(리뷰·승인), 위로 도는 점선은 수정 요청·반려 시 돌아가는 단계 */
+/* 플로차트: 사각형은 작업, 마름모는 판단(리뷰, 승인), 위로 도는 점선은 수정 요청이나 반려 시 돌아가는 단계 */
 .fc-edge { fill: none; stroke-width: 1.5; }
 .fc-edge--done { stroke: #3f3f46; }
 .fc-edge--next { stroke: #a0a0aa; stroke-dasharray: 4 4; }
@@ -1017,7 +1017,7 @@ body.bare .main { min-height: 100dvh; overflow: visible; }
 
 /* ==========================================================================
    깊이감: 바탕(메뉴와 상단) → 본문 판 → 카드와 패널 → 떠 있는 창, 네 층으로 쌓는다.
-   그림자는 가까운 것(윤곽)과 먼 것(번짐)을 겹쳐 쓴다. 색은 사람·상태·유형을 구분하는 데만 쓴다.
+   그림자는 가까운 것(윤곽)과 먼 것(번짐)을 겹쳐 쓴다. 색은 사람, 상태, 유형을 구분하는 데만 쓴다.
    ========================================================================== */
 
 :root {
@@ -1268,7 +1268,7 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
   .viz { min-width: 600px; }
 }
 
-/* ---------- 보완: 직접 답변 · 메모/반려 · 인라인 편집 · 일반 업무 접기 ---------- */
+/* ---------- 보완: 직접 답변, 메모/반려, 인라인 편집, 일반 업무 접기 ---------- */
 
 .answer__mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .answer__mode label { position: relative; display: inline-flex; cursor: pointer; }
@@ -1342,7 +1342,7 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .langsw--float { position: fixed; top: 12px; right: 64px; z-index: 20; }
 @media (max-width: 900px) { .langsw { display: none; } .langsw--float { display: inline-flex; right: 16px; } }
 
-/* 선행·후속 업무: 왼쪽에서 오른쪽으로 먼저 끝나야 하는 업무, 이 업무, 기다리는 업무. */
+/* 선행과 후속 업무: 왼쪽에서 오른쪽으로 먼저 끝나야 하는 업무, 이 업무, 기다리는 업무. */
 .links { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 12px; }
 .links__col h4 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .links__arrow { margin-top: 38px; color: var(--text-3); }
@@ -1386,7 +1386,7 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .infonote--stop { background: var(--stop-bg); color: var(--stop); }
 .leave { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* 업무 상세: 왼쪽은 내용과 진행, 오른쪽은 담당·일정·관리. 길어지는 내용은 탭으로 나눈다. */
+/* 업무 상세: 왼쪽은 내용과 진행, 오른쪽은 담당, 일정, 관리. 길어지는 내용은 탭으로 나눈다. */
 .tasklayout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 24px; }
 .tasklayout__side { position: sticky; top: 16px; display: grid; gap: 16px; }
 .tasklayout__side .formpanel { margin-top: 0; }
@@ -1404,7 +1404,7 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .tabs__tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--r-2); }
 .tabs__count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--raised); font-size: 12px; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-2); }
 .tabs__count.is-alert { background: var(--turn-bg); color: var(--turn-ink); }
-/* 좁은 화면: 읽는 것(흐름도, 탭)이 먼저, 고치는 입력란(담당·일정)은 그 뒤에 둔다. */
+/* 좁은 화면: 읽는 것(흐름도, 탭)이 먼저, 고치는 입력란(담당, 일정)은 그 뒤에 둔다. */
 @media (max-width: 1080px) {
   .tasklayout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   /* 좁은 화면: 세부 정보는 흐름도 위에 값 한 줄로 두고, 누르면 입력란을 펼친다. */
@@ -1521,7 +1521,7 @@ button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-of
   .statuspick__item { flex: none; height: 44px; }
 }
 
-/* 업무의 글을 읽는 화면. 한 줄이 너무 길어지지 않게 폭을 잡고, 소제목·목록·자료를 구분한다. */
+/* 업무의 글을 읽는 화면. 한 줄이 너무 길어지지 않게 폭을 잡고, 소제목, 목록, 자료를 구분한다. */
 .panel__action { margin-left: auto; }
 .readout { display: grid; gap: 24px; }
 .readout__part > h4 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); }

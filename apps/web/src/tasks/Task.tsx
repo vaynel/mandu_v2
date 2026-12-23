@@ -244,7 +244,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         {task.createdBy === null ? null : t('task.meta', { name: task.createdBy.displayName, date: date(task.createdAt) })}
         {task.parent === null ? null : (
           <>
-            {' · '}
+            {', '}
             {t('task.parent')}:{' '}
             <a href={`/projects/${project.id}/tasks/${task.parent.id}`} onClick={onLinkClick}>
               {task.parent.title}
@@ -252,7 +252,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           </>
         )}
       </p>
-      {/* 무엇 때문에 멈춰 있는지. 누르면 그 탭이 열린다. 책임자·마감·우선순위는 세부 정보 칸 한 곳에만 둔다. */}
+      {/* 무엇 때문에 멈춰 있는지. 누르면 그 탭이 열린다. 책임자, 마감, 우선순위는 세부 정보 칸 한 곳에만 둔다. */}
       {openRequests + waitingOn + task.subtasks.open === 0 ? null : (
         <p className="taskwait">
           <span className="taskwait__label">{t('task.facts.waiting')}</span>

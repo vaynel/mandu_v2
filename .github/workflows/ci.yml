@@ -31,6 +31,8 @@ jobs:
         with:
           version: '0.13.1'
           enable-cache: false
+      - name: 가운뎃점 검사
+        run: python3 scripts/check_middle_dot.py
       - run: npm ci
       - name: 공유 스키마와 예시 검사 (Python)
         run: uv run scripts/check_contracts.py

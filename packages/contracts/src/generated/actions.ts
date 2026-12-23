@@ -1,5 +1,5 @@
 // 자동 생성 파일. 직접 고치지 않는다.
-// 원본: docs/contracts/mandu-v1.schema.json · 생성: npm run generate
+// 원본: docs/contracts/mandu-v1.schema.json, 생성: npm run generate
 
 /** 요청으로 보낼 수 있는 동작. 순서는 스키마의 정의 순서와 같다. */
 export const REQUEST_ACTIONS = [
