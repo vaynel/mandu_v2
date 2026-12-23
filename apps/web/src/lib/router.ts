@@ -55,6 +55,7 @@ export type Route =
   | { page: 'settings' }
   | { page: 'decisions' }
   | { page: 'search' }
+  | { page: 'guide' }
   | { page: 'project'; id: string; view: ProjectView }
   | { page: 'task'; id: string; taskId: string }
   | { page: 'not-found' };
@@ -65,6 +66,7 @@ const SECTIONS = new Set(['list', 'calendar', 'dashboard', 'team', 'wiki', 'sett
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '/projects') return { page: 'projects' };
   if (path === '/settings' || path === '/decisions' || path === '/search') return { page: path.slice(1) as 'settings' | 'decisions' | 'search' };
+  if (path === '/guide') return { page: 'guide' };
   const [, root, project, section, item, ...rest] = path.replace(/\/+$/, '').split('/');
   if (root !== 'projects' || project === undefined || !UUID.test(project) || rest.length > 0) return { page: 'not-found' };
   if (section === undefined) return { page: 'project', id: project, view: 'board' };

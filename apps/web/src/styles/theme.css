@@ -1,0 +1,177 @@
+/* 디자인 가이드의 값. 화면에서 쓰는 색, 여백, 글자, 모서리, 그림자, 화면 폭 기준은 이 파일에만 적는다.
+   색은 light-dark(밝은 값, 어두운 값)로 적는다. docs/12-디자인-가이드.md의 값 표는 이 파일에서 만들어 낸다. */
+
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+/* 옛 화면의 클래스 이름(table, filter 등)이 Tailwind의 것과 겹치지 않게, 옮긴 폴더만 읽는다. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../ui";
+@source "../guide";
+
+/* 옛 화면(mandu.css)은 밝은 화면만 있다. 화면을 모두 옮길 때까지 어두운 값은 data-theme을 붙인 곳에서만 쓴다. */
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  /* Tailwind의 기본값을 모두 지운다. 아래에 적은 것만 쓸 수 있다. */
+  --color-*: initial;
+  --spacing-*: initial;
+  --spacing: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --leading-*: initial;
+  --tracking-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --blur-*: initial;
+  --breakpoint-*: initial;
+  --container-*: initial;
+  --ease-*: initial;
+  --animate-*: initial;
+  --perspective-*: initial;
+  --aspect-*: initial;
+
+  /* 색: 바탕 */
+  --color-chrome: light-dark(#e9ebf0, #0e0e10);
+  --color-bg: light-dark(#f6f7f9, #151518);
+  --color-surface: light-dark(#ffffff, #1d1d21);
+  --color-tray: light-dark(#eceef2, #19191c);
+  --color-sunken: light-dark(#f1f2f5, #121214);
+  --color-raised: light-dark(#e9ebef, #2a2a30);
+  --color-inverse: light-dark(#18181b, #f2f2f4);
+
+  /* 색: 선 */
+  --color-line: light-dark(rgb(24 24 27 / 0.09), rgb(255 255 255 / 0.1));
+  --color-line-strong: light-dark(rgb(24 24 27 / 0.18), rgb(255 255 255 / 0.2));
+
+  /* 색: 글자 */
+  --color-text: light-dark(#18181b, #f2f2f4);
+  --color-text-2: light-dark(#4b4b55, #b9b9c2);
+  --color-text-3: light-dark(#696974, #9494a0);
+  --color-mark: light-dark(#a0a0aa, #5c5c66);
+  --color-on-inverse: light-dark(#ffffff, #18181b);
+  --color-on-fill: light-dark(#ffffff, #ffffff);
+
+  /* 색: 사람 차례 */
+  --color-turn: light-dark(#e8590c, #ff7a2f);
+  --color-turn-fill: light-dark(#c2410c, #c2410c);
+  --color-turn-ink: light-dark(#c2410c, #ff9354);
+  --color-turn-bg: light-dark(#fff3ea, #2e1c12);
+  --color-turn-line: light-dark(rgb(194 65 12 / 0.3), rgb(255 147 84 / 0.35));
+
+  /* 색: 정상과 멈춤 */
+  --color-ok: light-dark(#15803d, #4cc27a);
+  --color-ok-bg: light-dark(#ecf6ef, #12261a);
+  --color-stop: light-dark(#b91c1c, #f87171);
+  --color-stop-bg: light-dark(#fcefee, #2d1616);
+
+  /* 색: 링크와 포커스 */
+  --color-link: light-dark(#2563eb, #7aa5ff);
+
+  /* 색: 업무 상태 */
+  --color-st-todo: light-dark(#9a9aa6, #7d7d89);
+  --color-st-doing: light-dark(#2f6fed, #7aa5ff);
+  --color-st-review: light-dark(#7c4ddb, #a98bf2);
+  --color-st-done: light-dark(#1a8a47, #4cc27a);
+
+  /* 색: 우선순위 */
+  --color-pri-urgent: light-dark(#b91c1c, #f87171);
+  --color-pri-high: light-dark(#e8590c, #ff7a2f);
+  --color-pri-low: light-dark(#b4b4bd, #5c5c66);
+
+  /* 색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지. 바탕과 그 위의 글자를 짝으로 쓴다 */
+  --color-tint-violet: light-dark(#e9e3fb, #2b2247);
+  --color-tint-violet-ink: light-dark(#5530b8, #bda8f5);
+  --color-tint-blue: light-dark(#dbe8fd, #1a2a4a);
+  --color-tint-blue-ink: light-dark(#1c4fb5, #9dbcf8);
+  --color-tint-teal: light-dark(#d3f1ea, #12302b);
+  --color-tint-teal-ink: light-dark(#0f6a5c, #7fd6c5);
+  --color-tint-pink: light-dark(#fbe3ee, #3a1a29);
+  --color-tint-pink-ink: light-dark(#a3215f, #f2a0c4);
+  --color-tint-green: light-dark(#dcf3e3, #15301f);
+  --color-tint-green-ink: light-dark(#166534, #8fd9a8);
+  --color-tint-lime: light-dark(#e6f3d2, #25300f);
+  --color-tint-lime-ink: light-dark(#476a12, #b9d77f);
+  --color-tint-yellow: light-dark(#f8eec4, #33290b);
+  --color-tint-yellow-ink: light-dark(#7a5a0a, #e2c45e);
+  --color-tint-slate: light-dark(#e1e5ee, #262b36);
+  --color-tint-slate-ink: light-dark(#37445c, #b3bdd0);
+
+  /* 여백 */
+  --spacing-0: 0px;
+  --spacing-px: 1px;
+  --spacing-0\.5: 2px;
+  --spacing-1: 4px;
+  --spacing-1\.5: 6px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 20px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-10: 40px;
+  --spacing-12: 48px;
+  --spacing-16: 64px;
+
+  /* 누르는 요소의 높이. touch는 모바일에서 누르는 영역의 최소 크기 */
+  --spacing-ctl-xs: 24px;
+  --spacing-ctl-sm: 28px;
+  --spacing-ctl-md: 32px;
+  --spacing-ctl-lg: 36px;
+  --spacing-touch: 44px;
+
+  /* 글자 */
+  --font-sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --text-display: 40px;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.4;
+  --leading-normal: 1.55;
+
+  /* 모서리 */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* 그림자: 가는 선, 카드, 올림, 떠 있는 것 */
+  --shadow-line: inset 0 0 0 1px var(--color-line);
+  --shadow-line-strong: inset 0 0 0 1px var(--color-line-strong);
+  --shadow-card: 0 0 0 1px light-dark(rgb(24 24 27 / 0.07), rgb(255 255 255 / 0.08)), 0 1px 2px rgb(24 24 27 / 0.05), 0 3px 8px -3px rgb(24 24 27 / 0.08);
+  --shadow-up: 0 0 0 1px light-dark(rgb(24 24 27 / 0.09), rgb(255 255 255 / 0.12)), 0 2px 4px rgb(24 24 27 / 0.06), 0 10px 20px -6px rgb(24 24 27 / 0.14);
+  --shadow-float: 0 0 0 1px light-dark(rgb(24 24 27 / 0.08), rgb(255 255 255 / 0.12)), 0 4px 8px -2px rgb(24 24 27 / 0.08), 0 20px 40px -8px rgb(24 24 27 / 0.2);
+
+  /* 화면 폭 기준. 이 폭 이상일 때 적용한다 */
+  --breakpoint-sm: 760px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1180px;
+
+  /* 글과 창의 폭 */
+  --container-prose: 720px;
+  --container-dialog: 480px;
+  --container-page: 1200px;
+
+  /* 움직임 */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

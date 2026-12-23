@@ -37,6 +37,8 @@ jobs:
       - name: 보관한 생성물이 스키마와 같은지 검사
         run: npm run generate:check
       - run: npm run typecheck
+      - name: 디자인 가이드 검사
+        run: npm run lint:design
       - run: npm test
       - run: npm run build
       - name: 화면 시험용 브라우저 설치

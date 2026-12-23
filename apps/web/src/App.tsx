@@ -4,6 +4,7 @@ import { api, ApiError } from './lib/api.js';
 import { I18nProvider, useI18n } from './lib/i18n.js';
 import type { MessageKey } from './lib/messages.js';
 import { matchRoute, navItemOf, onLinkClick, usePath } from './lib/router.js';
+import { Guide } from './guide/Guide.js';
 import { Login } from './Login.js';
 import { ProjectScope } from './projects/ProjectLayout.js';
 import { ProjectSettings } from './projects/ProjectSettings.js';
@@ -31,6 +32,8 @@ function Screens() {
 
   const me = result.data;
   const route = matchRoute(path);
+  // 견본 화면은 옛 스타일의 앱 틀 없이 새 값만으로 그린다.
+  if (route.page === 'guide') return <Guide />;
 
   const projectId = route.page === 'project' || route.page === 'task' ? route.id : null;
   const top = route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;

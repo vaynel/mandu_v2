@@ -14,6 +14,8 @@
     "generate": "npm run generate --workspaces --if-present",
     "generate:check": "npm run generate:check --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "design": "node scripts/design.mjs",
+    "lint:design": "node scripts/design.mjs --check && oxlint --deny-warnings apps/web/src",
     "pretest": "npm run generate",
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
@@ -24,6 +26,8 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "eslint-plugin-better-tailwindcss": "4.12.0",
+    "oxlint": "1.99.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },

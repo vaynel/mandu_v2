@@ -26,6 +26,10 @@ describe('matchRoute', () => {
     expect(matchRoute('/settings')).toEqual({ page: 'settings' });
   });
 
+  it('디자인 가이드의 견본 화면은 프로젝트 밖의 주소다', () => {
+    expect(matchRoute('/guide')).toEqual({ page: 'guide' });
+  });
+
   it('화면마다 왼쪽 메뉴의 어느 항목에 속하는지 정해진다', () => {
     expect(navItemOf(matchRoute(`/projects/${P}`))).toBe('tasks');
     expect(navItemOf(matchRoute(`/projects/${P}/list`))).toBe('tasks');
