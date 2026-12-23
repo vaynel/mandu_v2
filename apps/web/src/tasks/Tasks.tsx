@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, List, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, ChevronsUp, ChevronUp, Columns3, Ellipsis, Hourglass, List, ListTree, type LucideIcon, MessageSquare, Pause, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
@@ -12,6 +12,22 @@ import { Track, useActionText } from './steps.js';
 
 // 시안의 상태 점 색 이름. 진행 중만 이름이 다르다.
 const DOT: Record<Movable, string> = { todo: 'todo', active: 'doing', review: 'review', done: 'done' };
+// 우선순위의 그림. 위로 두 겹은 긴급, 한 겹은 높음, 아래는 낮음. 보통은 그리지 않는다.
+const PRIORITY_ICON: Record<TaskCard['priority'], LucideIcon | null> = { urgent: ChevronsUp, high: ChevronUp, normal: null, low: ChevronDown };
+
+/** 날짜를 카드에 들어가는 짧은 모양(월/일)으로 바꾼다. */
+const shortDate = (value: string) => `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}`;
+
+/** 카드에 보일 기간. 끝난 업무는 끝난 날, 지연이면 며칠 지연인지, 그 밖에는 시작일과 마감일. */
+function periodOf(task: TaskCard, today: string, t: (key: MessageKey, values?: Record<string, string | number>) => string): { text: string; late: boolean } {
+  if (task.status === 'done' && task.closedAt !== null) return { text: t('task.closed.done', { date: shortDate(task.closedAt) }), late: false };
+  const open = task.status !== 'done' && task.status !== 'canceled';
+  if (open && task.due !== null && daysLate(task.due, today) > 0) return { text: t('task.due.late', { days: daysLate(task.due, today) }), late: true };
+  if (task.start !== null && task.due !== null) return { text: `${shortDate(task.start)} ~ ${shortDate(task.due)}`, late: false };
+  if (task.due !== null) return { text: open && task.due === today ? t('task.due.today') : t('card.period.due', { date: shortDate(task.due) }), late: false };
+  if (task.start !== null) return { text: t('card.period.start', { date: shortDate(task.start) }), late: false };
+  return { text: t('card.period.none'), late: false };
+}
 
 /** 동작 하나를 서버에 보낼 변경으로 바꾼다. */
 export function changeOf(action: Action): { status: 'todo' | 'active' } | { step: 'next' | 'back' } {
@@ -346,11 +362,8 @@ function Card({
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
   const [subsOpen, setSubsOpen] = useState(false);
-  // 급한 순서: 보류 중 → 수정 요청 → 끝나지 않은 선행 업무.
-  const alerts: Array<{ text: string; tone: 'stop' | 'turn' | 'idle' }> = [];
-  if (task.onHold) alerts.push({ text: t('task.hold.badge'), tone: 'stop' });
-  if (task.openRequests > 0) alerts.push({ text: t('requests.open', { count: task.openRequests }), tone: 'turn' });
-  if (task.waitingOn > 0 && task.status === 'todo') alerts.push({ text: t('task.links.waiting', { count: task.waitingOn }), tone: 'idle' });
+  const PriorityIcon = PRIORITY_ICON[task.priority];
+  const period = periodOf(task, today, t);
   return (
     <article
       className="card"
@@ -363,46 +376,69 @@ function Card({
       }}
     >
       <h3 className="card__title">
+        {/* 우선순위는 글자 대신 색이 있는 그림으로 보여 준다. 보통은 그리지 않는다. */}
+        {PriorityIcon === null ? null : (
+          <span className={`card__pri card__pri--${task.priority}`} title={t(`priority.${task.priority}` as MessageKey)}>
+            <PriorityIcon className="ic" aria-hidden="true" />
+            <span className="sr">{t('card.priority', { priority: t(`priority.${task.priority}` as MessageKey) })}: </span>
+          </span>
+        )}
         <a href={href} onClick={onLinkClick}>
           {task.title}
         </a>
       </h3>
       {actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
       <Track task={task} />
-      {/* 알림 한 줄: 가장 급한 것 하나만 글로, 나머지는 개수로. 알릴 것이 없어도 줄의 자리는 남겨 카드마다 높이를 맞춘다. */}
-      <div className="card__alert">
-        {alerts[0] === undefined ? null : (
-          <span className={`card__alerttext card__alerttext--${alerts[0].tone}`}>
-            {alerts[0].text}
-            {alerts.length > 1 ? <span className="card__more"> {t('card.alerts.more', { count: alerts.length - 1 })}</span> : null}
-          </span>
-        )}
+      {/* 정보 한 줄. 순서는 늘 같다: 기간 → 하위 업무 → 알림 → 담당자. 없는 것은 그리지 않는다. */}
+      <div className="card__info">
+        <span className={`card__period${period.late ? ' is-late' : ''}`}>
+          <CalendarDays className="ic" aria-hidden="true" />
+          {period.text}
+        </span>
         {task.subtasks.total > 0 ? (
-          <button className="card__substoggle" type="button" aria-expanded={subsOpen} onClick={() => setSubsOpen((current) => !current)}>
-            <ChevronRight className="ic" aria-hidden="true" />
-            {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
+          <button className="card__chip card__chip--button" type="button" aria-expanded={subsOpen} onClick={() => setSubsOpen((current) => !current)}>
+            <ListTree className="ic" aria-hidden="true" />
+            <span className="sr">{t('card.subtasks')} </span>
+            {task.subtasks.total - task.subtasks.open}/{task.subtasks.total}
           </button>
         ) : null}
-      </div>
-      {/* 책임자는 왼쪽, 우선순위·리뷰 필수·마감은 오른쪽의 정해진 칸. 값이 없어도 칸은 남는다. */}
-      <div className="card__foot">
-        {task.owner === null ? <span className="card__unset">{t('task.owner.none')}</span> : <Owner task={task} />}
-        <span className="card__slot card__slot--pri">
-          {task.priority === 'normal' ? null : (
-            <span className={`pri pri--${task.priority === 'low' ? 'normal' : task.priority}`}>{t(`priority.${task.priority}` as MessageKey)}</span>
-          )}
-        </span>
-        <span className="card__slot card__slot--review">
-          {task.reviewRequired ? (
-            <span title={t('task.reviewRequired')}>
-              <ShieldCheck className="ic" aria-hidden="true" />
-              <span className="sr">{t('task.reviewRequired')}</span>
-            </span>
-          ) : null}
-        </span>
-        <span className="card__slot card__slot--due">
-          <Due task={task} today={today} quiet />
-        </span>
+        {task.onHold ? (
+          <span className="card__chip card__chip--stop" title={t('task.hold.badge')}>
+            <Pause className="ic" aria-hidden="true" />
+            <span className="sr">{t('task.hold.badge')}</span>
+          </span>
+        ) : null}
+        {task.openRequests > 0 ? (
+          <span className="card__chip card__chip--turn" title={t('requests.open', { count: task.openRequests })}>
+            <MessageSquare className="ic" aria-hidden="true" />
+            <span className="sr">{t('requests.open', { count: task.openRequests })}</span>
+            <span aria-hidden="true">{task.openRequests}</span>
+          </span>
+        ) : null}
+        {task.waitingOn > 0 && task.status === 'todo' ? (
+          <span className="card__chip" title={t('task.links.waiting', { count: task.waitingOn })}>
+            <Hourglass className="ic" aria-hidden="true" />
+            <span className="sr">{t('task.links.waiting', { count: task.waitingOn })}</span>
+            <span aria-hidden="true">{task.waitingOn}</span>
+          </span>
+        ) : null}
+        {task.reviewRequired ? (
+          <span className="card__chip" title={t('task.reviewRequired')}>
+            <ShieldCheck className="ic" aria-hidden="true" />
+            <span className="sr">{t('task.reviewRequired')}</span>
+          </span>
+        ) : null}
+        {/* 담당자는 이름 첫 글자만. 전체 이름은 마우스를 올리거나 상세에서 본다. */}
+        {task.owner === null ? (
+          <span className="av av--none card__owner" title={t('task.owner.none')}>
+            <span className="sr">{t('task.owner.none')}</span>
+          </span>
+        ) : (
+          <span className="av card__owner" title={task.owner.displayName}>
+            <span aria-hidden="true">{initial(task.owner.displayName)}</span>
+            <span className="sr">{task.owner.displayName}</span>
+          </span>
+        )}
       </div>
       {/* 상위 업무를 열지 않고도 하위 업무와 그 상태를 볼 수 있게 카드 아래로 펼친다. */}
       {subsOpen && task.subtasks.total > 0 ? (
