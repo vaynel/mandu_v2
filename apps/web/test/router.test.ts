@@ -13,10 +13,11 @@ describe('matchRoute', () => {
   it('프로젝트 주소는 업무 칸반으로 열리고, 왼쪽 메뉴의 항목마다 주소가 있다', () => {
     expect(matchRoute(`/projects/${P}`)).toEqual({ page: 'project', id: P, view: 'board' });
     expect(matchRoute(`/projects/${P}/`)).toEqual({ page: 'project', id: P, view: 'board' });
-    for (const view of ['list', 'dashboard', 'team', 'wiki', 'settings'] as const) {
+    for (const view of ['list', 'calendar', 'dashboard', 'team', 'wiki', 'settings'] as const) {
       expect(matchRoute(`/projects/${P}/${view}`)).toEqual({ page: 'project', id: P, view });
     }
     expect(matchRoute(`/projects/${P}/settings/members`)).toEqual({ page: 'project', id: P, view: 'members' });
+    expect(matchRoute(`/projects/${P}/settings/account`)).toEqual({ page: 'project', id: P, view: 'account' });
   });
 
   it('상단의 내 결정함, 검색과 내 설정은 프로젝트 밖의 주소다', () => {
@@ -28,6 +29,8 @@ describe('matchRoute', () => {
   it('화면마다 왼쪽 메뉴의 어느 항목에 속하는지 정해진다', () => {
     expect(navItemOf(matchRoute(`/projects/${P}`))).toBe('tasks');
     expect(navItemOf(matchRoute(`/projects/${P}/list`))).toBe('tasks');
+    expect(navItemOf(matchRoute(`/projects/${P}/calendar`))).toBe('tasks');
+    expect(navItemOf(matchRoute(`/projects/${P}/settings/account`))).toBe('settings');
     expect(navItemOf(matchRoute(`/projects/${P}/tasks/${T}`))).toBe('tasks');
     expect(navItemOf(matchRoute(`/projects/${P}/dashboard`))).toBe('dashboard');
     expect(navItemOf(matchRoute(`/projects/${P}/settings/members`))).toBe('settings');

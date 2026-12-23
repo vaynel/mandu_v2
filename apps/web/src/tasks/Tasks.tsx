@@ -1,10 +1,12 @@
-import { Columns3, Ellipsis, List, Plus, ShieldCheck, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { initial, LoadState, useLoad, useToast } from '../components.js';
-import { api, type ProjectDetail, type TaskCard, type TaskStatus } from '../lib/api.js';
+import { CalendarDays, Columns3, Ellipsis, List, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
+import { api, type Me, type Priority, type ProjectDetail, type TaskCard, type TaskStatus } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
-import { onLinkClick } from '../lib/router.js';
+import { navigate, onLinkClick, useSearch } from '../lib/router.js';
+import { Calendar } from './Calendar.js';
+import { activeCount, type DueFilter, EMPTY, type Filters, matchTask, parseFilters, toSearch } from './filters.js';
 import { COLUMNS, daysLate, moves, todayIn } from './rules.js';
 
 type Movable = Exclude<TaskStatus, 'canceled'>;
@@ -19,20 +21,36 @@ export function moveLabel(from: TaskStatus, to: Movable): MessageKey {
   return to === 'review' ? 'task.move.review' : 'task.move.done';
 }
 
-/** 프로젝트의 업무. 칸반과 목록은 같은 자료를 다르게 보여 준다. */
-export function Tasks({ project, view }: { project: ProjectDetail; view: 'board' | 'list' }) {
+type View = 'board' | 'list' | 'calendar';
+const VIEWS: Array<{ id: View; label: MessageKey; icon: typeof List; path: string }> = [
+  { id: 'list', label: 'tasks.view.list', icon: List, path: '/list' },
+  { id: 'board', label: 'tasks.view.board', icon: Columns3, path: '' },
+  { id: 'calendar', label: 'tasks.view.calendar', icon: CalendarDays, path: '/calendar' },
+];
+
+/** 프로젝트의 업무. 목록, 칸반, 달력은 같은 자료와 같은 검색·필터를 다르게 보여 준다. */
+export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; view: View }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
   const { result, reload } = useLoad(() => api.tasks(project.id), project.id);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const search = useSearch();
+  const filters = useMemo(() => parseFilters(search), [search]);
   const canWrite = project.state === 'active' && project.role !== 'viewer';
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
+  const base = `/projects/${project.id}`;
 
   if (result.state !== 'ready') return <LoadState result={result} retry={() => void reload()} />;
-  // 칸반과 목록의 줄은 상위 업무다. 하위 업무는 카드의 진행 수와 목록의 들여쓴 줄, 상위 업무의 상세에서 본다.
-  const tasks = result.data.filter((task) => task.parentId === null);
-  const children = (parent: TaskCard) => result.data.filter((task) => task.parentId === parent.id);
+  const all = result.data;
+  const context = { today, me: me.id };
+  const childrenOf = (parent: TaskCard) => all.filter((task) => task.parentId === parent.id);
+  const filtering = activeCount(filters) > 0;
+  // 칸반과 목록의 줄은 상위 업무다. 상위 업무는 자신이나 하위 업무 중 하나가 조건에 맞으면 보인다.
+  const top = all.filter((task) => task.parentId === null);
+  const tasks = filtering ? top.filter((task) => matchTask(task, filters, context) || childrenOf(task).some((child) => matchTask(child, filters, context))) : top;
+  // 목록에서 조건을 걸었을 때는 조건에 맞는 하위 업무만 들여 쓴다.
+  const children = (parent: TaskCard) => (filtering ? childrenOf(parent).filter((child) => matchTask(child, filters, context)) : childrenOf(parent));
 
   async function move(task: TaskCard, status: Movable) {
     setBusy(true);
@@ -48,41 +66,69 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
     await reload();
   }
 
-  const href = (target: 'board' | 'list') => `/projects/${project.id}${target === 'list' ? '/list' : ''}`;
-  const taskHref = (task: TaskCard) => `/projects/${project.id}/tasks/${task.id}`;
+  const taskHref = (task: TaskCard) => `${base}/tasks/${task.id}`;
+  const setFilters = (next: Filters) => navigate(`${window.location.pathname}${toSearch(next)}`);
 
   return (
     <>
-      <div className="pagehead">
-        <h1>{t('nav.tasks')}</h1>
-        <nav className="seg" aria-label={t('tasks.view.label')}>
-          <a href={href('list')} onClick={onLinkClick} aria-current={view === 'list' ? 'page' : undefined}>
-            <List className="ic" aria-hidden="true" />
-            {t('tasks.view.list')}
-          </a>
-          <a href={href('board')} onClick={onLinkClick} aria-current={view === 'board' ? 'page' : undefined}>
-            <Columns3 className="ic" aria-hidden="true" />
-            {t('tasks.view.board')}
-          </a>
-        </nav>
-        {canWrite && !adding ? (
-          <div className="pagehead__actions">
+      <PageHead
+        title={t('nav.tasks')}
+        actions={
+          canWrite && !adding ? (
             <button className="btn btn--primary" type="button" onClick={() => setAdding(true)}>
               <Plus className="ic" aria-hidden="true" />
               {t('tasks.add')}
             </button>
-          </div>
-        ) : null}
-      </div>
+          ) : null
+        }
+      >
+        {/* 보기를 바꿔도 검색어와 필터가 따라가도록 주소의 ?뒤를 그대로 붙인다. */}
+        <nav className="seg" aria-label={t('tasks.view.label')}>
+          {VIEWS.map((item) => (
+            <a key={item.id} href={`${base}${item.path}${search}`} onClick={onLinkClick} aria-current={view === item.id ? 'page' : undefined}>
+              <item.icon className="ic" aria-hidden="true" />
+              {t(item.label)}
+            </a>
+          ))}
+        </nav>
+      </PageHead>
+
+      <FilterBar filters={filters} project={project} onChange={setFilters} shown={tasks.length} total={top.length} />
 
       {adding ? <QuickAdd projectId={project.id} onAdded={() => void reload()} onClose={() => setAdding(false)} /> : null}
 
-      {tasks.length === 0 ? (
+      {top.length === 0 ? (
         <section className="panel">
           <div className="panel__body emptynote">
             <p>{t(canWrite ? 'tasks.empty' : 'tasks.empty.readonly')}</p>
           </div>
         </section>
+      ) : tasks.length === 0 ? (
+        <section className="panel">
+          <div className="panel__body emptynote emptynote--action">
+            <p>{t('filter.empty')}</p>
+            <button className="btn" type="button" onClick={() => setFilters(EMPTY)}>
+              {t('filter.clear')}
+            </button>
+          </div>
+        </section>
+      ) : view === 'calendar' ? (
+        <Calendar
+          tasks={filtering ? all.filter((task) => matchTask(task, filters, context)) : all}
+          today={today}
+          taskHref={taskHref}
+          busy={busy}
+          onMoveDue={(task, due) => {
+            setBusy(true);
+            void api
+              .updateTask(task, { due })
+              .catch((error: unknown) => toast(errorText(error)))
+              .finally(() => {
+                setBusy(false);
+                void reload();
+              });
+          }}
+        />
       ) : view === 'board' ? (
         <div className="board">
           {COLUMNS.map((column) => {
@@ -354,5 +400,90 @@ export function QuickAdd({ projectId, parentId, onAdded, onClose }: { projectId:
         </button>
       )}
     </form>
+  );
+}
+
+/** 검색바와 필터. 모든 보기에서 같은 자리에 같은 모양으로 둔다. */
+function FilterBar({ filters, project, onChange, shown, total }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number }) {
+  const { t } = useI18n();
+  const searchId = useId();
+  const active = activeCount(filters);
+  // 글자를 칠 때마다 주소를 바꾸면 한글 조합이 끊길 수 있어, 입력란은 따로 값을 들고 있다가 주소와 맞춘다.
+  const [text, setText] = useState(filters.q);
+  useEffect(() => {
+    setText((current) => (current.trim() === filters.q ? current : filters.q));
+  }, [filters.q]);
+  const owners = project.members.filter((member) => member.role !== 'viewer');
+
+  return (
+    <div className="toolbar" role="search">
+      <label className="searchbox" htmlFor={searchId}>
+        <Search className="ic" aria-hidden="true" />
+        <span className="sr">{t('filter.search')}</span>
+        <input
+          id={searchId}
+          type="search"
+          value={text}
+          autoComplete="off"
+          placeholder={t('filter.search.placeholder')}
+          onChange={(event) => {
+            setText(event.target.value);
+            // 한글을 조합하는 중에는 주소를 바꾸지 않고, 글자가 확정되면 반영한다.
+            if (!(event.nativeEvent as InputEvent).isComposing) onChange({ ...filters, q: event.target.value });
+          }}
+          onCompositionEnd={(event) => onChange({ ...filters, q: event.currentTarget.value })}
+        />
+      </label>
+      <Pick label={t('filter.owner')} value={filters.owner} onChange={(owner) => onChange({ ...filters, owner })}>
+        <option value="">{t('filter.all')}</option>
+        <option value="me">{t('filter.owner.me')}</option>
+        <option value="none">{t('filter.owner.none')}</option>
+        {owners.map((member) => (
+          <option key={member.id} value={member.id}>
+            {member.displayName}
+          </option>
+        ))}
+      </Pick>
+      <Pick label={t('filter.priority')} value={filters.priority} onChange={(priority) => onChange({ ...filters, priority: priority as Priority | '' })}>
+        <option value="">{t('filter.all')}</option>
+        {(['urgent', 'high', 'normal', 'low'] as const).map((priority) => (
+          <option key={priority} value={priority}>
+            {t(`priority.${priority}` as MessageKey)}
+          </option>
+        ))}
+      </Pick>
+      <Pick label={t('filter.due')} value={filters.due} onChange={(due) => onChange({ ...filters, due: due as DueFilter })}>
+        <option value="">{t('filter.all')}</option>
+        {(['late', 'today', 'week', 'none'] as const).map((due) => (
+          <option key={due} value={due}>
+            {t(`filter.due.${due}` as MessageKey)}
+          </option>
+        ))}
+      </Pick>
+      {active > 0 ? (
+        <>
+          <button className="btn btn--quiet btn--xs" type="button" onClick={() => onChange(EMPTY)}>
+            <X className="ic" aria-hidden="true" />
+            {t('filter.clear')}
+          </button>
+          <span className="toolbar__note" role="status">
+            {t('filter.result', { shown, total })}
+          </span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** 필터 하나. 이름과 고른 값을 한 덩어리로 보여 주는 선택 상자다. */
+function Pick({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children: ReactNode }) {
+  const id = useId();
+  return (
+    <label className={value === '' ? 'filter filter--pick' : 'filter filter--pick is-on'} htmlFor={id}>
+      <span>{label}</span>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        {children}
+      </select>
+    </label>
   );
 }

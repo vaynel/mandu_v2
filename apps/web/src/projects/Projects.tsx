@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
-import { initial, LoadState, useLoad, useToast } from '../components.js';
+import { initial, LoadState, PageHead, useLoad, useToast } from '../components.js';
 import { api, ApiError, type Me, type ProjectSummary, type ReceivedInvitation } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
@@ -13,22 +13,28 @@ export function Projects({ me }: { me: Me }) {
   // 두 목록은 서로 기다리지 않게 함께 불러온다.
   const { result, reload } = useLoad(() => Promise.all([api.projects(), api.receivedInvitations()]), 'projects');
 
-  if (result.state !== 'ready') return <LoadState result={result} retry={() => void reload()} />;
+  if (result.state !== 'ready') {
+    return (
+      <div className="page page--form">
+        <LoadState result={result} retry={() => void reload()} />
+      </div>
+    );
+  }
   const [projects, invitations] = result.data;
 
   return (
-    <>
-      <div className="pagehead">
-        <h1>{t('projects.title')}</h1>
-        {me.canCreateProjects && !creating ? (
-          <div className="pagehead__actions">
+    <div className="page page--form">
+      <PageHead
+        title={t('projects.title')}
+        actions={
+          me.canCreateProjects && !creating ? (
             <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}>
               <Plus className="ic" aria-hidden="true" />
               {t('projects.new')}
             </button>
-          </div>
-        ) : null}
-      </div>
+          ) : null
+        }
+      />
 
       {creating ? <CreateProject onDone={(project) => navigate(`/projects/${project.id}`)} onCancel={() => setCreating(false)} /> : null}
 
@@ -65,7 +71,7 @@ export function Projects({ me }: { me: Me }) {
       {invitations.length > 0 ? <Invitations invitations={invitations} onChanged={() => void reload()} /> : null}
 
       <AccountCode me={me} />
-    </>
+    </div>
   );
 }
 

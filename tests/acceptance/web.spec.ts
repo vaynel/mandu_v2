@@ -251,7 +251,12 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await menu.getByRole('link', { name: '설정' }).click();
   await expect(page.getByRole('heading', { name: '설정', level: 1 })).toBeVisible();
   await expect(page.getByRole('region', { name: '프로젝트' })).toContainText(name);
+  // 내 계정 탭에는 표시 언어, 계정 코드와 로그아웃이 있다.
+  await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '내 계정' }).click();
   await expect(page.getByLabel('표시 언어')).toHaveValue('ko');
+  await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible();
+  // 상단에는 로그아웃 버튼을 두지 않는다.
+  await expect(page.getByRole('banner').getByRole('button', { name: '로그아웃' })).toHaveCount(0);
 
   // 상단: 내 결정함과 검색은 준비 중이고, 알림은 비어 있다.
   await page.getByRole('link', { name: '내 결정함' }).click();
@@ -290,7 +295,7 @@ test('표시 언어는 설정에서 바꾸고, 다시 열어도 유지된다', a
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   // 사용자가 쓴 이름은 번역하지 않는다.
-  await expect(page.getByText('캐럴 시험')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Account' })).toContainText('캐럴 시험');
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
@@ -365,6 +370,105 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   expect(errors.filter((text) => !text.includes('400'))).toEqual([]);
 });
 
+test('검색어와 필터로 업무를 거르고, 보기를 바꾸거나 새로 고쳐도 유지된다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('필터 화면 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  for (const title of ['로그인 화면 만들기', '로그인 오류 고치기', '달력 보기 만들기']) {
+    await page.getByLabel('새 업무 제목').fill(title);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: '할 일' }).getByRole('link', { name: title })).toBeVisible();
+  }
+  await page.getByRole('button', { name: '닫기' }).click();
+  // 하나는 내가 맡고 우선순위를 높인다.
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '로그인 오류 고치기' }).click();
+  await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
+  await page.getByLabel('우선순위', { exact: true }).selectOption({ label: '긴급' });
+  await page.getByRole('button', { name: '저장' }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.getByRole('link', { name: '업무 목록' }).click();
+
+  const cards = page.getByRole('article');
+  const search = page.getByRole('search');
+  await expect(cards).toHaveCount(3);
+
+  // 검색어
+  await search.getByLabel('업무 검색').fill('로그인');
+  await expect(cards).toHaveCount(2);
+  await expect(search.getByRole('status')).toHaveText('3건 중 2건');
+  // 필터를 더하면 둘 다 맞는 것만 남는다.
+  await search.getByLabel('담당자').selectOption({ label: '내가 맡은 업무' });
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('로그인 오류 고치기');
+  await expect(page).toHaveURL(/q=.*owner=me/);
+
+  // 목록과 달력으로 바꿔도, 새로 고쳐도 그대로다.
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).click();
+  await expect(search.getByLabel('업무 검색')).toHaveValue('로그인');
+  await expect(page.getByRole('table').getByRole('link')).toHaveText(['로그인 오류 고치기']);
+  await page.reload();
+  await expect(page.getByRole('table').getByRole('link')).toHaveText(['로그인 오류 고치기']);
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '달력' }).click();
+  await expect(search.getByLabel('담당자')).toHaveValue('me');
+  await expect(page.getByRole('region', { name: '마감 미정' }).getByRole('link')).toHaveText(['로그인 오류 고치기']);
+
+  // 맞는 것이 없으면 필터를 지우는 길을 보여 준다.
+  await search.getByLabel('우선순위').selectOption({ label: '낮음' });
+  await expect(page.getByText('조건에 맞는 업무가 없습니다')).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: '필터 지우기' }).last().click();
+  await expect(page.getByRole('region', { name: '마감 미정' }).getByRole('link')).toHaveCount(3);
+  await expect(search.getByLabel('업무 검색')).toHaveValue('');
+
+  // 다른 화면에 갔다 오면 검색어와 필터는 지워져 있다.
+  await page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '대시보드' }).click();
+  await page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('달력에서 업무를 다른 날짜로 끌면 마감일이 바뀌고 칸반에도 같은 날짜가 보인다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('달력 화면 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  await page.getByLabel('새 업무 제목').fill('배포 준비');
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '배포 준비' }).click();
+  // 이번 달 10일을 마감으로 정한다.
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(new Date());
+  await page.getByLabel('마감일', { exact: true }).fill(`${month}-10`);
+  await page.getByRole('button', { name: '저장' }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.getByRole('link', { name: '업무 목록' }).click();
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '달력' }).click();
+
+  const cell = (day: number) => page.getByRole('gridcell').filter({ has: page.locator('.cal__date', { hasText: new RegExp(`^${day}$`) }) }).and(page.locator(':not(.is-out)'));
+  await expect(cell(10).getByRole('link', { name: '배포 준비' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '마감 미정' })).toContainText('마감일이 없는 업무가 없습니다');
+
+  await cell(10).getByRole('link', { name: '배포 준비' }).dragTo(cell(17));
+  await expect(cell(17).getByRole('link', { name: '배포 준비' })).toBeVisible();
+  await expect(cell(10).getByRole('link', { name: '배포 준비' })).toHaveCount(0);
+
+  // 새로 고쳐도 그대로이고, 업무 상세에도 같은 날짜가 저장돼 있다.
+  await page.reload();
+  await expect(cell(17).getByRole('link', { name: '배포 준비' })).toBeVisible();
+  await cell(17).getByRole('link', { name: '배포 준비' }).click();
+  await expect(page.getByLabel('마감일', { exact: true })).toHaveValue(`${month}-17`);
+
+  // 달을 넘기면 그 달에는 없다.
+  await page.getByRole('link', { name: '업무 목록' }).click();
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '달력' }).click();
+  await page.getByRole('button', { name: '다음 달' }).click();
+  await expect(page.getByRole('grid').getByRole('link', { name: '배포 준비' })).toHaveCount(0);
+  await page.getByRole('button', { name: '이번 달' }).click();
+  await expect(cell(17).getByRole('link', { name: '배포 준비' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소한 업무는 사유와 함께 다시 연다', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page, 'alice');
@@ -421,6 +525,8 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
 
 test('로그아웃하면 로그인 서버의 세션도 끝나 다시 계정을 묻는다', async ({ page }) => {
   await signIn(page, 'erin');
+  // 로그아웃은 설정에 있다.
+  await page.getByRole('link', { name: '내 설정' }).click();
   await page.getByRole('button', { name: '로그아웃' }).click();
 
   // 로그인 서버가 로그아웃을 확인받은 뒤 Mandu 첫 화면으로 돌려보낸다.

@@ -48,6 +48,34 @@
 .frow__value { padding-top: 6px; font-size: 14px; }
 .page > .infonote { margin-bottom: 16px; }
 
+/* 계정 표시와 설정 */
+.toplink--me { gap: 8px; padding-right: 4px; }
+.toplink--me .av--me { margin: 0; }
+.toplink--me .topbar__name { margin: 0; }
+.codeline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.codeline code { padding: 6px 10px; border-radius: var(--r-2); background: rgba(24, 24, 27, 0.05); font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+
+/* 검색바와 필터: 모든 보기에서 같은 자리에 같은 모양으로 둔다 */
+.searchbox { display: inline-flex; align-items: center; gap: 6px; width: 240px; height: 28px; padding: 0 8px; border-radius: var(--r-2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-3); }
+.searchbox:focus-within { box-shadow: inset 0 0 0 1px var(--text), 0 0 0 3px rgba(24, 24, 27, 0.1); }
+.searchbox .ic { width: 14px; height: 14px; flex: none; }
+.searchbox input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); outline: 0; }
+.searchbox input::placeholder { color: var(--text-3); }
+.filter--pick { gap: 4px; padding-right: 2px; cursor: pointer; }
+.filter--pick select { height: 26px; max-width: 12em; padding: 0 18px 0 2px; border: 0; background: none; font: inherit; font-weight: 500; color: var(--text); cursor: pointer; }
+.filter--pick select:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; border-radius: var(--r-1); }
+.filter--pick.is-on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--text); color: var(--text); }
+.emptynote--action { justify-items: start; gap: 12px; }
+
+/* 달력 */
+.calnav { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.calnav__title { min-width: 8em; margin-right: 8px; font-size: 15px; font-weight: 600; }
+.cal__day.is-over { box-shadow: inset 0 0 0 2px var(--text); }
+.cal__item[draggable='true'] { cursor: grab; }
+.cal__side a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cal__empty { margin: 0; padding: 16px; font-size: 13px; color: var(--text-3); }
+.cal__legend { border-top: 1px solid var(--line); }
+
 /* 업무 */
 .quickadd { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
 .quickadd__input { flex: 1; max-width: none; height: 36px; }
