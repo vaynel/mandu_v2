@@ -823,3 +823,71 @@ test('API 문서 화면이 열리고 묶음별로 API가 보인다', async ({ pa
   // 보안 정책에 막힌 것이 없어야 한다(막히면 콘솔 오류로 남는다).
   expect(errors).toEqual([]);
 });
+
+test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있으며, 열은 화면 높이 안에서 스크롤한다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await allowCreating(page);
+  await createProject(page, unique('긴 목록 시험'));
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  for (const title of ['오래전에 끝낸 업무', '어제 끝낸 업무', '아직 할 일']) {
+    await page.getByLabel('새 업무 제목').fill(title);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: '할 일' }).getByRole('link', { name: title })).toBeVisible();
+  }
+  // 끝난 날짜가 다른 업무를 만들기 위해, 목록 응답에서 두 건을 끝난 것으로 바꿔 보여 준다.
+  await page.route('**/api/v1/projects/*/tasks*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { tasks: Array<{ title: string; status: string; closedAt: string | null; stepPosition: number | null }> };
+    for (const task of body.tasks) {
+      if (task.title === '오래전에 끝낸 업무') Object.assign(task, { status: 'done', closedAt: '2026-01-05T03:00:00Z', stepPosition: null });
+      if (task.title === '어제 끝낸 업무') Object.assign(task, { status: 'done', closedAt: new Date().toISOString(), stepPosition: null });
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+
+  // 완료 열: 개수는 전체(2)이고 카드는 최근 것만 보인다. 눌러서 펼치고 다시 접는다.
+  const done = page.getByRole('region', { name: '완료' });
+  await expect(done.locator('.col__head .count')).toHaveText('2');
+  await expect(done.getByRole('article')).toHaveCount(1);
+  await expect(done.getByRole('link', { name: '어제 끝낸 업무' })).toBeVisible();
+  await done.getByRole('button', { name: '이전 완료 1건 보기' }).click();
+  await expect(done.getByRole('article')).toHaveCount(2);
+  await done.getByRole('button', { name: '최근 7일 완료만 보기' }).click();
+  await expect(done.getByRole('article')).toHaveCount(1);
+  // 제목으로 찾을 때는 접어 둔 업무도 나온다.
+  await page.getByLabel('업무 검색').fill('오래전');
+  await expect(done.getByRole('link', { name: '오래전에 끝낸 업무' })).toBeVisible();
+  await page.getByLabel('업무 검색').fill('');
+  await expect(done.getByRole('article')).toHaveCount(1);
+
+  // 목록 보기에도 같은 규칙이 적용된다.
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).click();
+  await expect(page.getByRole('row').filter({ hasText: '어제 끝낸 업무' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: '오래전에 끝낸 업무' })).toHaveCount(0);
+  await page.getByRole('button', { name: '이전 완료 1건 보기' }).click();
+  await expect(page.getByRole('row').filter({ hasText: '오래전에 끝낸 업무' })).toBeVisible();
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '칸반' }).click();
+
+  // 상태를 고르면 그 상태의 열만 남고, 주소에 남아 새로 고쳐도 유지된다. 여러 개를 고를 수 있다.
+  const status = page.getByRole('group', { name: '상태' });
+  await status.getByRole('button', { name: '할 일' }).click();
+  await expect(page).toHaveURL(/status=todo/);
+  await expect(page.getByRole('region', { name: '할 일' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '완료' })).toHaveCount(0);
+  await status.getByRole('button', { name: '완료' }).click();
+  await expect(page).toHaveURL(/status=todo%2Cdone/);
+  await page.reload();
+  await expect(page.getByRole('region', { name: '완료' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '진행 중' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '완료' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '필터 지우기' }).click();
+  await expect(page.getByRole('region', { name: '진행 중' })).toBeVisible();
+
+  // 열은 화면 높이를 넘지 않고, 넘치는 카드는 그 열 안에서 스크롤한다.
+  const bottom = await page.getByRole('region', { name: '할 일' }).evaluate((node) => Math.round(node.getBoundingClientRect().bottom));
+  expect(bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await expect(page.getByRole('region', { name: '할 일' }).locator('.col__cards')).toHaveCSS('overflow-y', 'auto');
+  expect(errors).toEqual([]);
+});
