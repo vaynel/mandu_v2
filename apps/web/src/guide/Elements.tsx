@@ -1,0 +1,447 @@
+import { Bell, Calendar, Columns3, List, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { Avatar, Who } from '../ui/Avatar.js';
+import { Button } from '../ui/Button.js';
+import { Card } from '../ui/Card.js';
+import { Checkbox } from '../ui/Checkbox.js';
+import { Count } from '../ui/Count.js';
+import { Dialog } from '../ui/Dialog.js';
+import { Field } from '../ui/Field.js';
+import { FilterBar, FilterSelect, FilterToggle } from '../ui/Filter.js';
+import { IconButton } from '../ui/IconButton.js';
+import { Input, Select, Textarea } from '../ui/Input.js';
+import { Menu, MenuItem } from '../ui/Menu.js';
+import { EmptyNote, Note } from '../ui/Note.js';
+import { PageHead } from '../ui/PageHead.js';
+import { Panel } from '../ui/Panel.js';
+import { PriorityDot } from '../ui/PriorityDot.js';
+import { Segmented } from '../ui/Segmented.js';
+import { type Status, StatusDot } from '../ui/StatusDot.js';
+import { Tabs } from '../ui/Tabs.js';
+import { Tag } from '../ui/Tag.js';
+import { TextLink } from '../ui/TextLink.js';
+import { Toast } from '../ui/Toast.js';
+
+/* 요소 컴포넌트의 견본. apps/web/src/ui의 파일마다 Specimen이 하나씩 있어야 하고, 없으면 검사가 실패한다. */
+
+const STATUS_NAMES: Array<[Status, string]> = [
+  ['todo', '할 일'],
+  ['active', '진행 중'],
+  ['review', '리뷰 중'],
+  ['done', '완료'],
+  ['canceled', '취소'],
+];
+
+/** 요소 하나의 견본. name은 ui 폴더의 파일 이름이다. 밝은 화면과 어두운 화면에 같은 내용을 그린다. */
+function Specimen({ name, title, note, children }: { name: string; title: string; note: string; children: (mode: string) => ReactNode }) {
+  return (
+    <section aria-labelledby={`ui-${name}`} data-specimen={name} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h3 id={`ui-${name}`} className="text-md leading-tight font-semibold text-text">
+          {title} <span className="font-mono text-xs font-normal text-text-3">{name}</span>
+        </h3>
+        <p className="max-w-prose text-sm text-text-2">{note}</p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {['light', 'dark'].map((mode) => (
+          <div key={mode} data-theme={mode} className="flex min-w-0 flex-col gap-4 rounded-xl bg-bg p-4 shadow-line">
+            {children(mode)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs leading-tight text-text-3">{label}</p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+    </div>
+  );
+}
+
+function TabsDemo({ id }: { id: string }) {
+  type Key = 'detail' | 'result' | 'requests';
+  const [tab, setTab] = useState<Key>('detail');
+  return (
+    <Tabs<Key>
+      id={id}
+      label="업무 내용 나눠 보기"
+      active={tab}
+      onChange={setTab}
+      items={[
+        { key: 'detail', label: '내용' },
+        { key: 'result', label: '작업 결과', count: 3 },
+        { key: 'requests', label: '수정 요청', count: 2, alert: true },
+      ]}
+    />
+  );
+}
+
+function FilterDemo() {
+  const [on, setOn] = useState<Status[]>(['active']);
+  const [owner, setOwner] = useState('');
+  return (
+    <FilterBar label="업무 필터">
+      <FilterSelect label="담당자" shown={owner === 'me' ? '나' : owner === 'none' ? '없음' : '전체'} active={owner !== ''} value={owner} onChange={(event) => setOwner(event.target.value)}>
+        <option value="">전체</option>
+        <option value="me">나</option>
+        <option value="none">없음</option>
+      </FilterSelect>
+      {STATUS_NAMES.slice(0, 4).map(([status, label]) => (
+        <FilterToggle key={status} pressed={on.includes(status)} onClick={() => setOn((now) => (now.includes(status) ? now.filter((item) => item !== status) : [...now, status]))}>
+          <StatusDot status={status} />
+          {label}
+        </FilterToggle>
+      ))}
+    </FilterBar>
+  );
+}
+
+function DialogDemo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>창 열기</Button>
+      <Dialog
+        open={open}
+        title="업무를 삭제할까요?"
+        onClose={() => setOpen(false)}
+        actions={
+          <>
+            <Button onClick={() => setOpen(false)}>취소</Button>
+            <Button variant="danger" onClick={() => setOpen(false)}>
+              삭제
+            </Button>
+          </>
+        }
+      >
+        <p>삭제하면 되돌릴 수 없습니다. 하위 업무 2건도 함께 삭제됩니다.</p>
+      </Dialog>
+    </>
+  );
+}
+
+function MenuDemo({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState('normal');
+  return (
+    <div className="relative">
+      <IconButton label="더 보기" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((now) => !now)}>
+        <MoreHorizontal className="size-4" aria-hidden="true" />
+      </IconButton>
+      {open ? (
+        <Menu id={id} label="우선순위">
+          {[
+            ['urgent', '긴급'],
+            ['high', '높음'],
+            ['normal', '보통'],
+          ].map(([key, label]) => (
+            <MenuItem key={key} checked={picked === key} onSelect={() => setPicked(key!)}>
+              {label}
+            </MenuItem>
+          ))}
+          <MenuItem danger onSelect={() => setOpen(false)}>
+            삭제
+          </MenuItem>
+        </Menu>
+      ) : null}
+    </div>
+  );
+}
+
+function ToastDemo() {
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <>
+      <Button onClick={() => setMessage(message === null ? '업무를 리뷰로 넘겼습니다' : null)}>{message === null ? '알림 띄우기' : '알림 지우기'}</Button>
+      <Toast message={message} />
+    </>
+  );
+}
+
+export function Elements() {
+  return (
+    <>
+      <Specimen name="Button" title="단추" note="한 화면에 주 단추는 하나만 둔다. 사람의 확인이나 결정은 주황, 지우기는 빨강이다.">
+        {() => (
+          <>
+            <Line label="종류">
+              <Button>보통</Button>
+              <Button variant="primary">저장</Button>
+              <Button variant="turn">승인</Button>
+              <Button variant="danger">삭제</Button>
+              <Button variant="quiet">조용한 단추</Button>
+            </Line>
+            <Line label="크기: xs, sm, md, lg">
+              <Button size="xs">추가</Button>
+              <Button size="sm">추가</Button>
+              <Button size="md">추가</Button>
+              <Button size="lg">추가</Button>
+            </Line>
+            <Line label="그림과 함께, 못 누름, 링크">
+              <Button variant="primary">
+                <Plus className="size-4" aria-hidden="true" />
+                업무 등록
+              </Button>
+              <Button disabled>보통</Button>
+              <Button variant="primary" disabled>
+                저장
+              </Button>
+              <Button href="/guide">링크 단추</Button>
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="IconButton" title="아이콘 단추" note="그림만 있는 단추. 화면 읽기 프로그램이 읽을 이름을 반드시 준다.">
+        {() => (
+          <Line label="평소, 새 소식 있음, 못 누름">
+            <IconButton label="검색">
+              <Search className="size-4" aria-hidden="true" />
+            </IconButton>
+            <IconButton label="알림" badge>
+              <Bell className="size-4" aria-hidden="true" />
+            </IconButton>
+            <IconButton label="더 보기" disabled>
+              <MoreHorizontal className="size-4" aria-hidden="true" />
+            </IconButton>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="TextLink" title="링크" note="글 안의 링크는 파랑과 밑줄. 목록의 제목처럼 줄 전체가 링크이면 본문 색으로 둔다.">
+        {() => (
+          <Line label="글 안의 링크, 조용한 링크">
+            <TextLink href="/guide">디자인 가이드 문서</TextLink>
+            <TextLink href="/guide" quiet>
+              업무마다 흐름도의 단계 고치기
+            </TextLink>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Input" title="입력" note="한 줄 입력, 여러 줄 입력, 하나 고르기. 높이와 테두리가 같다.">
+        {(mode) => (
+          <div className="flex flex-col gap-3">
+            <Input aria-label="업무 제목" placeholder="업무 제목" />
+            <Input aria-label="값이 있는 입력" defaultValue="디자인 가이드 생성" />
+            <Input aria-label="잘못된 입력" defaultValue="2026-13-40" aria-invalid="true" />
+            <Input aria-label="계정 코드" code defaultValue="b3fd-3012-8d98" />
+            <Input aria-label="못 쓰는 입력" defaultValue="고칠 수 없음" disabled />
+            <Select aria-label="우선순위" defaultValue="high">
+              <option value="urgent">긴급</option>
+              <option value="high">높음</option>
+              <option value="normal">보통</option>
+            </Select>
+            <Textarea aria-label="목표" defaultValue={`[왜] 화면 요소가 화면마다 달라진다. (${mode})`} />
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="Checkbox" title="체크" note="켜고 끄는 선택. 글자를 눌러도 켜진다.">
+        {() => (
+          <div className="flex flex-col gap-2">
+            <Checkbox defaultChecked>리뷰 필수</Checkbox>
+            <Checkbox hint="완료하기 전에 Wiki에 반영했는지 확인한다">문서 반영 필수</Checkbox>
+            <Checkbox disabled>고칠 수 없는 선택</Checkbox>
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="Field" title="입력 묶음" note="입력의 이름, 설명과 오류를 한 묶음으로 둔다.">
+        {(mode) => (
+          <div className="flex flex-col gap-4">
+            <Field label="제목" htmlFor={`f1-${mode}`} required>
+              <Input id={`f1-${mode}`} defaultValue="디자인 가이드 생성" />
+            </Field>
+            <Field label="마감일" htmlFor={`f2-${mode}`} hint="시작일보다 늦어야 한다" error="마감일이 시작일보다 빠릅니다">
+              <Input id={`f2-${mode}`} defaultValue="2026-12-01" aria-invalid="true" />
+            </Field>
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="Filter" title="필터" note="필터 줄의 요소는 모두 같은 모양이다. 켜진 것은 색을 뒤집어 보인다. 좁은 화면에서는 줄을 바꾸지 않고 옆으로 민다.">
+        {() => <FilterDemo />}
+      </Specimen>
+
+      <Specimen name="Segmented" title="보기 전환" note="같은 내용을 다른 모양으로 본다. 주소가 바뀌므로 링크다.">
+        {() => (
+          <Line label="칸반이 켜진 모양">
+            <Segmented
+              label="보기"
+              items={[
+                { href: '/guide?view=board', label: '칸반', icon: <Columns3 className="size-4" aria-hidden="true" />, current: true },
+                { href: '/guide?view=list', label: '목록', icon: <List className="size-4" aria-hidden="true" />, current: false },
+                { href: '/guide?view=calendar', label: '달력', icon: <Calendar className="size-4" aria-hidden="true" />, current: false },
+              ]}
+              onNavigate={(event) => event.preventDefault()}
+            />
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Tabs" title="탭" note="한 화면의 내용을 나눠 본다. 좌우 화살표로 옮긴다. 사람이 확인할 것이 있으면 숫자가 주황이다.">
+        {(mode) => <TabsDemo id={`tabs-${mode}`} />}
+      </Specimen>
+
+      <Specimen name="Tag" title="칩" note="누를 수 없는 짧은 표시. 색은 뜻이 있을 때만 쓴다.">
+        {() => (
+          <Line label="보통, 사람 차례, 통과, 멈춤, 선">
+            <Tag>문서</Tag>
+            <Tag tone="turn">승인 대기</Tag>
+            <Tag tone="ok">통과</Tag>
+            <Tag tone="stop">멈춤</Tag>
+            <Tag tone="line">보관됨</Tag>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Count" title="개수" note="목록의 개수. 사람이 확인할 것의 개수는 주황이다.">
+        {() => (
+          <Line label="보통, 사람 차례">
+            <span className="flex items-center gap-1.5 text-sm text-text">
+              할 일 <Count value={12} />
+            </span>
+            <span className="flex items-center gap-1.5 text-sm text-text">
+              내 결정함 <Count value={3} turn />
+            </span>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Avatar" title="아바타" note="사람은 원, AI 팀원은 둥근 사각형. 색으로 구분하지 않는다.">
+        {() => (
+          <>
+            <Line label="사람, AI 팀원, 정해지지 않음">
+              <Avatar name="재현" />
+              <Avatar name="Claude" kind="ai" />
+              <Avatar name={null} />
+              <Avatar name="재현" size="md" />
+              <Avatar name="Claude" kind="ai" size="md" />
+            </Line>
+            <Line label="이름과 함께">
+              <Who name="JaeHyun Kim" none="책임자 없음" />
+              <Who name="Claude" kind="ai" none="책임자 없음" />
+              <Who name={null} none="책임자 없음" />
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="StatusDot" title="상태 점" note="업무 상태. 리뷰 중은 사람이 볼 차례이므로 주황이다. 점 옆에 이름을 함께 적는다.">
+        {() => (
+          <Line label="할 일, 진행 중, 리뷰 중, 완료, 취소">
+            {STATUS_NAMES.map(([status, label]) => (
+              <span key={status} className="flex items-center gap-1.5 text-sm text-text">
+                <StatusDot status={status} />
+                {label}
+              </span>
+            ))}
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="PriorityDot" title="우선순위 점" note="긴급은 빨강, 높음은 검정, 낮음은 회색. 보통은 점이 없다.">
+        {() => (
+          <Line label="긴급, 높음, 보통, 낮음">
+            {(
+              [
+                ['urgent', '긴급'],
+                ['high', '높음'],
+                ['normal', '보통'],
+                ['low', '낮음'],
+              ] as const
+            ).map(([priority, label]) => (
+              <span key={priority} className="flex items-center gap-1.5 text-sm text-text">
+                <PriorityDot priority={priority} label={`우선순위 ${label}`} />
+                {label}
+              </span>
+            ))}
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Card" title="카드" note="목록 안의 한 건. 누를 수 있는 카드는 올리면 떠오른다.">
+        {() => (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Card lift>
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-1.5 text-base font-medium text-text">
+                  <PriorityDot priority="urgent" label="우선순위 긴급" />
+                  디자인 가이드 생성
+                </p>
+                <div className="flex items-center gap-2">
+                  <Tag tone="turn">리뷰 중</Tag>
+                  <span className="ml-auto">
+                    <Avatar name="Claude" kind="ai" />
+                  </span>
+                </div>
+              </div>
+            </Card>
+            <Card>
+              <p className="text-base text-text">누를 수 없는 카드</p>
+            </Card>
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="Panel" title="패널" note="화면 안의 한 묶음. 제목과 오른쪽의 짧은 설명, 그 아래 내용.">
+        {(mode) => (
+          <Panel id={`panel-${mode}`} title="구성원" note="3명">
+            <p className="text-base text-text-2">패널의 내용이 여기에 온다.</p>
+          </Panel>
+        )}
+      </Specimen>
+
+      <Specimen name="Note" title="알림 줄" note="상태를 알리는 한 줄. 주황은 사람의 확인을 기다릴 때만 쓴다. 빈 목록에는 무엇을 하면 채워지는지 적는다.">
+        {() => (
+          <div className="flex flex-col gap-2">
+            <Note>보관한 프로젝트는 읽기만 할 수 있습니다</Note>
+            <Note tone="turn" action={<Button size="xs">보기</Button>}>
+              확인을 기다리는 수정 요청이 2건 있습니다
+            </Note>
+            <Note tone="ok">리뷰를 통과했습니다</Note>
+            <Note tone="stop">선행 업무가 끝나지 않아 시작할 수 없습니다</Note>
+            <EmptyNote action={<Button variant="primary">업무 등록</Button>}>아직 업무가 없습니다. 첫 업무를 등록하면 여기에 보입니다.</EmptyNote>
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="Dialog" title="대화상자" note="되돌리기 어려운 동작을 묻거나 짧은 입력을 받는다. 주 동작을 오른쪽 끝에 둔다.">
+        {() => (
+          <Line label="눌러서 열기">
+            <DialogDemo />
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Menu" title="메뉴" note="단추 아래에 뜨는 목록. 고른 것에는 표시가 붙는다.">
+        {(mode) => (
+          <Line label="눌러서 열기">
+            <MenuDemo id={`menu-${mode}`} />
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Toast" title="잠깐 뜨는 알림" note="방금 한 일의 결과를 화면 아래에 잠깐 알린다.">
+        {() => (
+          <Line label="눌러서 띄우기">
+            <ToastDemo />
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="PageHead" title="화면 제목 줄" note="모든 화면이 같은 자리에 두는 줄: 큰 제목, 보기 전환, 오른쪽 끝의 주요 동작.">
+        {() => (
+          <PageHead title="업무" actions={<Button variant="primary">업무 등록</Button>}>
+            <Tag>48건</Tag>
+          </PageHead>
+        )}
+      </Specimen>
+    </>
+  );
+}

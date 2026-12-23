@@ -2,7 +2,7 @@
 // 견본 화면의 목록과 가이드 문서의 표를 만들고, 글자와 바탕의 대비를 검사한다.
 // 사용: node scripts/design.mjs          만들어 낸 파일을 갱신한다
 //       node scripts/design.mjs --check  갱신할 것이 있거나 대비가 모자라면 실패한다
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -106,6 +106,39 @@ export const TOKENS: Token[] = ${JSON.stringify(tokens, null, 2)};
 export const PAIRS: Pair[] = ${JSON.stringify(pairs.map((p) => ({ ...p, light: Number(p.light.toFixed(2)), dark: Number(p.dark.toFixed(2)) })), null, 2)};
 `;
 
+// 요소 컴포넌트마다 견본 화면의 견본과 가이드 문서의 절이 있어야 하고, 그 반대도 같다.
+const UI = 'apps/web/src/ui';
+const ELEMENTS = 'apps/web/src/guide/Elements.tsx';
+const SOURCES = 'apps/web/src';
+const uiFiles = readdirSync(resolve(ROOT, UI)).filter((name) => name.endsWith('.tsx')).map((name) => name.slice(0, -4)).sort();
+const specimens = [...read(ELEMENTS).matchAll(/<Specimen name="([A-Za-z]+)"/g)].map((m) => m[1]);
+const sections = [...guide.matchAll(/^### 9\.\d+ .+ \(`([A-Za-z]+)`\)$/gm)].map((m) => m[1]);
+for (const name of uiFiles) {
+  if (!specimens.includes(name)) failures.push(`견본 없음: ${UI}/${name}.tsx의 견본을 ${ELEMENTS}에 둔다.`);
+  if (!sections.includes(name)) failures.push(`문서 없음: ${UI}/${name}.tsx의 절을 ${GUIDE} 9장에 둔다. 제목은 "### 9.n 이름 (\`${name}\`)" 형식이다.`);
+}
+for (const name of new Set([...specimens, ...sections])) {
+  if (!uiFiles.includes(name)) failures.push(`요소 없음: 견본이나 문서에 있는 ${name}이 ${UI}에 없다.`);
+}
+
+// 클래스는 검사가 읽는 자리에만 적는다: className의 글자, cx()의 인자, 이름이 Class나 CLASS로 끝나는 상수.
+// 검사에서 빼 둔 옛 화면 파일은 보지 않는다.
+const skipped = new Set(JSON.parse(read('.oxlintrc.json')).ignorePatterns);
+function sources(dir) {
+  return readdirSync(resolve(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !entry.name.endsWith('.gen.ts') && !skipped.has(path) ? [path] : [];
+  });
+}
+for (const path of sources(SOURCES)) {
+  read(path).split('\n').forEach((line, index) => {
+    const at = `${path}:${index + 1}`;
+    if (/className=\{(?!cx\(|`|[A-Za-z]*(Class|Classes|className)\b)/.test(line)) failures.push(`${at} className에는 글자, cx(), 이름이 Class로 끝나는 상수만 준다.`);
+    if (/['"`\s][a-z:-]+-\[[^\]]+\]/.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)) failures.push(`${at} 임의 값은 쓸 수 없다. 값은 ${THEME}에 등록한다.`);
+  });
+}
+
 for (const [path, next] of [[GUIDE, guide], [LIST, list]]) {
   let now = '';
   try { now = read(path); } catch { /* 처음 만든다 */ }
@@ -115,4 +148,4 @@ for (const [path, next] of [[GUIDE, guide], [LIST, list]]) {
 }
 
 if (failures.length > 0) { console.error(failures.join('\n')); process.exit(1); }
-console.log(`값 ${tokens.length}개, 대비 짝 ${pairs.length}개 확인`);
+console.log(`값 ${tokens.length}개, 대비 짝 ${pairs.length}개, 요소 ${uiFiles.length}개 확인`);

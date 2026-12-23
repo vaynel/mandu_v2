@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Elements } from './Elements.js';
 import { PAIRS, TOKENS, type Token } from './tokens.gen.js';
 
 /* 디자인 가이드의 견본 화면. 값은 styles/theme.css에서 만들어 낸 목록을 그대로 보여 준다.
@@ -65,56 +66,56 @@ function Colors() {
 
 /** 색을 실제로 쓰는 모양의 예. 요소 컴포넌트가 생기면 그 컴포넌트로 바꾼다. */
 function Usage() {
-  const row = 'flex flex-wrap items-center gap-x-4 gap-y-2';
-  const item = 'flex items-center gap-1.5 text-sm leading-tight text-text';
-  const dot = 'size-2 flex-none rounded-full';
-  const button = 'flex h-ctl-md items-center rounded-md px-3 text-sm leading-tight font-medium';
-  const note = 'rounded-md px-3 py-2 text-sm leading-snug';
-  const avatar = 'flex size-6 flex-none items-center justify-center bg-sunken text-xs leading-tight font-medium text-text-2 shadow-line';
+  const rowClass = 'flex flex-wrap items-center gap-x-4 gap-y-2';
+  const itemClass = 'flex items-center gap-1.5 text-sm leading-tight text-text';
+  const dotClass = 'size-2 flex-none rounded-full';
+  const buttonClass = 'flex h-ctl-md items-center rounded-md px-3 text-sm leading-tight font-medium';
+  const noteClass = 'rounded-md px-3 py-2 text-sm leading-snug';
+  const avatarClass = 'flex size-6 flex-none items-center justify-center bg-sunken text-xs leading-tight font-medium text-text-2 shadow-line';
   return (
     <BothModes>
       <dl className="flex flex-col gap-4 rounded-lg bg-surface p-4 shadow-card">
         <div className="flex flex-col gap-2">
           <dt className="text-xs leading-tight text-text-3">업무 상태</dt>
-          <dd className={row}>
-            <span className={item}><span className={`${dot} border border-mark`} />할 일</span>
-            <span className={item}><span className={`${dot} bg-accent`} />진행 중</span>
-            <span className={item}><span className={`${dot} bg-turn`} />리뷰 중</span>
-            <span className={item}><span className={`${dot} bg-ok`} />완료</span>
+          <dd className={rowClass}>
+            <span className={itemClass}><span className={`${dotClass} border border-mark`} />할 일</span>
+            <span className={itemClass}><span className={`${dotClass} bg-accent`} />진행 중</span>
+            <span className={itemClass}><span className={`${dotClass} bg-turn`} />리뷰 중</span>
+            <span className={itemClass}><span className={`${dotClass} bg-ok`} />완료</span>
           </dd>
         </div>
         <div className="flex flex-col gap-2">
           <dt className="text-xs leading-tight text-text-3">우선순위</dt>
-          <dd className={row}>
-            <span className={item}><span className={`${dot} bg-stop`} />긴급</span>
-            <span className={item}><span className={`${dot} bg-text`} />높음</span>
-            <span className={item}><span className={`${dot} bg-mark`} />낮음</span>
+          <dd className={rowClass}>
+            <span className={itemClass}><span className={`${dotClass} bg-stop`} />긴급</span>
+            <span className={itemClass}><span className={`${dotClass} bg-text`} />높음</span>
+            <span className={itemClass}><span className={`${dotClass} bg-mark`} />낮음</span>
           </dd>
         </div>
         <div className="flex flex-col gap-2">
           <dt className="text-xs leading-tight text-text-3">단추</dt>
-          <dd className={row}>
-            <span className={`${button} bg-inverse text-on-inverse`}>저장</span>
-            <span className={`${button} bg-turn text-on-inverse`}>승인</span>
-            <span className={`${button} bg-surface text-text shadow-line-strong`}>취소</span>
-            <span className={`${button} text-stop shadow-line-strong`}>삭제</span>
+          <dd className={rowClass}>
+            <span className={`${buttonClass} bg-inverse text-on-inverse`}>저장</span>
+            <span className={`${buttonClass} bg-turn text-on-inverse`}>승인</span>
+            <span className={`${buttonClass} bg-surface text-text shadow-line-strong`}>취소</span>
+            <span className={`${buttonClass} text-stop shadow-line-strong`}>삭제</span>
             <span className="text-sm leading-tight text-accent underline">업무 열기</span>
           </dd>
         </div>
         <div className="flex flex-col gap-2">
           <dt className="text-xs leading-tight text-text-3">알림</dt>
           <dd className="flex flex-col gap-2">
-            <span className={`${note} bg-turn-bg text-turn`}>확인을 기다리는 수정 요청이 있습니다</span>
-            <span className={`${note} bg-ok-bg text-ok`}>리뷰를 통과했습니다</span>
-            <span className={`${note} bg-stop-bg text-stop`}>선행 업무가 끝나지 않아 시작할 수 없습니다</span>
-            <span className={`${note} bg-sunken text-text-2`}>보관한 프로젝트는 읽기만 할 수 있습니다</span>
+            <span className={`${noteClass} bg-turn-bg text-turn`}>확인을 기다리는 수정 요청이 있습니다</span>
+            <span className={`${noteClass} bg-ok-bg text-ok`}>리뷰를 통과했습니다</span>
+            <span className={`${noteClass} bg-stop-bg text-stop`}>선행 업무가 끝나지 않아 시작할 수 없습니다</span>
+            <span className={`${noteClass} bg-sunken text-text-2`}>보관한 프로젝트는 읽기만 할 수 있습니다</span>
           </dd>
         </div>
         <div className="flex flex-col gap-2">
           <dt className="text-xs leading-tight text-text-3">사람은 원, AI 팀원은 둥근 사각형</dt>
-          <dd className={row}>
-            <span className={item}><span className={`${avatar} rounded-full`}>재</span>사람</span>
-            <span className={item}><span className={`${avatar} rounded-sm`}>C</span>AI 팀원</span>
+          <dd className={rowClass}>
+            <span className={itemClass}><span className={`${avatarClass} rounded-full`}>재</span>사람</span>
+            <span className={itemClass}><span className={`${avatarClass} rounded-sm`}>C</span>AI 팀원</span>
           </dd>
         </div>
       </dl>
@@ -204,6 +205,12 @@ export function Guide() {
             ))}
           </ul>
         </BothModes>
+      </Section>
+
+      <Section id="guide-elements" title="요소" note="화면은 여기 있는 요소만 쓴다. 새 요소가 필요하면 먼저 여기와 디자인 가이드 문서에 등록한다.">
+        <div className="flex flex-col gap-10">
+          <Elements />
+        </div>
       </Section>
     </main>
   );
