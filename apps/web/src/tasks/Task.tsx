@@ -1,13 +1,14 @@
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useConfirm, useLoad, useToast } from '../components.js';
-import { api, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
+import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
 import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
 import { actionsOf, daysLate, todayIn } from './rules.js';
+import { Prose } from './Prose.js';
 import { Flow, useActionText } from './steps.js';
 import { changeOf, Due, Owner, QuickAdd } from './Tasks.js';
 
@@ -18,6 +19,7 @@ interface Draft {
   title: string;
   goal: string;
   criteria: string;
+  result: string;
   ownerId: string;
   priority: Priority;
   start: string;
@@ -31,6 +33,7 @@ function draftOf(task: TaskDetail): Draft {
     title: task.title,
     goal: task.goal,
     criteria: task.criteria,
+    result: task.result,
     ownerId: task.owner?.id ?? '',
     priority: task.priority,
     start: task.start ?? '',
@@ -47,6 +50,7 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
   if (draft.title.trim() !== before.title) changes.title = draft.title.trim();
   if (draft.goal !== before.goal) changes.goal = draft.goal;
   if (draft.criteria !== before.criteria) changes.criteria = draft.criteria;
+  if (draft.result !== before.result) changes.result = draft.result;
   if (draft.ownerId !== before.ownerId) changes.ownerId = draft.ownerId === '' ? null : draft.ownerId;
   if (draft.priority !== before.priority) changes.priority = draft.priority;
   if (draft.start !== before.start) changes.start = draft.start === '' ? null : draft.start;
@@ -88,8 +92,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const tabId = useId();
   // 고르지 않았으면 기본 탭을 쓴다. 다른 업무로 넘어가면 다시 기본으로 돌아간다.
   const [tab, setTab] = useState<TabKey | null>(null);
-  useEffect(() => setTab(null), [taskId]);
-  const ids = { title: useId(), goal: useId(), criteria: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
+  // 평소에는 읽는 화면이고, 고칠 때만 입력란으로 바꾼다.
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    setTab(null);
+    setEditing(false);
+  }, [taskId]);
+  const ids = { title: useId(), goal: useId(), criteria: useId(), result: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
 
   const task = result.state === 'ready' ? result.data : null;
@@ -157,17 +166,25 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
 
   /** 요청 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었거나 거절되면 이유를 알리고 최신 내용을 보여 준다. */
-  async function send(run: () => Promise<unknown>, done: string) {
+  async function send(run: () => Promise<unknown>, done: string): Promise<boolean> {
     setBusy(true);
+    let ok = true;
     try {
       await run();
       toast(done);
     } catch (error) {
+      ok = false;
       toast(errorText(error));
+      // 결과가 없어 리뷰로 넘기지 못했으면 바로 결과를 적을 수 있게 내용 탭의 입력란을 연다.
+      if (error instanceof ApiError && error.message === 'task.result_required') {
+        setTab('detail');
+        setEditing(true);
+      }
     } finally {
       setBusy(false);
     }
     await reload();
+    return ok;
   }
 
   async function save(event: FormEvent) {
@@ -179,14 +196,15 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     }
     // 고칠 수 없는 업무는 바꾼 내용을 수정 요청으로 올린다. 승인돼야 반영된다.
     if (requesting) {
-      const { reviewRequired: _review, docsRequired: _docs, ...requested } = changes;
+      const { reviewRequired: _review, docsRequired: _docs, result: _result, ...requested } = changes;
       await send(() => api.requestChange(task!.id, requested, requestNote.trim()), t('requests.sent'));
       setRequestNote('');
+      setEditing(false);
       // 보낸 요청이 어떻게 처리되는지 볼 수 있게 수정 요청 탭으로 옮긴다.
       setTab('requests');
       return;
     }
-    await send(() => api.updateTask(task!, changes), t('task.saved'));
+    if (await send(() => api.updateTask(task!, changes), t('task.saved'))) setEditing(false);
   }
 
   return (
@@ -329,35 +347,64 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           <section className="panel formpanel" aria-labelledby="task-detail-title">
             <header className="panel__head">
               <h3 id="task-detail-title">{t('task.section.detail')}</h3>
+              {/* 평소에는 읽는 화면이다. 고칠 때만 입력란으로 바꾼다. */}
+              {editing || !(editable || requesting) ? null : (
+                <button className="btn btn--xs panel__action" type="button" onClick={() => setEditing(true)}>
+                  {t(requesting ? 'requests.start' : 'task.edit')}
+                </button>
+              )}
             </header>
-            <div className="panel__body form">
-              <div className="frow">
-                <label className="frow__label" htmlFor={ids.title}>
-                  {t('task.field.title')}
-                </label>
-                <div className="frow__ctl">
-                  <input id={ids.title} className="inp inp--wide" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => set('title', event.target.value)} />
+            {editing ? (
+              <div className="panel__body form">
+                <div className="frow">
+                  <label className="frow__label" htmlFor={ids.title}>
+                    {t('task.field.title')}
+                  </label>
+                  <div className="frow__ctl">
+                    <input id={ids.title} className="inp inp--wide" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => set('title', event.target.value)} />
+                  </div>
                 </div>
+                {(['goal', 'criteria', ...(requesting ? [] : ['result' as const])] as const).map((field) => (
+                  <div className="frow" key={field}>
+                    <label className="frow__label" htmlFor={ids[field]}>
+                      {t(`task.field.${field}`)}
+                    </label>
+                    <div className="frow__ctl field">
+                      {/* 입력란은 글 길이에 맞춰 늘어난다. 안에서 따로 스크롤하지 않는다. */}
+                      <textarea
+                        id={ids[field]}
+                        className={field === 'result' ? 'is-data' : undefined}
+                        rows={Math.min(40, Math.max(4, draft[field].split('\n').length + 1))}
+                        value={draft[field]}
+                        maxLength={field === 'result' ? 20000 : 10000}
+                        onChange={(event) => set(field, event.target.value)}
+                      />
+                      <small>{t(`task.field.${field}.hint`)}</small>
+                    </div>
+                  </div>
+                ))}
+                <p className="form__actions">
+                  <button className="btn" type="button" onClick={() => { setDraft(draftOf(task)); setEditing(false); }}>
+                    {t('confirm.cancel')}
+                  </button>
+                  {requesting ? null : (
+                    <button className="btn btn--primary" type="submit">
+                      {t('task.save')}
+                    </button>
+                  )}
+                </p>
               </div>
-              <div className="frow">
-                <label className="frow__label" htmlFor={ids.goal}>
-                  {t('task.field.goal')}
-                </label>
-                <div className="frow__ctl field">
-                  <textarea id={ids.goal} rows={3} value={draft.goal} maxLength={10000} onChange={(event) => set('goal', event.target.value)} />
-                  <small>{t('task.field.goal.hint')}</small>
-                </div>
+            ) : (
+              <div className="panel__body readout">
+                {/* 리뷰 단계에서는 리뷰하는 사람이 먼저 볼 작업 결과를 맨 위에 둔다. */}
+                {(task.status === 'review' ? (['result', 'goal', 'criteria'] as const) : (['goal', 'criteria', 'result'] as const)).map((field) => (
+                  <section key={field} className={`readout__part readout__part--${field}`} aria-labelledby={`${ids[field]}-read`}>
+                    <h4 id={`${ids[field]}-read`}>{t(`task.field.${field}`)}</h4>
+                    <Prose text={task[field]} empty={t(`task.field.${field}.empty`)} />
+                  </section>
+                ))}
               </div>
-              <div className="frow">
-                <label className="frow__label" htmlFor={ids.criteria}>
-                  {t('task.field.criteria')}
-                </label>
-                <div className="frow__ctl field">
-                  <textarea id={ids.criteria} rows={3} value={draft.criteria} maxLength={10000} onChange={(event) => set('criteria', event.target.value)} />
-                  <small>{t('task.field.criteria.hint')}</small>
-                </div>
-              </div>
-            </div>
+            )}
           </section>
 
         </fieldset>

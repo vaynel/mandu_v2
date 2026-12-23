@@ -135,6 +135,8 @@ export interface TaskDetail extends TaskCard {
   projectId: string;
   goal: string;
   criteria: string;
+  /** 작업 결과. 바뀐 곳으로 가는 주소, 확인한 방법과 실제 데이터를 적는다. */
+  result: string;
   statusReason: string | null;
   createdBy: Person | null;
   createdAt: string;
@@ -159,6 +161,7 @@ export interface TaskChanges {
   title?: string;
   goal?: string;
   criteria?: string;
+  result?: string;
   ownerId?: string | null;
   priority?: Priority;
   start?: string | null;

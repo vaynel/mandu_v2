@@ -349,7 +349,12 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   // 상세에서 책임자와 마감일을 정하고 바로 시작한다.
   await todo.getByRole('link', { name: '로그인 화면 만들기' }).click();
   await expect(page.getByRole('heading', { name: '로그인 화면 만들기', level: 2 })).toBeVisible();
+  // 내용은 평소에 읽는 화면이고, "고치기"를 눌러야 입력란이 된다.
+  await expect(page.getByRole('textbox', { name: '목표' })).toHaveCount(0);
+  await page.getByRole('button', { name: '고치기' }).click();
   await page.getByLabel('목표', { exact: true }).fill('조직 계정으로 로그인할 수 있다');
+  // 작업 결과에는 바뀐 곳의 주소와 실제 값을 적는다.
+  await page.getByLabel('작업 결과', { exact: true }).fill('[바로 가서 보기]\nhttps://example.com/login 에서 본다\n\n[잰 값]\n  항목        값\n  응답 시간    120ms');
   await page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
   await page.getByLabel('우선순위', { exact: true }).selectOption({ label: '높음' });
   await page.getByLabel('마감일', { exact: true }).fill('2020-01-02');
@@ -358,6 +363,13 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
   // 상세에는 업무 흐름도가 있고, 지금 단계를 글로도 알려 준다.
   await expect(page.getByRole('region', { name: '업무 흐름' }).getByRole('img')).toHaveAttribute('aria-label', '3단계 가운데 요건 확정');
   await expect(page.getByLabel('목표', { exact: true })).toHaveValue('조직 계정으로 로그인할 수 있다');
+  // 입력란을 닫으면 읽는 화면으로 돌아온다. 소제목은 굵게, 주소는 링크로, 줄과 칸을 맞춘 자료는 적은 그대로 보인다.
+  await page.getByRole('region', { name: '내용' }).getByRole('button', { name: '취소' }).click();
+  const result = page.getByRole('region', { name: '작업 결과' });
+  await expect(result.getByRole('heading', { name: '바로 가서 보기' })).toBeVisible();
+  await expect(result.getByRole('link', { name: 'https://example.com/login' })).toHaveAttribute('target', '_blank');
+  await expect(result.locator('pre')).toHaveText('  항목        값\n  응답 시간    120ms');
+  await expect(page.getByRole('region', { name: '목표' })).toContainText('조직 계정으로 로그인할 수 있다');
 
   // 칸반으로 돌아오면 진행 중에 있고, 지난 마감일은 지연으로 보인다.
   await page.getByRole('link', { name: '업무 목록' }).click();
@@ -572,6 +584,12 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   const actions = page.getByRole('group', { name: '상태' });
   await actions.getByRole('button', { name: '시작' }).click();
   await actions.getByRole('button', { name: '다음 단계: 작업' }).click();
+  // 작업 결과가 없으면 리뷰로 넘길 수 없다. 이유를 알려 주고 바로 결과를 적을 수 있게 입력란을 연다.
+  await actions.getByRole('button', { name: '다음 단계: 리뷰' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '작업 결과를 적어야 리뷰로 넘길 수 있습니다' })).toBeVisible();
+  await page.getByLabel('작업 결과', { exact: true }).fill('옮긴 자료 수를 확인했다');
+  await page.getByRole('region', { name: '내용' }).getByRole('button', { name: '저장' }).click();
+  await expect(page.getByRole('region', { name: '작업 결과' })).toContainText('옮긴 자료 수를 확인했다');
   await actions.getByRole('button', { name: '다음 단계: 리뷰' }).click();
   // 하위 업무가 남아 있으면 완료 버튼을 내놓지 않고 이유를 알려 준다. 되돌리는 것은 할 수 있다.
   await expect(page.getByRole('note').filter({ hasText: '끝나지 않은 하위 업무가 있어 완료할 수 없습니다' })).toBeVisible();
@@ -606,7 +624,8 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await dialog.getByLabel('사유').fill('이전 계획이 미뤄짐');
   await dialog.getByRole('button', { name: '업무 취소' }).click();
   await expect(page.getByRole('note')).toContainText('사유: 이전 계획이 미뤄짐');
-  await expect(page.getByLabel('제목', { exact: true })).toBeDisabled();
+  // 취소한 업무는 읽기만 한다. 고치는 단추가 없다.
+  await expect(page.getByRole('button', { name: '고치기' })).toHaveCount(0);
 
   // 취소한 업무는 칸반에서 빠진다.
   await page.getByRole('link', { name: '업무 목록' }).click();
@@ -615,7 +634,7 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await page.getByRole('button', { name: '다시 열기' }).click();
   await page.getByRole('dialog').getByLabel('사유').fill('일정이 다시 잡힘');
   await page.getByRole('dialog').getByRole('button', { name: '다시 열기' }).click();
-  await expect(page.getByLabel('제목', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '고치기' })).toBeVisible();
   await page.getByRole('link', { name: '업무 목록' }).click();
   await expect(page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 서비스 이전' })).toBeVisible();
   // 하위 업무가 남아 완료가 거절된 요청(400)만 콘솔에 남는다.
@@ -734,6 +753,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   await bob.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 화면 고치기' }).click();
   await expect(bob.page.getByRole('note').filter({ hasText: '바로 고칠 수 없습니다' })).toBeVisible();
   await expect(bob.page.getByRole('button', { name: '저장' })).toHaveCount(0);
+  await bob.page.getByRole('button', { name: '수정 요청하기' }).click();
   await bob.page.getByLabel('제목', { exact: true }).fill('결제 화면의 오류 문구 고치기');
   await bob.page.getByLabel('요청하는 이유').fill('범위를 분명히 하면 좋겠습니다');
   await bob.page.getByRole('button', { name: '수정 요청 보내기' }).click();

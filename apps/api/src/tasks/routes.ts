@@ -69,6 +69,7 @@ const detailProperties = {
   projectId: { type: 'string' },
   goal: { type: 'string' },
   criteria: { type: 'string' },
+  result: { type: 'string' },
   statusReason: nullable({ type: 'string' }),
   createdBy: nullable(person),
   createdAt: { type: 'string' },
@@ -138,6 +139,8 @@ const fields = {
   title: { type: 'string', maxLength: 400 },
   goal: { type: 'string', maxLength: 10000 },
   criteria: { type: 'string', maxLength: 10000 },
+  // 작업 결과. 바뀐 곳으로 가는 주소와 실제 데이터를 적는다.
+  result: { type: 'string', maxLength: 20000 },
   ownerId: nullable({ type: 'string', pattern: UUID }),
   priority: { enum: PRIORITIES },
   start: nullable(date),

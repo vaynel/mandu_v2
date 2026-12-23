@@ -65,7 +65,8 @@ async function team(): Promise<Team> {
 }
 
 async function createTask(context: APIRequestContext, projectId: string, params: Record<string, unknown>): Promise<Task> {
-  const response = await write(context, `/api/v1/projects/${projectId}/tasks`, params);
+  // 결과가 없으면 리뷰로 넘길 수 없으므로, 단계 이동을 시험하는 업무에는 미리 결과를 적어 둔다.
+  const response = await write(context, `/api/v1/projects/${projectId}/tasks`, { result: '시험용 작업 결과', ...params });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()).task as Task;
 }
@@ -769,4 +770,26 @@ test('보류와 삭제는 소유자와 팀장만 하고, 보류한 업무는 풀
     [[parent.id, child.id]],
   );
   expect(kept.rows).toEqual([{ title: '지울 업무', by: '밥 시험' }, { title: '함께 지워질 하위 업무', by: '밥 시험' }]);
+});
+
+test('작업 결과를 적어야 리뷰로 넘길 수 있고, 결과의 변경도 이력에 남는다', async () => {
+  const t = await team();
+  let task = await createTask(t.alice.context, t.projectId, { title: '결과 없는 업무', ownerId: t.alice.me.id, result: '' });
+  task = await changed(await patch(t.alice.context, task, { status: 'active' }));
+  // 작업 단계까지는 결과 없이 넘어간다.
+  task = await changed(await next(t.alice.context, task));
+  expect(at(task)).toBe('work');
+  // 판단 단계(리뷰)로는 결과가 있어야 넘어간다. 빈칸만 적은 것은 결과로 보지 않는다.
+  expect(await reason(await next(t.alice.context, task), 400, 'invalid_request')).toBe('task.result_required');
+  task = await changed(await patch(t.alice.context, task, { result: '   ' }));
+  expect(await reason(await next(t.alice.context, task), 400, 'invalid_request')).toBe('task.result_required');
+  const result = '[바로 가서 보기]\nhttps://dev2.example/projects/1\n\n[잰 값]\n  열      개수\n  할 일    16';
+  // 결과를 적으면서 같은 요청으로 넘길 수도 있다.
+  task = await changed(await patch(t.alice.context, task, { result, step: 'next' }));
+  expect(at(task)).toBe('check');
+  const seen = await full(t.bob.context, task);
+  expect((seen as unknown as { result: string }).result).toBe(result);
+  expect(seen.history[0]!.changes.result).toEqual({ from: '   ', to: result });
+  // 너무 긴 결과는 받지 않는다.
+  await expectError(await patch(t.alice.context, seen, { result: 'x'.repeat(20001) }), 400, 'invalid_request');
 });

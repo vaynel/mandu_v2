@@ -1520,3 +1520,28 @@ button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-of
   .statuspick { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
   .statuspick__item { flex: none; height: 44px; }
 }
+
+/* 업무의 글을 읽는 화면. 한 줄이 너무 길어지지 않게 폭을 잡고, 소제목·목록·자료를 구분한다. */
+.panel__action { margin-left: auto; }
+.readout { display: grid; gap: 24px; }
+.readout__part > h4 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.readout__part--result { padding: 12px 16px; border-radius: var(--r-3); background: var(--sunken); }
+.readout__part + .readout__part:not(.readout__part--result) { padding-top: 24px; border-top: 1px solid var(--line); }
+.prose { display: grid; gap: 8px; max-width: 76ch; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+/* 브라우저가 소제목과 자료 칸에 주는 기본 여백을 없애고 간격은 위의 gap 하나로 맞춘다. */
+.prose > * { margin: 0; }
+.prose p { white-space: pre-wrap; }
+.prose > h5 { margin-top: 8px; font-size: 14px; font-weight: 700; }
+.prose > h5:first-child { margin-top: 0; }
+.prose ol, .prose ul { display: grid; gap: 6px; padding-left: 24px; }
+.prose ol { list-style: decimal; }
+.prose ul { list-style: disc; }
+.prose li { white-space: pre-wrap; padding-left: 2px; }
+.prose li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.prose__link { color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
+.prose__link:hover { text-decoration-thickness: 2px; }
+.prose__data { max-width: 100%; padding: 12px 16px; overflow-x: auto; border-radius: var(--r-2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 13px; line-height: 1.6; white-space: pre; tab-size: 2; }
+.prose__data:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.prose__empty { font-size: 14px; color: var(--text-3); }
+.field textarea.is-data { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 13px; }
+.field textarea { resize: vertical; }
