@@ -30,7 +30,9 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
 
   if (result.state !== 'ready') return <LoadState result={result} retry={() => void reload()} />;
-  const tasks = result.data;
+  // 칸반과 목록의 줄은 상위 업무다. 하위 업무는 카드의 진행 수와 목록의 들여쓴 줄, 상위 업무의 상세에서 본다.
+  const tasks = result.data.filter((task) => task.parentId === null);
+  const children = (parent: TaskCard) => result.data.filter((task) => task.parentId === parent.id);
 
   async function move(task: TaskCard, status: Movable) {
     setBusy(true);
@@ -124,29 +126,36 @@ export function Tasks({ project, view }: { project: ProjectDetail; view: 'board'
                       {t(`status.${column}` as MessageKey)} <span className="count">{items.length}</span>
                     </td>
                   </tr>,
-                  ...items.map((task) => (
-                    <tr key={task.id}>
-                      <td>
-                        <a className="table__title" href={taskHref(task)} onClick={onLinkClick}>
-                          {task.title}
-                        </a>
-                        {task.subtasks.total > 0 ? (
-                          <span className="count tasklist__sub">
-                            {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td>
-                        <Owner task={task} />
-                      </td>
-                      <td>
-                        <span className={`pri pri--${task.priority === 'low' ? 'normal' : task.priority}`}>{t(`priority.${task.priority}` as MessageKey)}</span>
-                      </td>
-                      <td>
-                        <Due task={task} today={today} />
-                      </td>
-                    </tr>
-                  )),
+                  ...items.flatMap((task) =>
+                    [task, ...children(task)].map((row) => (
+                      <tr key={row.id} className={row.parentId === null ? undefined : 'tasklist__child'}>
+                        <td>
+                          <a className="table__title" href={taskHref(row)} onClick={onLinkClick}>
+                            {row.title}
+                          </a>
+                          {row.parentId === null ? (
+                            row.subtasks.total > 0 ? (
+                              <span className="count tasklist__sub">
+                                {t('task.subtasks.count', { done: row.subtasks.total - row.subtasks.open, total: row.subtasks.total })}
+                              </span>
+                            ) : null
+                          ) : (
+                            // 하위 업무는 상위 업무의 열 아래에 두므로 자기 상태를 따로 적는다.
+                            <span className="count tasklist__sub">{t(`status.${row.status}` as MessageKey)}</span>
+                          )}
+                        </td>
+                        <td>
+                          <Owner task={row} />
+                        </td>
+                        <td>
+                          <span className={`pri pri--${row.priority === 'low' ? 'normal' : row.priority}`}>{t(`priority.${row.priority}` as MessageKey)}</span>
+                        </td>
+                        <td>
+                          <Due task={row} today={today} />
+                        </td>
+                      </tr>
+                    )),
+                  ),
                 ];
               })}
             </tbody>

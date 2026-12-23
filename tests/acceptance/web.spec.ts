@@ -303,6 +303,15 @@ test('하위 업무가 끝나야 상위 업무를 완료할 수 있고, 취소�
   await page.getByRole('group', { name: '상태' }).getByRole('button', { name: '완료' }).click();
   await expect(page.getByRole('status')).toContainText('끝나지 않은 하위 업무가 있어 완료할 수 없습니다');
 
+  // 칸반에는 상위 업무만 카드로 나오고 하위 업무는 진행 수로 보인다. 목록에서는 상위 업무 아래에 들여 쓴다.
+  await page.getByRole('link', { name: '업무 목록' }).click();
+  const parentCard = page.getByRole('region', { name: '진행 중' }).getByRole('article');
+  await expect(parentCard).toContainText('하위 업무 0/1');
+  await expect(page.getByRole('article').filter({ hasText: '데이터 옮기기' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).click();
+  await expect(page.getByRole('row').filter({ hasText: '데이터 옮기기' })).toContainText('할 일');
+  await page.getByRole('link', { name: '결제 서비스 이전' }).click();
+
   // 취소는 사유를 받아야 한다.
   await page.getByRole('button', { name: '업무 취소' }).click();
   const dialog = page.getByRole('dialog', { name: '이 업무를 취소할까요?' });
