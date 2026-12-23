@@ -1,11 +1,14 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import { type Pool, ScopeError } from '@mandu/db';
 import { join, sep } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Oidc } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
+import { requireUser } from './auth/session.js';
 import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
@@ -23,6 +26,25 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
   "form-action 'self'",
 ].join('; ');
+
+// API 문서 화면(Swagger)은 자기 스타일을 문서 안에 직접 적는다. 그 경로에서만 스타일 제한을 푼다.
+const DOCS_PATH = '/api/docs';
+const DOCS_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
+// 문서에서 API를 묶어 보여 줄 이름. 주소의 앞부분으로 정한다.
+const DOC_TAGS: Array<[RegExp, string]> = [
+  [/^\/auth\//, '로그인'],
+  [/^\/api\/v1\/(tasks|change-requests)|\/tasks(\/|$)/, '업무'],
+  [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
+  [/^\/api\/v1\/(projects|me)/, '프로젝트'],
+];
 
 export interface AppDeps {
   config: Config;
@@ -61,9 +83,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     // 같은 출처의 파일만 불러오고, 다른 사이트가 이 화면을 프레임에 넣지 못하게 한다.
-    reply.header('content-security-policy', CONTENT_SECURITY_POLICY);
+    reply.header('content-security-policy', _request.url.startsWith(DOCS_PATH) ? DOCS_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
     reply.header('x-frame-options', 'DENY');
   });
+
+  // API 문서. 경로마다 적어 둔 스키마에서 만들므로 코드와 어긋나지 않는다. 경로를 등록하기 전에 붙여야 한다.
+  if (config.apiDocs) {
+    await app.register(swagger, {
+      openapi: {
+        openapi: '3.0.3',
+        info: { title: 'Mandu API', description: '쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다.', version: '1' },
+        tags: ['로그인', '프로젝트', '초대', '업무'].map((name) => ({ name })),
+      },
+      transform: ({ schema, url }) => {
+        const tag = DOC_TAGS.find(([pattern]) => pattern.test(url))?.[1];
+        return { schema: tag === undefined ? schema : { ...schema, tags: [tag] }, url };
+      },
+    });
+    await app.register(swaggerUi, {
+      routePrefix: DOCS_PATH,
+      // API의 구조가 밖으로 드러나지 않게, 로그인한 사람에게만 보여 준다.
+      uiHooks: {
+        onRequest: async (request) => {
+          await requireUser(deps.pool, config, request);
+        },
+      },
+      uiConfig: { docExpansion: 'list', deepLinking: true },
+    });
+  }
 
   app.setErrorHandler((raised, request, reply) => {
     const error = translate(raised);

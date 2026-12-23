@@ -127,6 +127,8 @@ cmd_setup() {
     echo "MANDU_SESSION_SECRET=${session_secret}"
     # 게이트웨이 뒤에서만 받으므로 전달된 사용자 주소를 믿는다.
     echo "MANDU_TRUST_PROXY=1"
+    # 검수할 때 볼 API 문서(/api/docs). 로그인한 사람에게만 보인다.
+    echo "MANDU_API_DOCS=1"
     # 빌드한 화면도 API가 함께 제공한다.
     echo "MANDU_WEB_DIR=$STATE/web"
     echo "PGHOST=127.0.0.1"

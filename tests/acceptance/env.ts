@@ -54,6 +54,8 @@ export const apiServerEnv: Record<string, string> = {
   // 시험 환경은 http로 뜬다. 운영에서는 켜지 않는다.
   MANDU_ALLOW_INSECURE_HTTP: '1',
   MANDU_LOG_LEVEL: 'error',
+  // API 문서는 켜야 나온다. 로그인한 사람에게만 보이는지 시험한다.
+  MANDU_API_DOCS: '1',
   PGHOST: appDb.host,
   PGPORT: String(appDb.port),
   PGDATABASE: appDb.database,

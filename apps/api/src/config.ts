@@ -24,6 +24,8 @@ export interface Config {
     authPerMinute: number;
   };
   logLevel: string;
+  /** API 문서(/api/docs)를 제공할지. 개발 서버에서만 켠다. 켜도 로그인한 사람에게만 보인다. */
+  apiDocs: boolean;
   /** 빌드한 화면 파일이 있는 폴더. 지정하면 API가 화면도 함께 제공한다. 프록시가 따로 제공하면 비워 둔다. */
   webDir?: string;
 }
@@ -106,6 +108,7 @@ export function loadConfig(env: Env = process.env): Config {
       authPerMinute: integer(env, 'MANDU_AUTH_RATE_LIMIT_PER_MINUTE', 30, 1, 100_000),
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
+    apiDocs: flag(env, 'MANDU_API_DOCS'),
     ...(webDir === undefined ? {} : { webDir }),
   };
 }

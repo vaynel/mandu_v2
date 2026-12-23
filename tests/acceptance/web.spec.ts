@@ -783,3 +783,18 @@ test('브라우저 탭에 파비콘이 뜨고, 로고를 누르면 첫 화면으
   await expect(page).toHaveURL(/\/$/);
   expect(errors).toEqual([]);
 });
+
+test('API 문서 화면이 열리고 묶음별로 API가 보인다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await page.goto('/api/docs');
+  await expect(page.getByRole('heading', { name: /Mandu API/ })).toBeVisible();
+  for (const tag of ['로그인', '프로젝트', '초대', '업무']) {
+    await expect(page.locator('.opblock-tag').filter({ hasText: tag }).first()).toBeVisible();
+  }
+  // 하나를 펼치면 받는 값과 응답 형식이 나온다.
+  await page.locator('.opblock-summary').filter({ hasText: '/api/v1/projects/{project}/tasks' }).first().click();
+  await expect(page.getByText('Responses').first()).toBeVisible();
+  // 보안 정책에 막힌 것이 없어야 한다(막히면 콘솔 오류로 남는다).
+  expect(errors).toEqual([]);
+});
