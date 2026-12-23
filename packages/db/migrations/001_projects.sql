@@ -8,8 +8,9 @@
 create schema mandu;
 create schema mandu_private;
 revoke all on schema mandu, mandu_private from public;
-alter default privileges in schema mandu revoke execute on functions from public;
-alter default privileges in schema mandu_private revoke execute on functions from public;
+-- 이 계정이 앞으로 만드는 함수는 권한을 따로 주기 전에는 아무도 실행할 수 없게 한다.
+-- (스키마를 지정한 기본 권한으로는 PUBLIC의 기본 실행 권한을 거둘 수 없어 전체에 적용한다.)
+alter default privileges revoke execute on functions from public;
 
 -- ---------------------------------------------------------------------------
 -- 테이블
@@ -28,6 +29,8 @@ create table mandu.users (
   can_create_projects boolean not null default false,
   created_at timestamptz not null default now(),
   last_login_at timestamptz,
+  -- 값이 있으면 정지된 계정이다. 로그인과 기존 세션 모두 즉시 거절한다.
+  disabled_at timestamptz,
   unique (issuer, subject)
 );
 
@@ -98,6 +101,7 @@ $$;
 
 -- 로그인한 계정을 등록하거나 표시 정보를 갱신한다.
 -- 설치 관리 권한과 프로젝트 생성 권한은 건드리지 않으므로 로그인만으로는 권한이 생기지 않는다.
+-- 정지된 계정이면 아무것도 바꾸지 않고 빈 결과를 돌려준다.
 create function mandu.sign_in(p_issuer text, p_subject text, p_display_name text, p_email text)
 returns table (id bigint, public_id uuid, display_name text, is_install_admin boolean, can_create_projects boolean)
 language sql volatile security definer
@@ -109,6 +113,7 @@ as $$
     set display_name = excluded.display_name,
         email = excluded.email,
         last_login_at = excluded.last_login_at
+    where u.disabled_at is null
   returning u.id, u.public_id, u.display_name, u.is_install_admin, u.can_create_projects
 $$;
 

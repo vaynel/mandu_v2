@@ -27,6 +27,9 @@ export async function migrate(connection: pg.ClientConfig = {}): Promise<Migrate
   const client = new pg.Client({ ...connection, application_name: 'mandu-migrate' });
   await client.connect();
   try {
+    // 슈퍼유저가 만든 함수는 슈퍼유저 권한으로 실행되어 행 보안을 모두 벗어난다.
+    const role = await client.query<{ rolsuper: boolean }>('select rolsuper from pg_roles where rolname = current_user');
+    if (role.rows[0]?.rolsuper !== false) throw new Error('Refusing to migrate as a superuser; use the migration role');
     await client.query('select pg_advisory_lock($1)', [LOCK_KEY]);
     await client.query(`
       create schema if not exists mandu_migrations;

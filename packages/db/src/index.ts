@@ -1,6 +1,7 @@
 import pg from 'pg';
 
 export { migrate } from './migrate.js';
+export { beginLogin, createSession, endSession, findSession, type LoginAttempt, type SessionUser, takeLogin } from './sessions.js';
 export type Pool = pg.Pool;
 
 export interface PoolOptions {
@@ -74,6 +75,7 @@ export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transacti
 
   const client = await pool.connect();
   let broken: Error | undefined;
+  let finished = false;
   try {
     await client.query(scope.access === 'write' ? 'begin read write' : 'begin read only');
     await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true)", [scope.userId]);
@@ -90,11 +92,17 @@ export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transacti
     const result = await run({
       userId: scope.userId,
       projectId,
-      query: (text, params) => client.query(text, params === undefined ? undefined : [...params]),
+      query: (text, params) => {
+        // 요청이 끝난 뒤의 조회는 다음 요청의 트랜잭션에 끼어들 수 있으므로 거절한다.
+        if (finished) return Promise.reject(new Error('This request scope has finished; its transaction can no longer be used'));
+        return client.query(text, params === undefined ? undefined : [...params]);
+      },
     });
+    finished = true;
     await client.query('commit');
     return result;
   } catch (error) {
+    finished = true;
     try {
       await client.query('rollback');
     } catch (rollbackError) {
@@ -123,8 +131,8 @@ export interface Login {
   email?: string;
 }
 
-/** 검증된 로그인 결과로 계정을 찾거나 새로 등록한다. 권한은 바꾸지 않는다. */
-export async function signIn(pool: Pool, login: Login): Promise<SignedInUser> {
+/** 검증된 로그인 결과로 계정을 찾거나 새로 등록한다. 권한은 바꾸지 않는다. 정지된 계정이면 null. */
+export async function signIn(pool: Pool, login: Login): Promise<SignedInUser | null> {
   const { rows } = await pool.query<{
     id: string;
     public_id: string;
@@ -138,7 +146,7 @@ export async function signIn(pool: Pool, login: Login): Promise<SignedInUser> {
     login.email ?? null,
   ]);
   const row = rows[0];
-  if (row === undefined) throw new Error('sign_in returned no account');
+  if (row === undefined) return null;
   return {
     id: row.id,
     publicId: row.public_id,
@@ -151,9 +159,10 @@ export async function signIn(pool: Pool, login: Login): Promise<SignedInUser> {
 /**
  * 서비스가 쓰는 DB 계정이 행 보안을 벗어날 수 없는지 확인한다. 시작할 때 한 번 부른다.
  * 슈퍼유저, 행 보안 우회 권한, Mandu 테이블 소유권 중 하나라도 있거나 행 보안이 꺼진 테이블이 있으면 거절한다.
+ * 누구나 실행할 수 있게 열린 Mandu 함수가 있어도 거절한다.
  */
 export async function assertAppRole(pool: Pool): Promise<void> {
-  const { rows } = await pool.query<{ role: string; privileged: boolean; owns_tables: boolean; unprotected: string[] }>(`
+  const { rows } = await pool.query<{ role: string; privileged: boolean; owns_tables: boolean; unprotected: string[]; open_functions: string[] }>(`
     select
       current_user::text as role,
       (r.rolsuper or r.rolbypassrls) as privileged,
@@ -165,7 +174,12 @@ export async function assertAppRole(pool: Pool): Promise<void> {
         select array_agg(c.relname::text order by c.relname)
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'mandu' and c.relkind in ('r', 'p') and not c.relrowsecurity
-      ), '{}') as unprotected
+      ), '{}') as unprotected,
+      coalesce((
+        select array_agg(n.nspname || '.' || p.proname order by 1)
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('mandu', 'mandu_private') and has_function_privilege('public', p.oid, 'execute')
+      ), '{}') as open_functions
     from pg_roles r
     where r.rolname = current_user
   `);
@@ -174,4 +188,5 @@ export async function assertAppRole(pool: Pool): Promise<void> {
   if (row.privileged) throw new Error(`Database role ${row.role} can bypass row security; connect as the application role`);
   if (row.owns_tables) throw new Error(`Database role ${row.role} owns Mandu tables; connect as the application role`);
   if (row.unprotected.length > 0) throw new Error(`Row security is off for: ${row.unprotected.join(', ')}`);
+  if (row.open_functions.length > 0) throw new Error(`Functions executable by anyone: ${row.open_functions.join(', ')}`);
 }

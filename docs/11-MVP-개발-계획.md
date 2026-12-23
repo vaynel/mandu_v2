@@ -104,7 +104,7 @@
 
 ## 5. 첫 개발 작업의 변경 단위
 
-- 작업 1은 아래 세 PR로 나눠 순서대로 검토. 제안 경로는 [모노레포 구성안](04-개발-도구-조사서.md#81-모노레포-구성안)을 기준으로 하며 첫 PR의 `packages/contracts`까지 생성
+- 작업 1은 아래 세 PR로 나눠 순서대로 검토. 제안 경로는 [모노레포 구성안](04-개발-도구-조사서.md#81-모노레포-구성안)을 기준으로 하며 두 번째 PR의 `packages/db`, `apps/api`, `infra/compose`, `tests/acceptance`까지 생성
 - 각 PR은 업무별 브랜치에서 실패하는 시험을 먼저 확인하고 구현 후 같은 시험과 기존 검사를 반복. 정상 상태를 커밋하고 통과 근거를 PR에 첨부
 
 ### 5.1 첫 PR — 공유 계약과 CI
@@ -117,10 +117,10 @@
 
 ### 5.2 두 번째 PR — 로그인과 권한
 
-- [ ] `tests/acceptance/access.spec.ts`에 두 사용자가 같은 DB 연결을 차례로 사용하는 시험 추가. 사용자 전환 후 첫 프로젝트의 자료가 보이면 실패
-- [ ] `infra/compose/compose.yaml`에 Keycloak과 PostgreSQL 시험 환경 구성. `packages/db/migrations/001_projects.sql`에 계정·프로젝트·멤버십과 행 보안 정책 정의
-- [ ] `apps/api/src/auth/session.ts`에서 로그인 주체를 검증하고 요청마다 프로젝트와 사용자 범위를 새 트랜잭션에 적용
-- [ ] 첫 로그인으로 관리자 권한이 생기지 않고 인증이 누락된 요청이 거절되는지 확인. 이전 연결의 권한이 남지 않는 시험 결과와 함께 커밋
+- [x] `tests/acceptance/access.spec.ts`에 두 사용자가 같은 DB 연결을 차례로 사용하는 시험 추가. 사용자 전환 후 첫 프로젝트의 자료가 보이면 실패
+- [x] `infra/compose/compose.yaml`에 Keycloak과 PostgreSQL 시험 환경 구성. `packages/db/migrations/001_projects.sql`에 계정·프로젝트·멤버십과 행 보안 정책 정의
+- [x] `apps/api/src/auth/session.ts`에서 로그인 주체를 검증하고 요청마다 프로젝트와 사용자 범위를 새 트랜잭션에 적용
+- [x] 첫 로그인으로 관리자 권한이 생기지 않고 인증이 누락된 요청이 거절되는지 확인. 이전 연결의 권한이 남지 않는 시험 결과와 함께 커밋
 
 ### 5.3 세 번째 PR — 프로젝트 시작 화면
 

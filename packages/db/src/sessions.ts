@@ -1,0 +1,66 @@
+import type pg from 'pg';
+
+/* 로그인 시도와 세션. 모두 지문(SHA-256, 32바이트)으로만 찾는다. 지문은 호출하는 쪽에서 만든다. */
+
+export interface LoginAttempt {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+  returnTo: string;
+}
+
+export interface SessionUser {
+  id: string;
+  publicId: string;
+  displayName: string;
+  isInstallAdmin: boolean;
+  canCreateProjects: boolean;
+}
+
+/** 로그인 시작 시 Keycloak에서 돌아올 때 대조할 값을 10분간 보관한다. */
+export async function beginLogin(pool: pg.Pool, idHash: Buffer, attempt: LoginAttempt): Promise<void> {
+  await pool.query('select mandu.begin_login($1, $2, $3, $4, $5)', [idHash, attempt.state, attempt.nonce, attempt.codeVerifier, attempt.returnTo]);
+}
+
+/** 보관한 시도를 꺼내면서 지운다. 없거나 만료됐거나 이미 썼으면 null. */
+export async function takeLogin(pool: pg.Pool, idHash: Buffer): Promise<LoginAttempt | null> {
+  const { rows } = await pool.query<{ state: string; nonce: string; code_verifier: string; return_to: string }>(
+    'select state, nonce, code_verifier, return_to from mandu.take_login($1)',
+    [idHash],
+  );
+  const row = rows[0];
+  return row === undefined ? null : { state: row.state, nonce: row.nonce, codeVerifier: row.code_verifier, returnTo: row.return_to };
+}
+
+/** 세션을 만들고 만료 시각을 돌려준다. */
+export async function createSession(pool: pg.Pool, tokenHash: Buffer, userId: string, ttlSeconds: number): Promise<Date> {
+  const { rows } = await pool.query<{ expires_at: Date }>("select mandu.create_session($1, $2, make_interval(secs => $3)) as expires_at", [
+    tokenHash,
+    userId,
+    ttlSeconds,
+  ]);
+  const row = rows[0];
+  if (row === undefined) throw new Error('create_session returned no row');
+  return row.expires_at;
+}
+
+/** 유효한 세션의 계정을 돌려준다. 없거나 만료됐으면 null. 권한 값은 매번 현재 값이다. */
+export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<SessionUser | null> {
+  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string; is_install_admin: boolean; can_create_projects: boolean }>(
+    'select user_id, public_id, display_name, is_install_admin, can_create_projects from mandu.find_session($1)',
+    [tokenHash],
+  );
+  const row = rows[0];
+  if (row === undefined) return null;
+  return {
+    id: row.user_id,
+    publicId: row.public_id,
+    displayName: row.display_name,
+    isInstallAdmin: row.is_install_admin,
+    canCreateProjects: row.can_create_projects,
+  };
+}
+
+export async function endSession(pool: pg.Pool, tokenHash: Buffer): Promise<void> {
+  await pool.query('select mandu.end_session($1)', [tokenHash]);
+}

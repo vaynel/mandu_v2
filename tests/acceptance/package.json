@@ -11,6 +11,7 @@
     "@playwright/test": "1.66.1"
   },
   "dependencies": {
+    "@mandu/contracts": "0.0.0",
     "@mandu/db": "0.0.0"
   }
 }
