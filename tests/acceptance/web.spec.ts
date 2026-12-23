@@ -683,6 +683,9 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   );
   expect(new Set(boxes.map((box) => box.height)).size, JSON.stringify(boxes)).toBe(1);
   expect(new Set(boxes.map((box) => box.foot)).size, JSON.stringify(boxes)).toBe(1);
+  // 카드 아래 줄의 글자가 칸을 넘쳐 잘리지 않는다(마감, 우선순위).
+  const clipped = await page.locator('.card__slot > span').evaluateAll((spans) => spans.filter((span) => span.scrollWidth > span.clientWidth + 1).map((span) => span.textContent));
+  expect(clipped).toEqual([]);
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
   await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
   await expect(page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();

@@ -300,7 +300,7 @@ export function Owner({ task }: { task: TaskCard }) {
       <span className="av" aria-hidden="true">
         {initial(task.owner.displayName)}
       </span>
-      <span>{task.owner.displayName}</span>
+      <span title={task.owner.displayName}>{task.owner.displayName}</span>
     </span>
   );
 }

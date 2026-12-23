@@ -1474,7 +1474,8 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 .card__substoggle:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .card__substoggle .ic { width: 14px; height: 14px; transition: transform 120ms var(--ease); }
 .card__substoggle[aria-expanded="true"] .ic { transform: rotate(90deg); }
-.card__foot { display: grid; grid-template-columns: minmax(0, 1fr) 36px 16px 76px; align-items: center; gap: 8px; min-height: 24px; flex-wrap: nowrap; }
+/* 마감 칸은 가장 긴 값("12월 23일 완료", "10일 지연")이 잘리지 않는 너비로 잡는다. */
+.card__foot { display: grid; grid-template-columns: minmax(0, 1fr) 32px 14px 92px; align-items: center; gap: 6px; min-height: 24px; flex-wrap: nowrap; }
 .card__foot .who { min-width: 0; }
 .card__foot .who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card__slot { display: flex; align-items: center; justify-content: flex-end; min-width: 0; color: var(--text-3); white-space: nowrap; }
