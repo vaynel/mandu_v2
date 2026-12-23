@@ -1,0 +1,75 @@
+import * as client from 'openid-client';
+import type { Config } from '../config.js';
+
+export interface LoginStart {
+  /** 브라우저를 보낼 Keycloak 로그인 주소. */
+  url: URL;
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+}
+
+export interface VerifiedLogin {
+  issuer: string;
+  subject: string;
+  displayName: string;
+  email?: string;
+}
+
+export interface Oidc {
+  start(): Promise<LoginStart>;
+  /** 콜백 주소의 code를 교환하고 ID 토큰을 검증한다. 어긋나면 예외를 던진다. */
+  finish(callbackUrl: URL, expected: { state: string; nonce: string; codeVerifier: string }): Promise<VerifiedLogin>;
+}
+
+/** Keycloak의 발급자 정보를 읽어 인증 코드 흐름(PKCE)을 준비한다. */
+export async function connectOidc(config: Config): Promise<Oidc> {
+  const configuration = await client.discovery(
+    config.oidc.issuer,
+    config.oidc.clientId,
+    config.oidc.clientSecret,
+    undefined,
+    config.allowInsecureHttp ? { execute: [client.allowInsecureRequests] } : undefined,
+  );
+  const redirectUri = new URL('/auth/callback', config.publicUrl).href;
+
+  return {
+    async start() {
+      const state = client.randomState();
+      const nonce = client.randomNonce();
+      const codeVerifier = client.randomPKCECodeVerifier();
+      const url = client.buildAuthorizationUrl(configuration, {
+        redirect_uri: redirectUri,
+        scope: 'openid profile email',
+        state,
+        nonce,
+        code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
+        code_challenge_method: 'S256',
+      });
+      return { url, state, nonce, codeVerifier };
+    },
+
+    async finish(callbackUrl, expected) {
+      // 서명, 발급자, 대상(client_id), 만료, nonce를 라이브러리가 검증한다.
+      const tokens = await client.authorizationCodeGrant(configuration, callbackUrl, {
+        expectedState: expected.state,
+        expectedNonce: expected.nonce,
+        pkceCodeVerifier: expected.codeVerifier,
+        idTokenExpected: true,
+      });
+      const claims = tokens.claims();
+      if (claims === undefined) throw new Error('ID token is missing');
+
+      const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+      const login: VerifiedLogin = {
+        issuer: claims.iss,
+        subject: claims.sub,
+        displayName: (text(claims.name) ?? text(claims.preferred_username) ?? claims.sub).slice(0, 200),
+      };
+      // 확인되지 않은 이메일은 계정 정보로 쓰지 않는다.
+      const email = text(claims.email);
+      if (email !== undefined && claims.email_verified === true && email.length <= 320) login.email = email;
+      return login;
+    },
+  };
+}

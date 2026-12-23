@@ -1,0 +1,68 @@
+# 개발 서버의 게이트웨이. 바깥 TLS 리스너 뒤에서 동작한다.
+# 로그인에 필요한 경로만 Keycloak으로 보내고, 관리 화면과 master 영역은 밖에서 닿지 않게 한다.
+# 나머지 경로는 모두 Mandu API로 보낸다. @...@ 값은 dev-host.sh가 채운다.
+worker_processes 2;
+pid nginx.pid;
+error_log stderr warn;
+events { worker_connections 1024; }
+http {
+    access_log off;
+    client_body_temp_path body;
+    proxy_temp_path proxy;
+    fastcgi_temp_path fastcgi;
+    scgi_temp_path scgi;
+    uwsgi_temp_path uwsgi;
+    server {
+        listen @LISTEN@;
+        server_name @HOST@;
+        if ($host != @HOST@) { return 421; }
+        client_max_body_size 256k;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host @HOST@;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Host @HOST@;
+        proxy_set_header X-Forwarded-Port 443;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $http_x_real_ip;
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffer_size 32k;
+        proxy_buffers 8 32k;
+        absolute_redirect off;
+        add_header Referrer-Policy no-referrer always;
+
+        # Google·GitHub에 등록된 콜백 주소를 Keycloak의 연동 주소로 넘긴다.
+        location ~ ^/api/auth/callback/(google|github)$ {
+            add_header Cache-Control no-store always;
+            add_header Referrer-Policy no-referrer always;
+            if ($arg_error != "") { return 303 /auth/callback?error=access_denied; }
+            return 302 https://@HOST@@KC_PATH@/realms/@REALM@/broker/$1/endpoint$is_args$args;
+        }
+        location ~ ^@KC_PATH@/realms/@REALM@/(broker/(google|github)/|login-actions/) {
+            proxy_intercept_errors on;
+            error_page 400 403 = @login_failed;
+            proxy_pass http://@KEYCLOAK@;
+        }
+        location @login_failed { return 303 /auth/callback?error=access_denied; }
+        location ~ ^@KC_PATH@/(realms/@REALM@/(protocol/openid-connect/|\.well-known/)|resources/) {
+            proxy_pass http://@KEYCLOAK@;
+        }
+        location @KC_PATH@/ { return 404; }
+
+        # 화면이 생기기 전까지 첫 주소에 임시 안내를 보여 준다.
+        location = / {
+            add_header Cache-Control no-store always;
+            add_header Referrer-Policy no-referrer always;
+            add_header X-Content-Type-Options nosniff always;
+            add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" always;
+            root @STATE@;
+            try_files /landing.html =404;
+        }
+        location / {
+            proxy_buffering off;
+            proxy_pass http://@API@;
+        }
+    }
+}

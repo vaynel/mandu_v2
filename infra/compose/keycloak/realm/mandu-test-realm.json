@@ -1,0 +1,109 @@
+{
+  "realm": "mandu-test",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": false,
+  "bruteForceProtected": false,
+  "clients": [
+    {
+      "clientId": "mandu-web",
+      "name": "Mandu 시험 서버",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "test-only-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:53000/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "앨리스",
+      "lastName": "시험",
+      "email": "alice@mandu.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-user",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "밥",
+      "lastName": "시험",
+      "email": "bob@mandu.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-user",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "캐럴",
+      "lastName": "시험",
+      "email": "carol@mandu.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-user",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dave",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "데이브",
+      "lastName": "시험",
+      "email": "dave@mandu.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-user",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "에린",
+      "lastName": "시험",
+      "email": "erin@mandu.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-only-user",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

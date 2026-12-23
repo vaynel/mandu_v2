@@ -1,0 +1,69 @@
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import type { Pool } from '@mandu/db';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { Oidc } from './auth/oidc.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import type { Config } from './config.js';
+import { forbidden, HttpError, rateLimited } from './errors.js';
+import { registerProjectRoutes } from './projects/routes.js';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export interface AppDeps {
+  config: Config;
+  pool: Pool;
+  oidc: Oidc;
+}
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const { config } = deps;
+  const app = Fastify({
+    logger: { level: config.logLevel, redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] },
+    // 제어 JSON의 상한(256 KiB). 파일은 별도 경로로 받는다.
+    bodyLimit: 256 * 1024,
+    trustProxy: config.trustProxy,
+  });
+  await app.register(cookie);
+  // 같은 주소에서 오는 요청 수를 제한한다. 프록시 뒤에서는 MANDU_TRUST_PROXY를 켜야 사용자별로 센다.
+  await app.register(rateLimit, {
+    global: true,
+    max: config.rateLimit.perMinute,
+    timeWindow: 60_000,
+    errorResponseBuilder: (_request, context) => rateLimited(Math.max(1, Math.ceil(context.ttl / 1000))),
+  });
+
+  // 상태를 바꾸는 요청은 Mandu 화면에서 보낸 것만 받는다. 쿠키가 자동으로 실리는 다른 사이트의 요청을 막는다.
+  app.addHook('onRequest', async (request) => {
+    if (SAFE_METHODS.has(request.method)) return;
+    if (request.headers.origin !== config.publicUrl.origin) throw forbidden();
+  });
+
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'no-referrer');
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof HttpError) return reply.code(error.status).send(error.toBody());
+    const status = (error as { statusCode?: unknown }).statusCode;
+    if (status === 413) return reply.code(413).send({ kind: 'error', code: 'too_large', message: 'Request is too large' });
+    // 형식 오류처럼 프레임워크가 요청 쪽 잘못으로 분류한 것은 서버 오류로 기록하지 않는다.
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      return reply.code(status).send({ kind: 'error', code: 'invalid_request', message: 'Invalid request' });
+    }
+    // 내부 오류의 내용은 응답에 싣지 않고 로그에만 남긴다.
+    request.log.error({ err: error }, 'request failed');
+    return reply.code(500).send({ kind: 'error', code: 'unavailable', message: 'Something went wrong' });
+  });
+
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (_request, reply) =>
+    reply.code(404).send({ kind: 'error', code: 'invalid_request', message: 'Unknown path' }),
+  );
+
+  app.get('/healthz', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
+  registerAuthRoutes(app, deps);
+  registerProjectRoutes(app, deps);
+  return app;
+}
