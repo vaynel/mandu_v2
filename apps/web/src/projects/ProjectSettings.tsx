@@ -1,21 +1,19 @@
 import { useState } from 'react';
-import { useConfirm, useToast } from '../components.js';
+import { PageHead, Panel, useConfirm, useToast } from '../components.js';
 import { api, type Me, type ProjectDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
-import { LanguageField } from '../Settings.js';
+import { AccountSettings } from '../Settings.js';
 import { Members } from './Project.js';
 
 /** 프로젝트 설정. 탭 하나에 주제 하나만 둔다. */
-export function ProjectSettings({ me, project, tab, onChanged }: { me: Me; project: ProjectDetail; tab: 'general' | 'members'; onChanged(): Promise<void> }) {
+export function ProjectSettings({ me, project, tab, onChanged }: { me: Me; project: ProjectDetail; tab: 'general' | 'members' | 'account'; onChanged(): Promise<void> }) {
   const { t } = useI18n();
   const base = `/projects/${project.id}/settings`;
   return (
     <>
-      <div className="pagehead">
-        <h1>{t('nav.settings')}</h1>
-      </div>
+      <PageHead title={t('nav.settings')} />
       <nav className="subnav" aria-label={t('psettings.tabs')}>
         <a href={base} onClick={onLinkClick} aria-current={tab === 'general' ? 'page' : undefined}>
           {t('psettings.general')}
@@ -23,8 +21,17 @@ export function ProjectSettings({ me, project, tab, onChanged }: { me: Me; proje
         <a href={`${base}/members`} onClick={onLinkClick} aria-current={tab === 'members' ? 'page' : undefined}>
           {t('project.tab.members')}
         </a>
+        <a href={`${base}/account`} onClick={onLinkClick} aria-current={tab === 'account' ? 'page' : undefined}>
+          {t('psettings.account')}
+        </a>
       </nav>
-      {tab === 'general' ? <General project={project} onChanged={onChanged} /> : <Members me={me} project={project} onChanged={onChanged} />}
+      {tab === 'general' ? (
+        <General project={project} onChanged={onChanged} />
+      ) : tab === 'members' ? (
+        <Members me={me} project={project} onChanged={onChanged} />
+      ) : (
+        <AccountSettings me={me} />
+      )}
     </>
   );
 }
@@ -56,10 +63,7 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
 
   return (
     <>
-      <section className="panel formpanel" aria-labelledby="psettings-project-title">
-        <header className="panel__head">
-          <h2 id="psettings-project-title">{t('psettings.project')}</h2>
-        </header>
+      <Panel id="psettings-project-title" title={t('psettings.project')} form>
         <div className="panel__body form">
           <div className="frow">
             <span className="frow__label">{t('create.name')}</span>
@@ -80,15 +84,11 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
               <span className="tag">{t(`role.${project.role}` as MessageKey)}</span>
             </div>
           </div>
-          <LanguageField />
         </div>
-      </section>
+      </Panel>
 
       {project.role === 'owner' ? (
-        <section className="panel formpanel panel--next" aria-labelledby="archive-title">
-          <header className="panel__head">
-            <h2 id="archive-title">{t('archive.title')}</h2>
-          </header>
+        <Panel id="archive-title" title={t('archive.title')} form next>
           <div className="panel__body form">
             <div className="frow">
               <span className="frow__label">{t(editable ? 'archive.row' : 'restore.row')}</span>
@@ -106,7 +106,7 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
               </div>
             </div>
           </div>
-        </section>
+        </Panel>
       ) : null}
       {dialog}
     </>

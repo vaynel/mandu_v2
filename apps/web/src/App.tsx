@@ -1,5 +1,5 @@
 import { AppShell } from './AppShell.js';
-import { LoadState, ToastProvider, useLoad } from './components.js';
+import { LoadState, PageHead, ToastProvider, useLoad } from './components.js';
 import { api, ApiError } from './lib/api.js';
 import { I18nProvider, useI18n } from './lib/i18n.js';
 import type { MessageKey } from './lib/messages.js';
@@ -9,7 +9,6 @@ import { ProjectScope } from './projects/ProjectLayout.js';
 import { ProjectSettings } from './projects/ProjectSettings.js';
 import { Projects } from './projects/Projects.js';
 import { Settings } from './Settings.js';
-import { Shell } from './Shell.js';
 import { Soon } from './Soon.js';
 import { Task } from './tasks/Task.js';
 import { Tasks } from './tasks/Tasks.js';
@@ -33,45 +32,42 @@ function Screens() {
   const me = result.data;
   const route = matchRoute(path);
 
-  // 프로젝트 안의 화면과 내 결정함, 검색은 왼쪽 메뉴가 있는 틀에서 연다.
-  if (route.page === 'project' || route.page === 'task' || route.page === 'decisions' || route.page === 'search') {
-    const projectId = route.page === 'project' || route.page === 'task' ? route.id : null;
-    return (
-      <AppShell me={me} projectId={projectId} active={navItemOf(route)} top={route.page === 'decisions' || route.page === 'search' ? route.page : null}>
-        {route.page === 'decisions' ? (
-          <Soon title="nav.decisions" body="soon.decisions" />
-        ) : route.page === 'search' ? (
-          <Soon title="soon.search.title" body="soon.search" />
-        ) : route.page === 'task' ? (
-          <ProjectScope projectId={route.id}>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
-        ) : route.view === 'board' || route.view === 'list' ? (
-          <ProjectScope projectId={route.id}>{(project) => <Tasks project={project} view={route.view === 'list' ? 'list' : 'board'} />}</ProjectScope>
-        ) : route.view === 'settings' || route.view === 'members' ? (
-          <ProjectScope projectId={route.id} narrow>
-            {(project, reload) => <ProjectSettings me={me} project={project} tab={route.view === 'members' ? 'members' : 'general'} onChanged={reload} />}
-          </ProjectScope>
-        ) : (
-          <Soon title={`nav.${route.view}` as MessageKey} body={`soon.${route.view}` as MessageKey} />
-        )}
-      </AppShell>
-    );
-  }
-
+  const projectId = route.page === 'project' || route.page === 'task' ? route.id : null;
+  const top = route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;
   return (
-    <Shell me={me}>
+    // 프로젝트 목록 화면에서 프로젝트를 만들거나 초대를 수락하면 주소가 바뀌므로, 그때 왼쪽 목록도 다시 읽는다.
+    <AppShell me={me} projectId={projectId} active={navItemOf(route)} top={top} reloadKey={route.page}>
       {route.page === 'projects' ? (
         <Projects me={me} />
       ) : route.page === 'settings' ? (
-        <Settings />
-      ) : (
-        <div className="loadnote">
-          <p>{t('app.notFound.title')}</p>
-          <a className="btn" href="/" onClick={onLinkClick}>
-            {t('app.notFound.back')}
-          </a>
+        <Settings me={me} />
+      ) : route.page === 'decisions' ? (
+        <Soon title="nav.decisions" body="soon.decisions" />
+      ) : route.page === 'search' ? (
+        <Soon title="soon.search.title" body="soon.search" />
+      ) : route.page === 'task' ? (
+        <ProjectScope projectId={route.id}>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
+      ) : route.page === 'not-found' ? (
+        <div className="page page--form">
+          <PageHead title={t('app.notFound.title')} />
+          <p>
+            <a className="btn" href="/" onClick={onLinkClick}>
+              {t('app.notFound.back')}
+            </a>
+          </p>
         </div>
+      ) : route.view === 'board' || route.view === 'list' || route.view === 'calendar' ? (
+        <ProjectScope projectId={route.id}>{(project) => <Tasks me={me} project={project} view={route.view as 'board' | 'list' | 'calendar'} />}</ProjectScope>
+      ) : route.view === 'settings' || route.view === 'members' || route.view === 'account' ? (
+        <ProjectScope projectId={route.id} narrow>
+          {(project, reload) => (
+            <ProjectSettings me={me} project={project} tab={route.view === 'settings' ? 'general' : (route.view as 'members' | 'account')} onChanged={reload} />
+          )}
+        </ProjectScope>
+      ) : (
+        <Soon title={`nav.${route.view}` as MessageKey} body={`soon.${route.view}` as MessageKey} />
       )}
-    </Shell>
+    </AppShell>
   );
 }
 

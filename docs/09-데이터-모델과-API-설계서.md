@@ -40,6 +40,7 @@
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정·검수·발행 역할의 대상 기록. 사건·수신자 조합 유일 |
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표·완료 조건은 업무별 불변 버전으로 보존 |
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
+| task_steps | task_id, position, key, shape, stage, back_to | 사람이 기록하는 업무의 흐름도. 단계의 순서, 작업·판단 구분, 칸반 열과 되돌아갈 단계를 저장. 실행 상태를 갖는 steps는 Orchestrator와 함께 도입 |
 | decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
 | personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
 

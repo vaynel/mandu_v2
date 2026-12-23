@@ -17,21 +17,39 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
 
-export function navigate(path: string): void {
-  if (path !== window.location.pathname) window.history.pushState(null, '', path);
+/** 주소의 ?뒤 부분. 업무의 검색어와 필터를 여기에 둔다. */
+export function useSearch(): string {
+  return useSyncExternalStore(subscribe, () => window.location.search);
+}
+
+/** 화면을 옮긴다. 경로가 같고 ?뒤만 바뀌면 방문 기록을 늘리지 않고 주소만 바꾼다(글자를 칠 때마다 쌓이지 않게). */
+export function navigate(to: string): void {
+  const next = new URL(to, window.location.origin);
+  const samePath = next.pathname === window.location.pathname;
+  if (samePath && next.search === window.location.search) return;
+  if (samePath) window.history.replaceState(null, '', `${next.pathname}${next.search}`);
+  else window.history.pushState(null, '', `${next.pathname}${next.search}`);
   for (const listener of listeners) listener();
-  window.scrollTo(0, 0);
+  if (!samePath) window.scrollTo(0, 0);
 }
 
 /** 같은 화면 안에서 이동하는 링크의 클릭 처리. 새 탭으로 여는 동작은 그대로 둔다. */
-export function onLinkClick(event: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; preventDefault(): void; currentTarget: { pathname: string } }): void {
+export function onLinkClick(event: {
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  preventDefault(): void;
+  currentTarget: { pathname: string; search: string };
+}): void {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  navigate(event.currentTarget.pathname);
+  navigate(`${event.currentTarget.pathname}${event.currentTarget.search}`);
 }
 
 /** 프로젝트 안의 화면. 왼쪽 메뉴의 항목과 그 아래 보기에 대응한다. */
-export type ProjectView = 'board' | 'list' | 'dashboard' | 'team' | 'wiki' | 'settings' | 'members';
+export type ProjectView = 'board' | 'list' | 'calendar' | 'dashboard' | 'team' | 'wiki' | 'settings' | 'members' | 'account';
 export type Route =
   | { page: 'projects' }
   | { page: 'settings' }
@@ -42,7 +60,7 @@ export type Route =
   | { page: 'not-found' };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const SECTIONS = new Set(['list', 'dashboard', 'team', 'wiki', 'settings']);
+const SECTIONS = new Set(['list', 'calendar', 'dashboard', 'team', 'wiki', 'settings']);
 
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '/projects') return { page: 'projects' };
@@ -51,7 +69,7 @@ export function matchRoute(path: string): Route {
   if (root !== 'projects' || project === undefined || !UUID.test(project) || rest.length > 0) return { page: 'not-found' };
   if (section === undefined) return { page: 'project', id: project, view: 'board' };
   if (item === undefined && SECTIONS.has(section)) return { page: 'project', id: project, view: section as ProjectView };
-  if (section === 'settings' && item === 'members') return { page: 'project', id: project, view: 'members' };
+  if (section === 'settings' && (item === 'members' || item === 'account')) return { page: 'project', id: project, view: item };
   if (section === 'tasks' && item !== undefined && UUID.test(item)) return { page: 'task', id: project, taskId: item };
   return { page: 'not-found' };
 }
@@ -62,6 +80,6 @@ export type NavItem = 'dashboard' | 'tasks' | 'team' | 'wiki' | 'settings';
 export function navItemOf(route: Route): NavItem | null {
   if (route.page === 'task') return 'tasks';
   if (route.page !== 'project') return null;
-  if (route.view === 'board' || route.view === 'list') return 'tasks';
-  return route.view === 'members' ? 'settings' : route.view;
+  if (route.view === 'board' || route.view === 'list' || route.view === 'calendar') return 'tasks';
+  return route.view === 'members' || route.view === 'account' ? 'settings' : route.view;
 }

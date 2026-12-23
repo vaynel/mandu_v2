@@ -1,3 +1,4 @@
+import { PageHead } from './components.js';
 import { useI18n } from './lib/i18n.js';
 import type { MessageKey } from './lib/messages.js';
 
@@ -6,10 +7,9 @@ export function Soon({ title, body }: { title: MessageKey; body: MessageKey }) {
   const { t } = useI18n();
   return (
     <div className="page page--form">
-      <div className="pagehead">
-        <h1>{t(title)}</h1>
+      <PageHead title={t(title)}>
         <span className="tag tag--line">{t('soon.tag')}</span>
-      </div>
+      </PageHead>
       <section className="panel">
         <div className="panel__body emptynote">
           <p>{t(body)}</p>

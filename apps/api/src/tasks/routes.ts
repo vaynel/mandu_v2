@@ -30,7 +30,19 @@ const cardProperties = {
   reviewRequired: { type: 'boolean' },
   docsRequired: { type: 'boolean' },
   version: { type: 'integer' },
+  closedAt: nullable({ type: 'string' }),
+  steps: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['key', 'label', 'shape', 'backTo'],
+      properties: { key: { type: 'string' }, label: { type: 'string' }, shape: { enum: ['step', 'gate'] }, backTo: nullable({ type: 'integer' }) },
+    },
+  },
+  stepPosition: nullable({ type: 'integer' }),
   canEdit: { type: 'boolean' },
+  canAdvance: { type: 'boolean' },
   subtasks: {
     type: 'object',
     additionalProperties: false,
@@ -154,7 +166,8 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
               type: 'object',
               additionalProperties: false,
               minProperties: 1,
-              properties: { ...fields, status: { enum: ['todo', 'active', 'review', 'done'] }, before: nullable({ type: 'string', pattern: UUID }) },
+              // status로는 시작(active)과 시작 취소(todo)만 하고, 그 뒤의 이동은 단계를 넘기거나(next) 되돌려서(back) 한다.
+              properties: { ...fields, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, before: nullable({ type: 'string', pattern: UUID }) },
             },
           },
         },

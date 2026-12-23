@@ -133,6 +133,7 @@ function translate(error: unknown): unknown {
   if (code === 'MD409') return versionConflict();
   if (code === 'MD400') return invalidRequest((error as { message?: string }).message);
   // 글자로 저장할 수 없는 값(NUL 등)은 요청 쪽 잘못이다.
-  if (code === '22021' || code === '22P05') return invalidRequest();
+  // 짝이 맞지 않는 글자 조각이나 범위를 벗어난 숫자도 요청 쪽 잘못이다.
+  if (code === '22021' || code === '22P05' || code === '22P02' || code === '22003') return invalidRequest();
   return error;
 }

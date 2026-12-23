@@ -16,6 +16,35 @@ export function initial(name: string): string {
   return first === undefined ? '?' : first.toUpperCase();
 }
 
+/* ---------- 화면의 공통 틀 ---------- */
+
+/**
+ * 모든 화면이 같은 자리에 같은 순서로 두는 제목 줄: 큰 제목, 그 옆의 보기 전환이나 표시, 오른쪽 끝의 주요 동작.
+ * 화면마다 따로 만들지 않고 이 컴포넌트를 쓴다.
+ */
+export function PageHead({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="pagehead">
+      <h1>{title}</h1>
+      {children}
+      {actions === undefined || actions === null ? null : <div className="pagehead__actions">{actions}</div>}
+    </div>
+  );
+}
+
+/** 화면 안의 한 묶음. 제목과 오른쪽의 짧은 설명, 그 아래 내용으로 이루어진다. */
+export function Panel({ id, title, note, next = false, form = false, children }: { id: string; title: string; note?: ReactNode; next?: boolean; form?: boolean; children: ReactNode }) {
+  return (
+    <section className={`panel${form ? ' formpanel' : ''}${next ? ' panel--next' : ''}`} aria-labelledby={id}>
+      <header className="panel__head">
+        <h2 id={id}>{title}</h2>
+        {note === undefined || note === null ? null : <span className="panel__note">{note}</span>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
 /* ---------- 알림 ---------- */
 
 const ToastContext = createContext<(message: string) => void>(() => {});

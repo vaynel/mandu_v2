@@ -1,6 +1,6 @@
-import { Bell, BookOpen, ChevronRight, Inbox, LayoutDashboard, List, LogOut, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
+import { Bell, BookOpen, ChevronRight, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { BrandMark, initial, useLoad, useToast } from './components.js';
+import { BrandMark, initial, useLoad } from './components.js';
 import { api, type Me } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
 import type { MessageKey } from './lib/messages.js';
@@ -15,7 +15,7 @@ const ITEMS: Array<{ id: NavItem; label: MessageKey; icon: typeof List; path: st
 ];
 
 /**
- * 프로젝트 안에서 쓰는 틀. 위에는 검색, 내 결정함, 알림과 내 계정이 있고
+ * 로그인한 뒤 모든 화면이 쓰는 틀. 위에는 검색, 내 결정함, 알림과 내 계정이 있고
  * 왼쪽에는 참여 중인 프로젝트가 모두 나오며 프로젝트마다 같은 메뉴를 펼친다.
  */
 export function AppShell({
@@ -23,19 +23,21 @@ export function AppShell({
   projectId,
   active,
   top,
+  reloadKey = '',
   children,
 }: {
   me: Me;
   /** 지금 보고 있는 프로젝트. 프로젝트 밖의 화면(내 결정함, 검색)이면 null. */
   projectId: string | null;
   active: NavItem | null;
-  top: 'decisions' | 'search' | null;
+  top: 'decisions' | 'search' | 'settings' | null;
+  /** 값이 바뀌면 왼쪽의 프로젝트 목록을 다시 읽는다. */
+  reloadKey?: string;
   children: ReactNode;
 }) {
-  const { t, errorText } = useI18n();
-  const toast = useToast();
+  const { t } = useI18n();
   // 새로 만들거나 초대받은 프로젝트로 들어오면 목록을 다시 읽는다.
-  const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}`);
+  const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
   const projects = result.state === 'ready' ? result.data : [];
 
   // 시안의 화면 틀은 body에 bare가 없을 때의 배치를 쓴다.
@@ -43,14 +45,6 @@ export function AppShell({
     document.body.classList.remove('bare');
     return () => document.body.classList.add('bare');
   }, []);
-
-  async function logout() {
-    try {
-      window.location.assign(await api.logout());
-    } catch (error) {
-      toast(errorText(error));
-    }
-  }
 
   return (
     <>
@@ -73,16 +67,12 @@ export function AppShell({
               <span>{t('nav.decisions')}</span>
             </a>
             <Alerts />
-            <span className="topbar__name">{me.displayName}</span>
-            <span className="av av--me" aria-hidden="true">
-              {initial(me.displayName)}
-            </span>
-            <a className="iconbtn" href="/settings" onClick={onLinkClick} aria-label={t('account.settings')} title={t('account.settings')}>
-              <SettingsIcon className="ic" aria-hidden="true" />
+            <a className="toplink toplink--me" href="/settings" onClick={onLinkClick} aria-label={t('account.settings')} title={t('account.settings')} aria-current={top === 'settings' ? 'page' : undefined}>
+              <span className="topbar__name">{me.displayName}</span>
+              <span className="av av--me" aria-hidden="true">
+                {initial(me.displayName)}
+              </span>
             </a>
-            <button className="iconbtn" type="button" onClick={() => void logout()} aria-label={t('account.logout')} title={t('account.logout')}>
-              <LogOut className="ic" aria-hidden="true" />
-            </button>
           </nav>
         </header>
 

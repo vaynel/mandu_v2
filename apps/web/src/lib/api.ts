@@ -53,6 +53,16 @@ export interface Person {
   displayName: string;
 }
 
+export interface Step {
+  /** 기본 흐름의 단계 이름표. 화면이 이 값으로 표시 언어에 맞는 말을 고른다. */
+  key: string;
+  label: string;
+  /** step은 작업, gate는 판단(리뷰·승인). */
+  shape: 'step' | 'gate';
+  /** 판단 단계에서 되돌릴 때 가는 단계의 순서. */
+  backTo: number | null;
+}
+
 export interface TaskCard {
   id: string;
   title: string;
@@ -65,8 +75,16 @@ export interface TaskCard {
   reviewRequired: boolean;
   docsRequired: boolean;
   version: number;
-  /** 내가 이 업무를 고치거나 옮길 수 있는지. 서버가 역할과 담당 범위로 판단한다. */
+  /** 완료하거나 취소한 시각. */
+  closedAt: string | null;
+  /** 업무 흐름도의 단계. 업무마다 하나씩 가진다. */
+  steps: Step[];
+  /** 지금 있는 단계의 순서(1부터). 시작 전이면 null. */
+  stepPosition: number | null;
+  /** 내가 이 업무의 항목을 고칠 수 있는지. 서버가 역할과 담당 범위로 판단한다. */
   canEdit: boolean;
+  /** 지금 단계를 내가 넘기거나 되돌릴 수 있는지. 판단 단계는 책임자가 아닌 사람이 맡기도 한다. */
+  canAdvance: boolean;
   subtasks: { total: number; open: number };
 }
 
@@ -94,7 +112,10 @@ export interface TaskChanges {
   due?: string | null;
   reviewRequired?: boolean;
   docsRequired?: boolean;
-  status?: Exclude<TaskStatus, 'canceled'>;
+  /** 시작(active)과 시작 취소(todo)만 한다. 그 뒤의 이동은 step으로 한다. */
+  status?: 'todo' | 'active';
+  /** 다음 단계로 넘기거나(next) 판단 단계에서 되돌린다(back). */
+  step?: 'next' | 'back';
   before?: string | null;
 }
 
