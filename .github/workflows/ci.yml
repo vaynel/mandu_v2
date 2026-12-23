@@ -1,0 +1,43 @@
+name: 코드 검사
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # uv가 없어 Python 판정 대조를 건너뛰는 일이 없게 한다.
+      MANDU_REQUIRE_PYTHON: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.1'
+          enable-cache: false
+      - run: npm ci
+      - name: 공유 스키마와 예시 검사 (Python)
+        run: uv run scripts/check_contracts.py
+      - name: 보관한 생성물이 스키마와 같은지 검사
+        run: npm run generate:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: 검사 중에 추적 파일이 바뀌지 않았는지 확인
+        run: git diff --exit-code

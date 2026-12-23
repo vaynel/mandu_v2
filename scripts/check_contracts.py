@@ -2,9 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["jsonschema[format]>=4.18,<5"]
 # ///
-"""Check the Mandu v1 examples and message constraints with uv run scripts/check_contracts.py."""
+"""Check the Mandu v1 examples and message constraints with uv run scripts/check_contracts.py.
+
+With --verdicts, read a JSON array of messages from stdin and print whether each one is valid.
+packages/contracts compares those verdicts with its generated TypeScript validator.
+"""
 
 import json
+import sys
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -16,6 +21,15 @@ CONTRACTS = Path(__file__).resolve().parents[1] / "docs" / "contracts"
 
 def read_json(name):
     return json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+
+
+def build_validator():
+    schema = read_json("mandu-v1.schema.json")
+    Draft202012Validator.check_schema(schema)
+    checker = FormatChecker()
+    if checker.conforms("invalid", "date-time"):
+        raise RuntimeError("Date-time checker missing. Run uv run scripts/check_contracts.py")
+    return Draft202012Validator(schema, format_checker=checker)
 
 
 def matches_termination(report):
@@ -50,12 +64,7 @@ def matches_review(check, submission):
 class ContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        schema = read_json("mandu-v1.schema.json")
-        Draft202012Validator.check_schema(schema)
-        checker = FormatChecker()
-        if checker.conforms("invalid", "date-time"):
-            raise RuntimeError("Date-time checker missing. Run uv run scripts/check_contracts.py")
-        cls.validator = Draft202012Validator(schema, format_checker=checker)
+        cls.validator = build_validator()
 
     def setUp(self):
         self.check = read_json("check-context.example.json")
@@ -172,4 +181,8 @@ class ContractTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    if sys.argv[1:] == ["--verdicts"]:
+        validator = build_validator()
+        json.dump([validator.is_valid(message) for message in json.load(sys.stdin)], sys.stdout)
+    else:
+        unittest.main(verbosity=2)
