@@ -1,8 +1,9 @@
 import { LogOut } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useToast } from './feedback.js';
 import { api, type Me } from './lib/api.js';
 import { type Lang, useI18n } from './lib/i18n.js';
+import { readTheme, saveTheme, type Theme } from './lib/theme.js';
 import { useCopyCode } from './projects/Projects.js';
 import { Button } from './ui/Button.js';
 import { Code } from './ui/Code.js';
@@ -20,6 +21,8 @@ export function AccountSettings({ me }: { me: Me }) {
   const { t, lang, setLang, errorText } = useI18n();
   const toast = useToast();
   const langId = useId();
+  const themeId = useId();
+  const [theme, setTheme] = useState<Theme>(readTheme);
   const copy = useCopyCode(me);
 
   async function logout() {
@@ -34,16 +37,34 @@ export function AccountSettings({ me }: { me: Me }) {
   return (
     <>
       <Panel id="settings-display-title" title={t('settings.display')}>
-        <Field label={t('settings.lang')} htmlFor={langId} hint={t('settings.lang.hint')}>
-          <Select id={langId} name="lang" value={lang} onChange={(event) => setLang(event.target.value as Lang)}>
-            <option value="ko" lang="ko">
-              한국어
-            </option>
-            <option value="en" lang="en">
-              English
-            </option>
-          </Select>
-        </Field>
+        <div className="flex flex-col gap-5">
+          <Field label={t('settings.lang')} htmlFor={langId} hint={t('settings.lang.hint')}>
+            <Select id={langId} name="lang" value={lang} onChange={(event) => setLang(event.target.value as Lang)}>
+              <option value="ko" lang="ko">
+                한국어
+              </option>
+              <option value="en" lang="en">
+                English
+              </option>
+            </Select>
+          </Field>
+          <Field label={t('settings.theme')} htmlFor={themeId} hint={t('settings.theme.hint')}>
+            <Select
+              id={themeId}
+              name="theme"
+              value={theme}
+              onChange={(event) => {
+                const next = event.target.value as Theme;
+                setTheme(next);
+                saveTheme(next);
+              }}
+            >
+              <option value="system">{t('settings.theme.system')}</option>
+              <option value="light">{t('settings.theme.light')}</option>
+              <option value="dark">{t('settings.theme.dark')}</option>
+            </Select>
+          </Field>
+        </div>
       </Panel>
 
       <Panel id="settings-account-title" title={t('settings.account')}>
