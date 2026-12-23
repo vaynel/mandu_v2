@@ -207,7 +207,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
   registerInvitationRoutes(app, deps);
-  registerTaskRoutes(app, deps);
+  await registerTaskRoutes(app, deps);
   return app;
 }
 

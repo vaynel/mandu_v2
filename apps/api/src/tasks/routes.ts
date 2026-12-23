@@ -219,7 +219,7 @@ export interface TaskRouteDeps {
   fileStore?: FileStore;
 }
 
-export function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): void {
+export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): Promise<void> {
   const { config, pool } = deps;
   const store = deps.fileStore ?? (config.filesDir === undefined ? null : createFileStore(config.filesDir));
 
@@ -452,7 +452,7 @@ export function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): v
     );
   }
 
-  registerFileRoutes(app, deps, store);
+  await registerFileRoutes(app, deps, store);
 
   for (const [verb, reopen] of [['cancel', false], ['reopen', true]] as const) {
     app.post<{ Body: WriteBody<{ reason: string }> }>(
@@ -488,13 +488,13 @@ const fileParams = { type: 'object', required: ['file'], properties: { file: { t
  * 올릴 때: 크기를 제한하고, 붙일 수 있는 사람인지 DB 함수로 확인하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다.
  * 내려 줄 때: 요청마다 그 프로젝트의 구성원인지 다시 확인하고, 확인해 둔 형식으로만 내려 준다.
  */
-function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps, store: FileStore | null): void {
+async function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps, store: FileStore | null): Promise<void> {
   const { config, pool } = deps;
   const unavailable = () => new HttpError(404, 'invalid_request', 'Unknown path');
 
   // 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
   // 앱 전체에 등록하면 다른 경로도 그림 형식으로 보낸 본문을 JSON 상한(256 KiB)이 아니라 5MB까지 읽는다.
-  void app.register(async (scope) => {
+  await app.register(async (scope) => {
     // 이 경로는 그림만 받는다. JSON이나 글자로 보낸 본문은 읽지 않고 거절한다.
     scope.removeContentTypeParser(['application/json', 'text/plain']);
     scope.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
@@ -526,17 +526,19 @@ function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps, store: Fi
         if (name === '') throw invalidRequest('file.name_invalid');
 
         const stored = await store.put(bytes);
+        let detail: Detail;
         try {
-          const detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
+          detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
             await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
             return detailOf(tx, task);
           });
-          return await reply.code(201).send({ task: detail });
         } catch (error) {
           // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
           await discardStored(store, [stored.key], request.log);
           throw error;
         }
+        // 등록이 확정된 뒤에 답한다. 답을 보내다 난 오류로는 내용을 지우지 않는다(DB의 기록이 없는 내용을 가리키게 된다).
+        return reply.code(201).send({ task: detail });
       },
     );
   });
