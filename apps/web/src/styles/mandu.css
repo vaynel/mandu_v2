@@ -1463,11 +1463,13 @@ a.source:hover { background: var(--surface); box-shadow: 0 0 0 1px rgba(24, 24, 
 /* 칸반 카드에서 하위 업무 펼치기. 카드 전체가 링크라서 이 부분은 그 위에 올린다. */
 /* 칸반 카드는 세 줄이다: 제목(앞에 우선순위 그림), 단계 줄, 정보 한 줄. 빈 자리를 남기지 않는다. */
 .card__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.card__pri { display: inline-block; margin-right: 4px; vertical-align: -3px; }
-.card__pri .ic { width: 16px; height: 16px; stroke-width: 2.5; }
-.card__pri--urgent { color: var(--stop); }
-.card__pri--high { color: var(--turn); }
-.card__pri--low { color: var(--text-3); }
+/* 우선순위는 제목 앞의 작은 색 원. 긴급은 빨강, 높음은 주황, 낮음은 회색. 보통은 원이 없다. */
+.pridot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; }
+.pridot--urgent { background: var(--stop); }
+.pridot--high { background: var(--turn); }
+.pridot--low { background: #b4b4bd; }
+.prilegend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -4px 0 12px; font-size: 12px; color: var(--text-3); }
+.prilegend__item { display: inline-flex; align-items: center; color: var(--text-2); }
 /* 정보 한 줄: 기간 → 하위 업무 → 알림 → 담당자(오른쪽 끝). */
 .card__info { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 12px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .card__info .ic { width: 14px; height: 14px; flex: none; }

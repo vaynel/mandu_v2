@@ -690,6 +690,9 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
     expect([card.info[0], card.info.at(-1)]).toEqual(['card__period', 'av']);
     expect(card.clipped).toBe(false);
   }
+  // 우선순위는 제목 앞의 작은 색 원으로 보이고, 칸반 위에 그 뜻이 적혀 있다. 보통인 카드에는 원이 없다.
+  await expect(page.getByText('제목 앞 원의 색은 우선순위')).toBeVisible();
+  await expect(page.getByRole('article').locator('.pridot')).toHaveCount(0);
   // 기다리는 선행 업무는 그림과 숫자로, 정해진 날짜가 없으면 "기간 없음"으로 보인다.
   await expect(page.getByRole('article').filter({ hasText: '구현하기' }).locator('.card__period')).toHaveText('기간 없음');
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
