@@ -5,7 +5,7 @@ export type Movable = Exclude<TaskStatus, 'canceled'>;
 export const TASK_DRAG = 'application/x-mandu-task';
 export const COLUMNS: Movable[] = ['todo', 'active', 'review', 'done'];
 
-type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks' | 'waitingOn'>>;
+type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks' | 'waitingOn' | 'onHold'>>;
 
 /** 사람이 지금 고를 수 있는 동작 하나. 서버가 같은 규칙으로 다시 확인한다. */
 export interface Action {
@@ -31,6 +31,8 @@ function columnOf(step: Step | undefined, steps: Step[]): Movable {
  */
 export function actionsOf(task: Flowing): Action[] {
   const { steps, stepPosition } = task;
+  // 보류 중에는 어떤 이동도 할 수 없다.
+  if (task.onHold === true) return [];
   if (task.status === 'todo') {
     // 끝나지 않은 선행 업무가 있으면 시작할 수 없다.
     return task.canEdit && (task.waitingOn ?? 0) === 0 ? [{ kind: 'start', target: steps[0] ?? null, pass: false, column: columnOf(steps[0], steps) }] : [];

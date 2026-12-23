@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
-import { projectParams, wrap } from '../projects/routes.js';
+import { emptySchema, projectParams, wrap } from '../projects/routes.js';
 
 /* 업무. 허용 여부, 버전 대조와 상태 이동 규칙은 DB 함수가 판단하고, 여기서는 형식을 확인해 넘긴다. */
 
@@ -44,6 +44,8 @@ const cardProperties = {
   canEdit: { type: 'boolean' },
   canAdvance: { type: 'boolean' },
   waitingOn: { type: 'integer' },
+  onHold: { type: 'boolean' },
+  openRequests: { type: 'integer' },
   subtasks: {
     type: 'object',
     additionalProperties: false,
@@ -80,6 +82,51 @@ const detailProperties = {
   children: { type: 'array', items: cardSchema },
   predecessors: { type: 'array', items: linkedSchema },
   successors: { type: 'array', items: linkedSchema },
+  hold: nullable({
+    type: 'object',
+    additionalProperties: false,
+    required: ['reason', 'at', 'by'],
+    properties: { reason: { type: 'string' }, at: { type: 'string' }, by: nullable({ type: 'string' }) },
+  }),
+  // 수정 이력. 항목마다 이전 값과 새 값을 싣는다. 값의 모양은 항목에 따라 다르다.
+  history: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['version', 'at', 'by', 'requestedBy', 'changes'],
+      properties: {
+        version: { type: 'integer' },
+        at: { type: 'string' },
+        by: nullable({ type: 'string' }),
+        requestedBy: nullable({ type: 'string' }),
+        changes: { type: 'object', additionalProperties: true },
+      },
+    },
+  },
+  changeRequests: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'state', 'note', 'changes', 'createdAt', 'ownerName', 'requestedBy', 'decidedBy', 'decisionNote', 'decidedAt', 'canDecide', 'canCancel'],
+      properties: {
+        id: { type: 'string' },
+        state: { enum: ['open', 'approved', 'rejected', 'canceled'] },
+        note: { type: 'string' },
+        changes: { type: 'object', additionalProperties: true },
+        createdAt: { type: 'string' },
+        ownerName: nullable({ type: 'string' }),
+        requestedBy: nullable(person),
+        decidedBy: nullable({ type: 'string' }),
+        decisionNote: nullable({ type: 'string' }),
+        decidedAt: nullable({ type: 'string' }),
+        canDecide: { type: 'boolean' },
+        canCancel: { type: 'boolean' },
+      },
+    },
+  },
+  canRequest: { type: 'boolean' },
   canEdit: { type: 'boolean' },
   canManage: { type: 'boolean' },
 } as const;
@@ -98,6 +145,18 @@ const fields = {
   reviewRequired: { type: 'boolean' },
   docsRequired: { type: 'boolean' },
 } as const;
+
+// 수정 요청으로 바꾸자고 할 수 있는 항목. 리뷰 필수 여부와 단계 이동은 요청으로 바꾸지 않는다.
+const requestable = {
+  title: { type: 'string', minLength: 1, maxLength: 400 },
+  goal: { type: 'string', maxLength: 10000 },
+  criteria: { type: 'string', maxLength: 10000 },
+  ownerId: nullable({ type: 'string', pattern: UUID }),
+  priority: { enum: PRIORITIES },
+  start: nullable(date),
+  due: nullable(date),
+} as const;
+const requestParams = { type: 'object', required: ['request'], properties: { request: { type: 'string', pattern: UUID } } } as const;
 
 const taskParams = { type: 'object', required: ['task'], properties: { task: { type: 'string', pattern: UUID } } } as const;
 
@@ -222,6 +281,113 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
           runOperation(tx, update, action, task, params, async () => {
             await tx.query(`select ${fn}($1, $2, $3)`, [task, params.taskId, update.expectedVersion]);
             const detail = await detailOf(tx, task);
+            return { status: 200, body: { task: detail }, project: detail.projectId };
+          }),
+        );
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+  }
+
+  // 보류와 보류 풀기. 소유자와 팀장만 한다.
+  for (const [verb, hold] of [['hold', true], ['unhold', false]] as const) {
+    app.post<{ Body: WriteBody<{ reason?: string }> }>(
+      `/api/v1/tasks/:task/${verb}`,
+      {
+        schema: {
+          params: taskParams,
+          body: writeBody('change', hold ? { required: ['reason'], properties: { reason: { type: 'string', maxLength: 4000 } } } : {}),
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        const { task } = request.params as { task: string };
+        const { update, params } = request.body;
+        const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+          runOperation(tx, update, `${verb}_task`, task, params, async () => {
+            await tx.query('select mandu.hold_task($1, $2, $3, $4)', [task, update.expectedVersion, params.reason ?? null, hold]);
+            const detail = await detailOf(tx, task);
+            return { status: 200, body: { task: detail }, project: detail.projectId };
+          }),
+        );
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+  }
+
+  // 삭제. 소유자와 팀장만 한다. 하위 업무도 함께 지운다.
+  app.post<{ Body: WriteBody<Record<string, never>> }>(
+    '/api/v1/tasks/:task/delete',
+    { schema: { params: taskParams, body: writeBody('change'), response: { 200: emptySchema } } },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      const { task } = request.params as { task: string };
+      const { update } = request.body;
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, update, 'delete_task', task, {}, async () => {
+          await tx.query('select mandu.delete_task($1, $2)', [task, update.expectedVersion]);
+          return { status: 200, body: {} };
+        }),
+      );
+      return reply.code(outcome.status).send(outcome.body);
+    },
+  );
+
+  // 수정 요청. 고칠 수 없는 업무에 바꿀 내용을 올린다. 새로 만드는 요청이라 예상 버전은 0으로 받는다.
+  app.post<{ Body: WriteBody<{ changes: Record<string, unknown>; note?: string }> }>(
+    '/api/v1/tasks/:task/change-requests',
+    {
+      schema: {
+        params: taskParams,
+        body: writeBody('create', {
+          required: ['changes'],
+          properties: {
+            changes: { type: 'object', additionalProperties: false, minProperties: 1, properties: requestable },
+            note: { type: 'string', maxLength: 2000 },
+          },
+        }),
+        response: { 201: wrap('task', detailSchema) },
+      },
+    },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      const { task } = request.params as { task: string };
+      const { update, params } = request.body;
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, update, 'request_task_change', task, params, async () => {
+          await tx.query('select mandu.request_task_change($1, $2, $3)', [task, JSON.stringify(params.changes), params.note ?? '']);
+          const detail = await detailOf(tx, task);
+          return { status: 201, body: { task: detail }, project: detail.projectId };
+        }),
+      );
+      return reply.code(outcome.status).send(outcome.body);
+    },
+  );
+
+  // 수정 요청을 승인하거나 반려하거나(업무를 고칠 수 있는 사람), 거둔다(요청한 사람). 요청은 한 번만 처리한다.
+  for (const [verb, sql] of [
+    ['approve', 'select mandu.decide_task_change($1, true, $2) as task'],
+    ['reject', 'select mandu.decide_task_change($1, false, $2) as task'],
+    ['cancel', 'select mandu.cancel_task_change($1) as task'],
+  ] as const) {
+    app.post<{ Body: WriteBody<{ note?: string }> }>(
+      `/api/v1/change-requests/:request/${verb}`,
+      {
+        schema: {
+          params: requestParams,
+          body: writeBody('create', verb === 'cancel' ? {} : { properties: { note: { type: 'string', maxLength: 2000 } } }),
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        const { request: requestId } = request.params as { request: string };
+        const { update, params } = request.body;
+        const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+          runOperation(tx, update, `${verb}_task_change`, requestId, params, async () => {
+            const { rows } = await tx.query<{ task: string }>(sql, verb === 'cancel' ? [requestId] : [requestId, params.note ?? '']);
+            const detail = await detailOf(tx, rows[0]!.task);
             return { status: 200, body: { task: detail }, project: detail.projectId };
           }),
         );

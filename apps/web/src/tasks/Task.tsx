@@ -1,10 +1,11 @@
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { LoadState, useLoad, useToast } from '../components.js';
+import { LoadState, useConfirm, useLoad, useToast } from '../components.js';
 import { api, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
-import { onLinkClick } from '../lib/router.js';
+import { navigate, onLinkClick } from '../lib/router.js';
+import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
 import { actionsOf, todayIn } from './rules.js';
 import { Flow, useActionText } from './steps.js';
@@ -62,7 +63,10 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const { result, reload } = useLoad(() => api.task(taskId), taskId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reasonFor, setReasonFor] = useState<'cancel' | 'reopen' | null>(null);
+  const [reasonFor, setReasonFor] = useState<'cancel' | 'reopen' | 'hold' | null>(null);
+  const [requestNote, setRequestNote] = useState('');
+  const { ask, dialog } = useConfirm();
+  const noteId = useId();
   const ids = { title: useId(), goal: useId(), criteria: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
 
@@ -93,6 +97,23 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
   const open = task.status !== 'done' && task.status !== 'canceled';
   const editable = task.canEdit && open;
+  // 고칠 수 없는 팀원은 같은 입력란에 바꿀 내용을 적어 수정을 요청한다.
+  const requesting = !editable && task.canRequest && project.state === 'active';
+
+  async function remove() {
+    const ok = await ask({ title: t('task.delete.title'), body: t('task.delete.body'), action: t('task.delete'), danger: true });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api.deleteTask(task!);
+      toast(t('task.deleted', { title: task!.title }));
+      navigate(`/projects/${project.id}`);
+    } catch (error) {
+      toast(errorText(error));
+      setBusy(false);
+      await reload();
+    }
+  }
   // 판단 단계는 고칠 수 없는 사람도 넘길 수 있어, 동작은 고치기와 따로 판단한다.
   const actions = project.state === 'active' ? actionsOf(task) : [];
   // 마지막 단계인데 하위 업무가 남아 완료할 수 없으면, 버튼을 빼는 대신 이유를 알려 준다.
@@ -120,6 +141,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     const changes = changesOf(task!, draft!);
     if (Object.keys(changes).length === 0) {
       toast(t('task.unchanged'));
+      return;
+    }
+    // 고칠 수 없는 업무는 바꾼 내용을 수정 요청으로 올린다. 승인돼야 반영된다.
+    if (requesting) {
+      const { reviewRequired: _review, docsRequired: _docs, ...requested } = changes;
+      await send(() => api.requestChange(task!.id, requested, requestNote.trim()), t('requests.sent'));
+      setRequestNote('');
       return;
     }
     await send(() => api.updateTask(task!, changes), t('task.saved'));
@@ -172,7 +200,12 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       )}
       {task.canEdit || !open ? null : (
         <p className="infonote" role="note">
-          {t('task.readonly')}
+          {t(requesting ? 'requests.hint' : 'task.readonly')}
+        </p>
+      )}
+      {task.hold === null ? null : (
+        <p className="infonote infonote--stop" role="note">
+          {t('task.hold.note', { name: task.hold.by ?? '', reason: task.hold.reason })}
         </p>
       )}
       {waitsForSubtasks ? (
@@ -203,7 +236,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       </section>
 
       <form onSubmit={(event) => void save(event)} noValidate>
-        <fieldset className="plain" disabled={!editable || busy}>
+        <fieldset className="plain" disabled={!(editable || requesting) || busy}>
           <section className="panel formpanel" aria-labelledby="task-detail-title">
             <header className="panel__head">
               <h3 id="task-detail-title">{t('task.section.detail')}</h3>
@@ -291,14 +324,14 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                 </div>
               </div>
               <label className="chk">
-                <input type="checkbox" checked={draft.reviewRequired} onChange={(event) => set('reviewRequired', event.target.checked)} />
+                <input type="checkbox" checked={draft.reviewRequired} disabled={requesting} onChange={(event) => set('reviewRequired', event.target.checked)} />
                 <span>
                   {t('task.field.review')}
                   <small>{t('task.field.review.hint')}</small>
                 </span>
               </label>
               <label className="chk">
-                <input type="checkbox" checked={draft.docsRequired} onChange={(event) => set('docsRequired', event.target.checked)} />
+                <input type="checkbox" checked={draft.docsRequired} disabled={requesting} onChange={(event) => set('docsRequired', event.target.checked)} />
                 <span>
                   {t('task.field.docs')}
                   <small>{t('task.field.docs.hint')}</small>
@@ -313,6 +346,15 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
                 {t('task.save')}
               </button>
             </p>
+          ) : null}
+          {requesting ? (
+            <div className="requestbar">
+              <label htmlFor={noteId}>{t('requests.note.own')}</label>
+              <input id={noteId} className="inp" value={requestNote} maxLength={2000} placeholder={t('requests.note.own.placeholder')} onChange={(event) => setRequestNote(event.target.value)} />
+              <button className="btn btn--primary" type="submit">
+                {t('requests.send')}
+              </button>
+            </div>
           ) : null}
         </fieldset>
       </form>
@@ -357,6 +399,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         </section>
       ) : null}
 
+      <ChangeRequests
+        task={task}
+        busy={busy}
+        onDecide={(request, approve, note) => void send(() => api.decideChange(request.id, approve, note), t(approve ? 'requests.approved' : 'requests.rejected'))}
+        onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
+      />
+
       <Links
         task={task}
         editable={editable}
@@ -365,8 +414,23 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
       />
 
+      <History history={task.history} />
+
       {task.canManage ? (
         <p className="leave">
+          {open && task.hold === null ? (
+            <button className="btn" type="button" disabled={busy} onClick={() => setReasonFor('hold')}>
+              {t('task.hold')}
+            </button>
+          ) : null}
+          {open && task.hold !== null ? (
+            <button className="btn" type="button" disabled={busy} onClick={() => void send(() => api.unholdTask(task), t('task.unheld'))}>
+              {t('task.unhold')}
+            </button>
+          ) : null}
+          <button className="btn btn--quiet btn--stop" type="button" disabled={busy} onClick={() => void remove()}>
+            {t('task.delete')}
+          </button>
           {open ? (
             <button className="btn btn--quiet btn--stop" type="button" disabled={busy} onClick={() => setReasonFor('cancel')}>
               {t('task.cancel')}
@@ -386,16 +450,18 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           onSubmit={(reason) => {
             const kind = reasonFor;
             setReasonFor(null);
-            void send(() => (kind === 'cancel' ? api.cancelTask(task, reason) : api.reopenTask(task, reason)), t(kind === 'cancel' ? 'task.canceled' : 'task.reopened'));
+            if (kind === 'hold') void send(() => api.holdTask(task, reason), t('task.held'));
+            else void send(() => (kind === 'cancel' ? api.cancelTask(task, reason) : api.reopenTask(task, reason)), t(kind === 'cancel' ? 'task.canceled' : 'task.reopened'));
           }}
         />
       )}
+      {dialog}
     </>
   );
 }
 
-/** 취소하거나 다시 열 때 사유를 받는다. */
-function ReasonDialog({ kind, onClose, onSubmit }: { kind: 'cancel' | 'reopen'; onClose(): void; onSubmit(reason: string): void }) {
+/** 취소하거나 다시 열거나 보류할 때 사유를 받는다. */
+function ReasonDialog({ kind, onClose, onSubmit }: { kind: 'cancel' | 'reopen' | 'hold'; onClose(): void; onSubmit(reason: string): void }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const inputId = useId();
@@ -427,8 +493,8 @@ function ReasonDialog({ kind, onClose, onSubmit }: { kind: 'cancel' | 'reopen'; 
       }}
     >
       <form onSubmit={submit} noValidate>
-        <h2 id="reason-title">{t(kind === 'cancel' ? 'task.cancel.title' : 'task.reopen.title')}</h2>
-        <p>{t(kind === 'cancel' ? 'task.cancel.body' : 'task.reopen.body')}</p>
+        <h2 id="reason-title">{t(`task.${kind}.title`)}</h2>
+        <p>{t(`task.${kind}.body`)}</p>
         <div className="field dialog__field">
           <label htmlFor={inputId}>{t('task.reason')}</label>
           <textarea
@@ -455,7 +521,7 @@ function ReasonDialog({ kind, onClose, onSubmit }: { kind: 'cancel' | 'reopen'; 
             {t('confirm.cancel')}
           </button>
           <button className={kind === 'cancel' ? 'btn btn--danger' : 'btn btn--primary'} type="submit">
-            {t(kind === 'cancel' ? 'task.cancel' : 'task.reopen')}
+            {t(`task.${kind}`)}
           </button>
         </div>
       </form>

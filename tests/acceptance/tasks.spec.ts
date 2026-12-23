@@ -622,3 +622,151 @@ test('선행 업무가 취소돼도 저절로 풀리지 않고, 연결은 후속
   expect(await reason(await link(t.carol.context, second, first, true), 400, 'invalid_request')).toBe('task.link_not_allowed');
   expect((await changed(await patch(t.carol.context, second, { status: 'active' }))).status).toBe('active');
 });
+
+interface Full extends Linked {
+  hold: { reason: string; by: string | null } | null;
+  onHold: boolean;
+  openRequests: number;
+  canRequest: boolean;
+  history: Array<{ version: number; by: string | null; requestedBy: string | null; changes: Record<string, { from: unknown; to: unknown }> }>;
+  changeRequests: Array<{ id: string; state: string; note: string; changes: Record<string, unknown>; requestedBy: { displayName: string }; decidedBy: string | null; canDecide: boolean; canCancel: boolean }>;
+}
+const full = async (context: APIRequestContext, task: { id: string }) => (await detailOf(context, task)) as Full;
+const act = (context: APIRequestContext, path: string, params: Record<string, unknown> = {}, version?: number) =>
+  write(context, path, params, version === undefined ? undefined : { expectedVersion: version });
+
+test('업무를 고칠 때마다 누가 무엇을 바꿨는지 버전과 함께 이력에 남는다', async () => {
+  const t = await team();
+  let task = await createTask(t.alice.context, t.projectId, { title: '처음 제목' });
+  task = await changed(await patch(t.alice.context, task, { title: '고친 제목', priority: 'high', ownerId: t.carol.me.id, due: '2027-01-15' }));
+  task = await changed(await patch(t.carol.context, task, { status: 'active' }));
+  task = await changed(await next(t.carol.context, task));
+  // 순서만 바꾼 것은 이력에 남기지 않는다.
+  const other = await createTask(t.alice.context, t.projectId, { title: '다른 업무' });
+  await changed(await patch(t.alice.context, other, { before: null }));
+
+  const history = (await full(t.dave.context, task)).history;
+  expect(history.map((item) => [item.version, item.by, Object.keys(item.changes).sort()])).toEqual([
+    [4, '캐럴 시험', ['step']],
+    [3, '캐럴 시험', ['status', 'step']],
+    [2, '앨리스 시험', ['due', 'owner', 'priority', 'title']],
+    [1, '앨리스 시험', ['created']],
+  ]);
+  expect(history[2]!.changes).toMatchObject({
+    title: { from: '처음 제목', to: '고친 제목' },
+    owner: { from: null, to: '캐럴 시험' },
+    priority: { from: 'normal', to: 'high' },
+    due: { from: null, to: '2027-01-15' },
+  });
+  expect(history[0]!.changes.step).toMatchObject({ from: { key: 'req' }, to: { key: 'work' } });
+  expect((await full(t.alice.context, other)).history).toHaveLength(1);
+  // 다른 프로젝트 사람에게는 보이지 않는다.
+  const outsider = await harness.login('erin');
+  expect((await outsider.context.get(`/api/v1/tasks/${task.id}`)).status()).toBe(403);
+});
+
+test('팀원은 남의 업무에 수정을 요청하고, 고칠 수 있는 사람이 승인해야 반영된다', async () => {
+  const t = await team();
+  let task = await createTask(t.carol.context, t.projectId, { title: '캐럴의 업무', ownerId: t.carol.me.id });
+  const requests = `/api/v1/tasks/${task.id}/change-requests`;
+
+  // 고칠 수 있는 사람은 요청하지 않고 고친다. 고칠 수 없는 팀원만 요청한다.
+  expect((await full(t.carol.context, task)).canRequest).toBe(false);
+  expect((await full(t.dave.context, task)).canRequest).toBe(true);
+  expect(await reason(await act(t.carol.context, requests, { changes: { title: '내가 고침' } }), 400, 'invalid_request')).toBe('task.request_not_needed');
+  // 요청으로 바꿀 수 없는 항목은 받지 않는다.
+  for (const changes of [{}, { reviewRequired: true }, { status: 'active' }, { step: 'next' }]) {
+    await expectError(await act(t.dave.context, requests, { changes }), 400, 'invalid_request');
+  }
+
+  const sent = await act(t.dave.context, requests, { changes: { title: '데이브가 제안한 제목', due: '2027-02-01' }, note: '일정에 맞춰 이름과 마감을 바꾸면 좋겠습니다' });
+  expect(sent.status(), await sent.text()).toBe(201);
+  let seen = await full(t.carol.context, task);
+  // 요청만으로는 업무가 바뀌지 않는다.
+  expect([seen.title, seen.version, seen.openRequests]).toEqual(['캐럴의 업무', task.version, 1]);
+  const request = seen.changeRequests[0]!;
+  expect(request).toMatchObject({ state: 'open', requestedBy: { displayName: '데이브 시험' }, canDecide: true, canCancel: false });
+  expect((await full(t.dave.context, task)).changeRequests[0]).toMatchObject({ canDecide: false, canCancel: true });
+
+  // 요청한 본인과 그 업무를 고칠 수 없는 사람은 승인할 수 없다.
+  await expectError(await act(t.dave.context, `/api/v1/change-requests/${request.id}/approve`), 403, 'forbidden');
+  const another = await createTask(t.alice.context, t.projectId, { title: '앨리스의 업무', ownerId: t.alice.me.id });
+  await act(t.dave.context, `/api/v1/tasks/${another.id}/change-requests`, { changes: { priority: 'urgent' } });
+  const onAnother = (await full(t.alice.context, another)).changeRequests[0]!;
+  await expectError(await act(t.carol.context, `/api/v1/change-requests/${onAnother.id}/approve`), 403, 'forbidden');
+  // 반려하면 바뀌지 않고 사유가 남는다.
+  expect((await act(t.bob.context, `/api/v1/change-requests/${onAnother.id}/reject`, { note: '지금은 급하지 않습니다' })).status()).toBe(200);
+  expect((await full(t.dave.context, another))).toMatchObject({ priority: 'normal', openRequests: 0 });
+  expect((await full(t.dave.context, another)).changeRequests[0]).toMatchObject({ state: 'rejected', decidedBy: '밥 시험' });
+
+  // 책임자가 승인하면 반영되고, 이력에 승인한 사람과 요청한 사람이 함께 남는다.
+  const approved = await act(t.carol.context, `/api/v1/change-requests/${request.id}/approve`);
+  expect(approved.status(), await approved.text()).toBe(200);
+  seen = await full(t.dave.context, task);
+  expect([seen.title, seen.due, seen.version, seen.openRequests]).toEqual(['데이브가 제안한 제목', '2027-02-01', task.version + 1, 0]);
+  expect(seen.history[0]).toMatchObject({ by: '캐럴 시험', requestedBy: '데이브 시험', changes: { title: { from: '캐럴의 업무', to: '데이브가 제안한 제목' } } });
+  // 이미 처리한 요청은 다시 처리할 수 없다.
+  expect(await reason(await act(t.bob.context, `/api/v1/change-requests/${request.id}/reject`), 400, 'invalid_request')).toBe('task.request_closed');
+
+  // 요청한 사람은 자기 요청을 거둘 수 있고, 남의 요청은 거둘 수 없다.
+  await act(t.dave.context, requests, { changes: { goal: '목표를 이렇게 적으면 좋겠습니다' } });
+  const mine = (await full(t.dave.context, task)).changeRequests[0]!;
+  await expectError(await act(t.carol.context, `/api/v1/change-requests/${mine.id}/cancel`), 403, 'forbidden');
+  expect((await act(t.dave.context, `/api/v1/change-requests/${mine.id}/cancel`)).status()).toBe(200);
+  expect((await full(t.dave.context, task)).changeRequests[0]).toMatchObject({ state: 'canceled' });
+
+  // 승인하는 사람이 직접 할 수 없는 변경은 승인으로도 들어가지 않는다(시작한 리뷰 필수 업무의 책임자 변경).
+  let locked = await createTask(t.alice.context, t.projectId, { title: '리뷰 필수 업무', ownerId: t.carol.me.id, reviewRequired: true });
+  locked = await changed(await patch(t.carol.context, locked, { status: 'active' }));
+  await act(t.dave.context, `/api/v1/tasks/${locked.id}/change-requests`, { changes: { ownerId: t.dave.me.id } });
+  const takeover = (await full(t.carol.context, locked)).changeRequests[0]!;
+  expect(await reason(await act(t.carol.context, `/api/v1/change-requests/${takeover.id}/approve`), 400, 'invalid_request')).toBe('task.owner_locked');
+  expect((await full(t.carol.context, locked)).owner?.id).toBe(t.carol.me.id);
+});
+
+test('보류와 삭제는 소유자와 팀장만 하고, 보류한 업무는 풀기 전까지 옮길 수 없다', async () => {
+  const t = await team();
+  let task = await createTask(t.carol.context, t.projectId, { title: '캐럴의 업무', ownerId: t.carol.me.id });
+  task = await changed(await patch(t.carol.context, task, { status: 'active' }));
+
+  // 팀원은 자기 업무라도 보류하거나 지울 수 없다.
+  await expectError(await act(t.carol.context, `/api/v1/tasks/${task.id}/hold`, { reason: '잠시 멈춤' }, task.version), 403, 'forbidden');
+  await expectError(await act(t.carol.context, `/api/v1/tasks/${task.id}/delete`, {}, task.version), 403, 'forbidden');
+  expect(await reason(await act(t.bob.context, `/api/v1/tasks/${task.id}/hold`, { reason: '  ' }, task.version), 400, 'invalid_request')).toBe('task.reason_required');
+
+  const held = await act(t.bob.context, `/api/v1/tasks/${task.id}/hold`, { reason: '요건이 바뀔 예정' }, task.version);
+  expect(held.status(), await held.text()).toBe(200);
+  let seen = await full(t.carol.context, task);
+  expect(seen).toMatchObject({ onHold: true, canAdvance: false, hold: { reason: '요건이 바뀔 예정', by: '밥 시험' } });
+  // 보류 중에는 단계를 옮길 수 없지만 내용은 고칠 수 있다.
+  expect(await reason(await next(t.carol.context, seen), 400, 'invalid_request')).toBe('task.on_hold');
+  expect(await reason(await patch(t.carol.context, seen, { status: 'todo' }), 400, 'invalid_request')).toBe('task.on_hold');
+  seen = (await changed(await patch(t.carol.context, seen, { goal: '보류 중에 목표를 다듬음' }))) as Full;
+  expect(await reason(await act(t.alice.context, `/api/v1/tasks/${task.id}/hold`, { reason: '또 보류' }, seen.version), 400, 'invalid_request')).toBe('task.move_not_allowed');
+
+  expect((await act(t.alice.context, `/api/v1/tasks/${task.id}/unhold`, {}, seen.version)).status()).toBe(200);
+  seen = await full(t.carol.context, task);
+  expect([seen.onHold, seen.hold]).toEqual([false, null]);
+  expect(seen.history.filter((item) => 'hold' in item.changes).map((item) => [item.by, item.changes.hold!.to])).toEqual([['앨리스 시험', null], ['밥 시험', '요건이 바뀔 예정']]);
+  expect((await changed(await next(t.carol.context, seen))).status).toBe('active');
+
+  // 삭제: 이 업무를 기다리는 업무가 있으면 지우지 못한다. 하위 업무는 함께 지운다.
+  const parent = await createTask(t.alice.context, t.projectId, { title: '지울 업무' });
+  const child = await createTask(t.alice.context, t.projectId, { title: '함께 지워질 하위 업무', parentId: parent.id });
+  let waiter = await createTask(t.alice.context, t.projectId, { title: '기다리는 업무' });
+  waiter = await changed(await link(t.alice.context, waiter, parent));
+  let target = await full(t.alice.context, parent);
+  expect(await reason(await act(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, target.version), 400, 'invalid_request')).toBe('task.delete_has_successors');
+  await changed(await link(t.alice.context, waiter, parent, true));
+  await expectError(await act(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, target.version + 1), 409, 'version_conflict');
+  target = await full(t.alice.context, parent);
+  expect((await act(t.bob.context, `/api/v1/tasks/${parent.id}/delete`, {}, target.version)).status()).toBe(200);
+
+  expect((await listTasks(t.alice.context, t.projectId, '?canceled=1')).map((item) => item.title)).not.toContain('지울 업무');
+  for (const gone of [parent, child]) expect((await t.alice.context.get(`/api/v1/tasks/${gone.id}`)).status()).toBe(403);
+  const kept = await harness.owner.query<{ title: string; by: string }>(
+    "select d.snapshot -> 'task' ->> 'title' as title, u.display_name as by from mandu.deleted_tasks d join mandu.users u on u.id = d.deleted_by where d.task_public_id = any($1) order by 1",
+    [[parent.id, child.id]],
+  );
+  expect(kept.rows).toEqual([{ title: '지울 업무', by: '밥 시험' }, { title: '함께 지워질 하위 업무', by: '밥 시험' }]);
+});
