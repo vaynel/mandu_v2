@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=26 <27"
   },
   "workspaces": [
     "apps/*",
@@ -23,8 +23,11 @@
     "test:acceptance": "npm run build && npm run acceptance -w @mandu/acceptance"
   },
   "devDependencies": {
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "esbuild": false
   }
 }
