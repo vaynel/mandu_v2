@@ -143,7 +143,7 @@ export function ChangeRequests({
             {request.note === '' ? null : <p className="requests__note">{request.note}</p>}
             <ul className="history__changes">
               {Object.entries(request.changes).map(([field, value]) => (
-                <li key={field}>
+                <li key={field} className={field === 'goal' || field === 'criteria' ? 'is-long' : undefined}>
                   <span className="history__field">{t(FIELD[field] ?? 'history.field.other')}</span>
                   <span>
                     {request.state === 'open' ? (
@@ -159,15 +159,17 @@ export function ChangeRequests({
               ))}
             </ul>
             {request.state === 'open' || request.decidedBy === null ? null : (
-              <p className="requests__decision">
-                {t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })}
-                {request.decisionNote === null ? null : `: ${request.decisionNote}`}
-              </p>
+              <div className="requests__decision">
+                <p>{t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })}</p>
+                {request.decisionNote === null ? null : <p className="requests__note">{request.decisionNote}</p>}
+              </div>
             )}
             {request.canDecide ? (
               <div className="requests__actions">
-                <input
-                  className="inp"
+                {/* 여러 줄로 쓰고 쓴 내용을 다시 볼 수 있게 넓은 입력란을 둔다. */}
+                <textarea
+                  className="inp requests__input"
+                  rows={3}
                   value={notes[request.id] ?? ''}
                   maxLength={2000}
                   placeholder={t('requests.note.placeholder')}
