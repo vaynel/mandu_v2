@@ -670,6 +670,19 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   // 칸반 카드에도 기다리는 중이라고 나오고, 선행 업무 쪽에서는 후속 업무로 보인다.
   await page.getByRole('link', { name: '업무 목록' }).click();
   await expect(page.getByRole('article').filter({ hasText: '구현하기' })).toContainText('선행 업무 1건 대기');
+  // 알림이 있는 카드와 없는 카드, 제목이 긴 카드의 높이가 모두 같다. 같은 정보가 카드마다 같은 자리에 온다.
+  await page.getByRole('button', { name: '업무 등록' }).click();
+  await page.getByLabel('새 업무 제목').fill('제목이 아주 길어서 두 줄을 넘어가는 업무는 카드에서 두 줄까지만 보이고 나머지는 줄임표로 잘려야 한다는 것을 확인하는 업무');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('article')).toHaveCount(3);
+  const boxes = await page.getByRole('article').evaluateAll((cards) =>
+    cards.map((card) => ({
+      height: Math.round(card.getBoundingClientRect().height),
+      foot: Math.round(card.querySelector('.card__foot')!.getBoundingClientRect().top - card.getBoundingClientRect().top),
+    })),
+  );
+  expect(new Set(boxes.map((box) => box.height)).size, JSON.stringify(boxes)).toBe(1);
+  expect(new Set(boxes.map((box) => box.foot)).size, JSON.stringify(boxes)).toBe(1);
   await page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '설계하기' }).click();
   await page.getByRole('tab', { name: /선행·후속 업무/ }).click();
   await expect(page.getByRole('region', { name: '선행·후속 업무' }).getByRole('link', { name: /구현하기/ })).toBeVisible();

@@ -345,6 +345,12 @@ function Card({
   const { t } = useI18n();
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
+  const [subsOpen, setSubsOpen] = useState(false);
+  // 급한 순서: 보류 중 → 수정 요청 → 끝나지 않은 선행 업무.
+  const alerts: Array<{ text: string; tone: 'stop' | 'turn' | 'idle' }> = [];
+  if (task.onHold) alerts.push({ text: t('task.hold.badge'), tone: 'stop' });
+  if (task.openRequests > 0) alerts.push({ text: t('requests.open', { count: task.openRequests }), tone: 'turn' });
+  if (task.waitingOn > 0 && task.status === 'todo') alerts.push({ text: t('task.links.waiting', { count: task.waitingOn }), tone: 'idle' });
   return (
     <article
       className="card"
@@ -363,48 +369,58 @@ function Card({
       </h3>
       {actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
       <Track task={task} />
-      {task.onHold ? <p className="card__state card__state--stop">{t('task.hold.badge')}</p> : null}
-      {task.openRequests > 0 ? <p className="card__state card__state--turn">{t('requests.open', { count: task.openRequests })}</p> : null}
-      {task.waitingOn > 0 && task.status === 'todo' ? <p className="card__state card__state--idle">{t('task.links.waiting', { count: task.waitingOn })}</p> : null}
-      {task.subtasks.total > 0 ? (
-        // 상위 업무를 열지 않고도 하위 업무와 그 상태를 볼 수 있게 카드에서 펼친다.
-        <details className="card__subs">
-          <summary>
+      {/* 알림 한 줄: 가장 급한 것 하나만 글로, 나머지는 개수로. 알릴 것이 없어도 줄의 자리는 남겨 카드마다 높이를 맞춘다. */}
+      <div className="card__alert">
+        {alerts[0] === undefined ? null : (
+          <span className={`card__alerttext card__alerttext--${alerts[0].tone}`}>
+            {alerts[0].text}
+            {alerts.length > 1 ? <span className="card__more"> {t('card.alerts.more', { count: alerts.length - 1 })}</span> : null}
+          </span>
+        )}
+        {task.subtasks.total > 0 ? (
+          <button className="card__substoggle" type="button" aria-expanded={subsOpen} onClick={() => setSubsOpen((current) => !current)}>
             <ChevronRight className="ic" aria-hidden="true" />
             {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
-          </summary>
-          <ul>
-            {subtasks.map((child) => (
-              <li key={child.id}>
-                <i className={`stdot stdot--${DOT[child.status as Movable] ?? 'todo'}`} aria-hidden="true" />
-                <a href={hrefOf(child)} onClick={onLinkClick}>
-                  {child.title}
-                </a>
-                <small>
-                  {t(`status.${child.status}` as MessageKey)}
-                  {child.owner === null ? null : ` · ${child.owner.displayName}`}
-                </small>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {/* 정해지지 않은 값(미배정, 마감 미정)은 카드마다 되풀이하지 않고, 있는 값만 보여 준다. */}
+          </button>
+        ) : null}
+      </div>
+      {/* 책임자는 왼쪽, 우선순위·리뷰 필수·마감은 오른쪽의 정해진 칸. 값이 없어도 칸은 남는다. */}
       <div className="card__foot">
         {task.owner === null ? <span className="card__unset">{t('task.owner.none')}</span> : <Owner task={task} />}
-        <span className="card__meta">
+        <span className="card__slot card__slot--pri">
           {task.priority === 'normal' ? null : (
             <span className={`pri pri--${task.priority === 'low' ? 'normal' : task.priority}`}>{t(`priority.${task.priority}` as MessageKey)}</span>
           )}
+        </span>
+        <span className="card__slot card__slot--review">
           {task.reviewRequired ? (
             <span title={t('task.reviewRequired')}>
               <ShieldCheck className="ic" aria-hidden="true" />
               <span className="sr">{t('task.reviewRequired')}</span>
             </span>
           ) : null}
+        </span>
+        <span className="card__slot card__slot--due">
           <Due task={task} today={today} quiet />
         </span>
       </div>
+      {/* 상위 업무를 열지 않고도 하위 업무와 그 상태를 볼 수 있게 카드 아래로 펼친다. */}
+      {subsOpen && task.subtasks.total > 0 ? (
+        <ul className="card__subs">
+          {subtasks.map((child) => (
+            <li key={child.id}>
+              <i className={`stdot stdot--${DOT[child.status as Movable] ?? 'todo'}`} aria-hidden="true" />
+              <a href={hrefOf(child)} onClick={onLinkClick}>
+                {child.title}
+              </a>
+              <small>
+                {t(`status.${child.status}` as MessageKey)}
+                {child.owner === null ? null : ` · ${child.owner.displayName}`}
+              </small>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </article>
   );
 }
