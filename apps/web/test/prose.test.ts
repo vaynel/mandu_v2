@@ -8,13 +8,13 @@ describe('parseProse', () => {
       { kind: 'heading', text: '왜' },
       { kind: 'paragraph', text: '목록이 길다.\n둘째 줄' },
       { kind: 'heading', text: '할 것' },
-      { kind: 'list', ordered: true, items: ['완료를 접는다', '상태로 거른다'] },
+      { kind: 'list', ordered: true, items: ['완료를 접는다', '상태로 거른다'], numbers: [1, 2] },
       { kind: 'list', ordered: false, items: ['여러 개 고르기', '점 하나'] },
     ]);
   });
 
   it('번호 항목 아래에 들여 쓴 줄은 그 항목에 잇는다', () => {
-    expect(parseProse('1. 책임자가 바꿀 수 있었다\n   → 지금: 바꿀 수 없다')).toEqual([{ kind: 'list', ordered: true, items: ['책임자가 바꿀 수 있었다\n→ 지금: 바꿀 수 없다'] }]);
+    expect(parseProse('1. 책임자가 바꿀 수 있었다\n   → 지금: 바꿀 수 없다')).toEqual([{ kind: 'list', ordered: true, items: ['책임자가 바꿀 수 있었다\n→ 지금: 바꿀 수 없다'], numbers: [1] }]);
   });
 
   it('줄과 칸을 맞춘 자료와 울타리로 싼 자료는 적은 그대로 둔다', () => {
@@ -25,6 +25,13 @@ describe('parseProse', () => {
       { kind: 'paragraph', text: '끝' },
     ]);
     expect(parseProse('```\n{\n  "status": 401\n}\n```')).toEqual([{ kind: 'data', text: '{\n  "status": 401\n}' }]);
+  });
+
+  it('번호 목록은 적은 번호를 그대로 둔다', () => {
+    expect(parseProse('작업 결과\n6. 결과 칸이 있다\n7. 주소는 링크다\n10) 건너뛴 번호')).toEqual([
+      { kind: 'paragraph', text: '작업 결과' },
+      { kind: 'list', ordered: true, items: ['결과 칸이 있다', '주소는 링크다', '건너뛴 번호'], numbers: [6, 7, 10] },
+    ]);
   });
 
   it('비어 있으면 아무것도 없다', () => {

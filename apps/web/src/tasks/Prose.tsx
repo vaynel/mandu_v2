@@ -43,7 +43,10 @@ export function Prose({ text, empty }: { text: string; empty: string }) {
           return (
             <List key={index}>
               {block.items.map((item, at) => (
-                <li key={at}>{withLinks(item)}</li>
+                // 번호는 다시 매기지 않고 적은 번호를 그대로 쓴다. 6번부터 적은 목록은 6번부터 보인다.
+                <li key={at} value={block.numbers?.[at]}>
+                  {withLinks(item)}
+                </li>
               ))}
             </List>
           );
