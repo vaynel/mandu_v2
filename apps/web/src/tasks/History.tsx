@@ -2,6 +2,12 @@ import { useState } from 'react';
 import type { ChangeRequest, Step, TaskDetail, TaskRevision } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
+import { Button } from '../ui/Button.js';
+import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
+import { Textarea } from '../ui/Input.js';
+import { EmptyNote } from '../ui/Note.js';
+import { Panel } from '../ui/Panel.js';
+import { Tag } from '../ui/Tag.js';
 import { useStepName } from './steps.js';
 
 /** 이력과 요청에 나오는 항목의 이름. */
@@ -45,57 +51,37 @@ export function History({ history }: { history: TaskRevision[] }) {
   const { t, date } = useI18n();
   const text = useValueText();
   return (
-    <section className="panel" aria-labelledby="task-history-title">
-      <header className="panel__head">
-        <h3 id="task-history-title">{t('history.title')}</h3>
-        <span className="panel__note">{t('history.count', { count: history.length })}</span>
-      </header>
+    <Panel id="task-history-title" title={t('history.title')} note={t('history.count', { count: history.length })} flush>
       {history.length === 0 ? (
-        <div className="panel__body emptynote">
-          <p>{t('history.empty')}</p>
-        </div>
+        <EmptyNote>{t('history.empty')}</EmptyNote>
       ) : (
-        <ol className="history">
+        <Entries ordered>
           {history.map((item, index) => (
-            <li key={`${item.version}:${index}`}>
-              <p className="history__head">
-                <span className="tag">{t('history.version', { version: item.version })}</span>
-                <strong>{item.by ?? t('history.system')}</strong>
-                {item.requestedBy === null ? null : <span>{t('history.requestedBy', { name: item.requestedBy })}</span>}
-                <time dateTime={item.at}>{date(item.at)}</time>
-              </p>
-              <ul className="history__changes">
+            <Entry
+              key={`${item.version}:${index}`}
+              tag={<Tag>{t('history.version', { version: item.version })}</Tag>}
+              who={item.by ?? t('history.system')}
+              extra={item.requestedBy === null ? null : t('history.requestedBy', { name: item.requestedBy })}
+              at={item.at}
+              time={date(item.at)}
+            >
+              <ChangeList>
                 {Object.entries(item.changes).map(([field, change]) => (
-                  <li key={field}>
-                    <span className="history__field">{t(FIELD[field] ?? 'history.field.other')}</span>
-                    {field === 'created' ? (
-                      <span>{text(field, change.to)}</span>
-                    ) : field === 'goal' || field === 'criteria' || field === 'result' ? (
-                      <details>
-                        <summary>{t('history.textChanged')}</summary>
-                        <p className="history__text">
-                          <del>{text(field, change.from)}</del>
-                        </p>
-                        <p className="history__text">
-                          <ins>{text(field, change.to)}</ins>
-                        </p>
-                      </details>
-                    ) : (
-                      <span>
-                        <del>{text(field, change.from)}</del>
-                        <span aria-hidden="true"> → </span>
-                        <span className="sr">{t('history.to')}</span>
-                        <ins>{text(field, change.to)}</ins>
-                      </span>
-                    )}
-                  </li>
+                  <Change
+                    key={field}
+                    label={t(FIELD[field] ?? 'history.field.other')}
+                    from={field === 'created' ? undefined : text(field, change.from)}
+                    to={text(field, change.to)}
+                    toLabel={t('history.to')}
+                    fold={field === 'goal' || field === 'criteria' || field === 'result' ? t('history.textChanged') : undefined}
+                  />
                 ))}
-              </ul>
-            </li>
+              </ChangeList>
+            </Entry>
           ))}
-        </ol>
+        </Entries>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -122,80 +108,66 @@ export function ChangeRequests({
   };
 
   return (
-    <section className="panel" aria-labelledby="task-requests-title">
-      <header className="panel__head">
-        <h3 id="task-requests-title">{t('requests.title')}</h3>
-        {open === 0 ? null : <span className="panel__note">{t('requests.open', { count: open })}</span>}
-      </header>
+    <Panel id="task-requests-title" title={t('requests.title')} note={open === 0 ? null : t('requests.open', { count: open })} flush>
       {task.changeRequests.length === 0 ? (
-        <div className="panel__body emptynote">
-          <p>{t('requests.empty')}</p>
-        </div>
-      ) : null}
-      <ul className="requests">
-        {task.changeRequests.map((request) => (
-          <li key={request.id} className={request.state === 'open' ? 'is-open' : undefined}>
-            <p className="history__head">
-              <span className={`tag ${request.state === 'open' ? 'tag--turn' : request.state === 'approved' ? 'tag--ok' : 'tag--line'}`}>
-                {t(`requests.state.${request.state}` as MessageKey)}
-              </span>
-              <strong>{request.requestedBy?.displayName ?? t('history.system')}</strong>
-              <time dateTime={request.createdAt}>{date(request.createdAt)}</time>
-            </p>
-            {request.note === '' ? null : <p className="requests__note">{request.note}</p>}
-            <ul className="history__changes">
-              {Object.entries(request.changes).map(([field, value]) => (
-                <li key={field} className={field === 'goal' || field === 'criteria' ? 'is-long' : undefined}>
-                  <span className="history__field">{t(FIELD[field] ?? 'history.field.other')}</span>
-                  <span>
-                    {request.state === 'open' ? (
-                      <>
-                        <del>{text(field, current(field))}</del>
-                        <span aria-hidden="true"> → </span>
-                        <span className="sr">{t('history.to')}</span>
-                      </>
-                    ) : null}
-                    <ins>{text(field, field === 'ownerId' ? (value === null ? null : (request.ownerName ?? value)) : value)}</ins>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {request.state === 'open' || request.decidedBy === null ? null : (
-              <div className="requests__decision">
-                <p>{t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })}</p>
-                {request.decisionNote === null ? null : <p className="requests__note">{request.decisionNote}</p>}
-              </div>
-            )}
-            {request.canDecide ? (
-              <div className="requests__actions">
-                {/* 여러 줄로 쓰고 쓴 내용을 다시 볼 수 있게 넓은 입력란을 둔다. */}
-                <textarea
-                  className="inp requests__input"
-                  rows={3}
-                  value={notes[request.id] ?? ''}
-                  maxLength={2000}
-                  placeholder={t('requests.note.placeholder')}
-                  aria-label={t('requests.note.label', { name: request.requestedBy?.displayName ?? '' })}
-                  onChange={(event) => setNotes((all) => ({ ...all, [request.id]: event.target.value }))}
-                />
-                <button className="btn" type="button" disabled={busy} onClick={() => onDecide(request, false, notes[request.id] ?? '')}>
-                  {t('requests.reject')}
-                </button>
-                <button className="btn btn--primary" type="button" disabled={busy} onClick={() => onDecide(request, true, notes[request.id] ?? '')}>
-                  {t('requests.approve')}
-                </button>
-              </div>
-            ) : null}
-            {request.canCancel ? (
-              <div className="requests__actions">
-                <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => onCancel(request)}>
-                  {t('requests.cancel')}
-                </button>
-              </div>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
+        <EmptyNote>{t('requests.empty')}</EmptyNote>
+      ) : (
+        <Entries>
+          {task.changeRequests.map((request) => (
+            <Entry
+              key={request.id}
+              tag={<Tag tone={request.state === 'open' ? 'turn' : request.state === 'approved' ? 'ok' : 'line'}>{t(`requests.state.${request.state}` as MessageKey)}</Tag>}
+              who={request.requestedBy?.displayName ?? t('history.system')}
+              at={request.createdAt}
+              time={date(request.createdAt)}
+            >
+              {request.note === '' ? null : <Remark>{request.note}</Remark>}
+              <ChangeList>
+                {Object.entries(request.changes).map(([field, value]) => (
+                  <Change
+                    key={field}
+                    label={t(FIELD[field] ?? 'history.field.other')}
+                    from={request.state === 'open' ? text(field, current(field)) : undefined}
+                    to={text(field, field === 'ownerId' ? (value === null ? null : (request.ownerName ?? value)) : value)}
+                    toLabel={t('history.to')}
+                    long={field === 'goal' || field === 'criteria'}
+                  />
+                ))}
+              </ChangeList>
+              {request.state === 'open' || request.decidedBy === null ? null : (
+                <Remark by={t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })}>{request.decisionNote}</Remark>
+              )}
+              {request.canDecide ? (
+                <div className="mt-1 flex flex-col gap-2">
+                  {/* 여러 줄로 쓰고 쓴 내용을 다시 볼 수 있게 넓은 입력란을 둔다. */}
+                  <Textarea
+                    value={notes[request.id] ?? ''}
+                    maxLength={2000}
+                    placeholder={t('requests.note.placeholder')}
+                    aria-label={t('requests.note.label', { name: request.requestedBy?.displayName ?? '' })}
+                    onChange={(event) => setNotes((all) => ({ ...all, [request.id]: event.target.value }))}
+                  />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button disabled={busy} onClick={() => onDecide(request, false, notes[request.id] ?? '')}>
+                      {t('requests.reject')}
+                    </Button>
+                    <Button variant="turn" disabled={busy} onClick={() => onDecide(request, true, notes[request.id] ?? '')}>
+                      {t('requests.approve')}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+              {request.canCancel ? (
+                <div className="flex justify-end">
+                  <Button variant="quiet" disabled={busy} onClick={() => onCancel(request)}>
+                    {t('requests.cancel')}
+                  </Button>
+                </div>
+              ) : null}
+            </Entry>
+          ))}
+        </Entries>
+      )}
+    </Panel>
   );
 }

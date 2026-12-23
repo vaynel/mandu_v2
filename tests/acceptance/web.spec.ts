@@ -348,7 +348,7 @@ test('업무를 한 줄로 등록하고, 책임자를 정해 시작한 뒤 칸�
 
   // 상세에서 책임자와 마감일을 정하고 바로 시작한다.
   await todo.getByRole('link', { name: '로그인 화면 만들기' }).click();
-  await expect(page.getByRole('heading', { name: '로그인 화면 만들기', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '로그인 화면 만들기', level: 1 })).toBeVisible();
   // 작업 결과는 따로 탭에 있다. 바뀐 곳의 주소와 실제 값을 적는다.
   await page.getByRole('tab', { name: '작업 결과' }).click();
   const result = page.getByRole('region', { name: '작업 결과' });
@@ -706,7 +706,7 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   await expect(page.getByRole('article')).toHaveCount(3);
   const cards = await page.getByRole('article').evaluateAll((list) =>
     list.map((card) => ({
-      rows: [...card.children].map((child) => child.className.split(' ')[0] ?? '').filter((name: string) => name === 'track' || (name.startsWith('card__') && name !== 'card__menu')),
+      rows: [...card.children].map((child) => ((child as unknown as { dataset: { testid?: string } }).dataset.testid === 'track' ? 'track' : (child.className.split(' ')[0] ?? ''))).filter((name: string) => name === 'track' || (name.startsWith('card__') && name !== 'card__menu')),
       titleLines: Math.round(card.querySelector('.card__title')!.getBoundingClientRect().height / 20),
       // 정보 줄 안의 순서: 기간이 맨 앞, 담당자가 맨 뒤.
       info: [...card.querySelector('.card__info')!.children].map((child) => child.className.split(' ').find((name: string) => name.startsWith('card__') || name === 'av')),
@@ -771,7 +771,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   const sent = bob.page.getByRole('region', { name: '수정 요청' });
   await expect(sent).toContainText('승인 대기');
   // 요청만으로는 제목이 바뀌지 않는다.
-  await expect(bob.page.getByRole('heading', { level: 2, name: '결제 화면 고치기' })).toBeVisible();
+  await expect(bob.page.getByRole('heading', { level: 1, name: '결제 화면 고치기' })).toBeVisible();
 
   // 책임자(만든 사람) 쪽: 카드에 요청이 있다고 나오고, 상세에서 지금 값과 제안을 나란히 보고 승인한다.
   await alice.page.reload();
@@ -782,7 +782,7 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   await expect(requests).toContainText('결제 화면의 오류 문구 고치기');
   await requests.getByRole('button', { name: '승인하고 반영' }).click();
   await expect(alice.page.getByRole('status')).toContainText('요청을 승인해 업무에 반영했습니다');
-  await expect(alice.page.getByRole('heading', { level: 2, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
+  await expect(alice.page.getByRole('heading', { level: 1, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
   await expect(requests).toContainText('반영됨');
   // 이력에 승인한 사람과 요청한 사람이 함께 남는다.
   await alice.page.getByRole('tab', { name: /수정 이력/ }).click();
@@ -950,7 +950,7 @@ test('작업 결과에 화면 그림을 붙이고, 눌러서 크게 보고, 뗀�
   await expect(shots.getByRole('listitem')).toHaveCount(2);
   await expect(shots.getByRole('listitem').first()).toContainText('이전 화면.png');
   // 그림이 실제로 내려와 그려진다.
-  await expect.poll(() => shots.locator('.shots__thumb img').first().evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(640);
+  await expect.poll(() => shots.getByTestId('shot-thumb').first().evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(640);
 
   // 누르면 크게 보이고 Esc로 닫는다.
   await shots.getByRole('button', { name: '지금 화면.png 크게 보기' }).click();
@@ -1040,10 +1040,10 @@ test('손가락으로 누르는 기기에서 견본 화면의 누르는 요소�
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
 
   // 요소의 가운데에서 위아래로 21px 떨어진 곳에 그 요소(또는 그 요소를 감싼 누르는 영역)가 있어야 한다.
-  // 글 안의 링크는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추나 포커스를 받아야 나타나는 건너뛰기 링크처럼 보이지 않는 것도 뺀다.
+  // 글 안의 링크(링크와 읽는 글의 견본)는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추나 포커스를 받아야 나타나는 건너뛰기 링크처럼 보이지 않는 것도 뺀다.
   const result = (await page.evaluate(`(() => {
     const small = [];
-    const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
+    const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink], [data-specimen=Prose]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
     let measured = 0;
     for (const el of all) {
       if (el.matches(':disabled')) continue;

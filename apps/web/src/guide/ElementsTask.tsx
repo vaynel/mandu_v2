@@ -1,5 +1,214 @@
+import { ImagePlus } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '../ui/Button.js';
+import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
+import { Count } from '../ui/Count.js';
+import { Flow, FlowLegend, type FlowStep } from '../ui/Flow.js';
+import { Fold } from '../ui/Fold.js';
+import { Panel } from '../ui/Panel.js';
+import { Part } from '../ui/Part.js';
+import { Prose, type ProseBlock } from '../ui/Prose.js';
+import { ShotAdd, ShotDrop, Shots, ShotView } from '../ui/Shots.js';
+import { Tag } from '../ui/Tag.js';
+import { Text } from '../ui/Text.js';
+import { Track, type TrackStep } from '../ui/Track.js';
+import { Line, Specimen } from './Elements.js';
+
 /* 업무 상세에만 쓰는 요소의 견본. Elements.tsx의 Specimen과 Line을 쓴다. */
 
+const NAMES = ['요건 확정', '작업', '리뷰'];
+const STATE_TEXT = { done: '끝남', now: '현재', next: '예정' } as const;
+
+/** at번째(0부터)가 지금 단계인 흐름. 단계 수를 넘으면 모두 끝난 것이다. */
+function flowAt(at: number): FlowStep[] {
+  return NAMES.map((name, index) => {
+    const state = index < at ? 'done' : index === at ? 'now' : 'next';
+    const gate = index === 2;
+    return { key: name, name, shape: gate ? 'gate' : 'step', state, backTo: gate ? 2 : null, backLabel: '수정 요청', text: `${name}: ${STATE_TEXT[state]}` };
+  });
+}
+
+function trackAt(at: number): TrackStep[] {
+  return flowAt(at).map((step) => ({ key: step.key, name: step.name, state: step.state, gate: step.shape === 'gate', before: `${STATE_TEXT[step.state]}: `, after: step.shape === 'gate' ? ' (판단 단계)' : undefined }));
+}
+
+const PROSE: ProseBlock[] = [
+  { kind: 'heading', text: '바로 가서 보기' },
+  { kind: 'paragraph', parts: [{ text: '견본 화면은 ' }, { text: 'https://example.com/guide', href: 'https://example.com/guide', external: true }, { text: ' 에서 본다.' }] },
+  { kind: 'list', ordered: false, items: [[{ text: '색은 열여덟 가지만 쓴다' }], [{ text: '모양은 요소 폴더에서만 정한다' }]] },
+  { kind: 'heading', text: '잰 값' },
+  { kind: 'data', text: '  항목          값\n  응답 시간      120ms\n  화면 파일      284KB' },
+  { kind: 'list', ordered: true, numbers: [3, 4], items: [[{ text: '셋째부터 적은 항목' }], [{ text: '넷째 항목' }]] },
+];
+
+const SHOTS = [
+  { id: 'a', src: '/favicon.svg', name: '이전 화면.png', meta: '앨리스 12월 23일', openLabel: '이전 화면.png 크게 보기', removeLabel: '이전 화면.png 떼기' },
+  { id: 'b', src: '/favicon.svg', name: '지금 화면.png', meta: '앨리스 12월 23일', openLabel: '지금 화면.png 크게 보기' },
+];
+
+function ShotsDemo() {
+  const [open, setOpen] = useState<string | null>(null);
+  const shot = SHOTS.find((item) => item.id === open) ?? null;
+  return (
+    <ShotDrop enabled onFiles={() => {}}>
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <ShotAdd label="그림 붙이기" accept="image/png" icon={<ImagePlus className="size-4" aria-hidden="true" />} onPick={() => {}} />
+        </div>
+        <Shots shots={SHOTS} onOpen={setOpen} onRemove={() => {}} />
+      </div>
+      <ShotView shot={shot} original="새 창에서 원본 보기" close="닫기" onClose={() => setOpen(null)} />
+    </ShotDrop>
+  );
+}
+
 export function ElementsTask() {
-  return null;
+  return (
+    <>
+      <Specimen name="Text" title="짧은 글" note="요소 밖에 놓이는 설명과 덧붙임. 본문이나 제목에는 쓰지 않는다.">
+        {() => (
+          <>
+            <Line label="색: 본문, 보통, 덜 중요한 것, 멈춤">
+              <Text tone="text">앨리스</Text>
+              <Text>12월 23일 마감</Text>
+              <Text tone="faint">앨리스 님이 12월 23일에 등록</Text>
+              <Text tone="stop">3일 지연</Text>
+            </Line>
+            <Line label="크기와 굵기">
+              <Text size="xs">작게</Text>
+              <Text size="sm">보통</Text>
+              <Text size="base" tone="text" strong>
+                굵게
+              </Text>
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Part" title="작은 묶음" note="패널 안을 작은 제목으로 나눈다. 제목 옆에 개수와 단추를 둘 수 있다.">
+        {(mode) => (
+          <>
+            <Part id={`part-plain-${mode}`} title="목표">
+              <Text tone="text" size="base" block>
+                조직 계정으로 로그인할 수 있다.
+              </Text>
+            </Part>
+            <Part id={`part-count-${mode}`} title="화면 그림" count={<Count value={2} />} action={<Button size="xs">그림 붙이기</Button>}>
+              <Text tone="faint" block>
+                붙인 그림이 없습니다.
+              </Text>
+            </Part>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Track" title="단계 줄" note="카드에서 이전, 현재, 다음 단계를 보인다. 끝난 단계와 지금 단계는 채우고 남은 단계는 선으로 그린다. 마름모는 판단 단계다.">
+        {() => (
+          <>
+            <Line label="첫 단계">
+              <div className="w-full max-w-search">
+                <Track label="단계" steps={trackAt(0)} />
+              </div>
+            </Line>
+            <Line label="가운데 단계">
+              <div className="w-full max-w-search">
+                <Track label="단계" steps={trackAt(1)} />
+              </div>
+            </Line>
+            <Line label="판단 단계: 사람 차례">
+              <div className="w-full max-w-search">
+                <Track label="단계" steps={trackAt(2)} />
+              </div>
+            </Line>
+            <Line label="모두 끝남">
+              <div className="w-full max-w-search">
+                <Track label="단계" steps={trackAt(3)} />
+              </div>
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Flow" title="흐름도" note="업무가 거치는 단계. 사각형은 작업, 마름모는 판단이며 점선은 돌아가는 길이다. 좁으면 옆으로 민다.">
+        {(mode) => (
+          <>
+            <Panel id={`flow-now-${mode}`} title="작업 중" note={<FlowLegend step="작업" gate="판단(리뷰, 승인)" back="돌아가는 단계" />} flush>
+              <Flow label="업무 흐름" alt="3단계 가운데 작업" steps={flowAt(1)} end={{ name: '완료', done: false }} focus={1} />
+            </Panel>
+            <Panel id={`flow-gate-${mode}`} title="판단 단계: 사람 차례" flush>
+              <Flow label="업무 흐름" alt="3단계 가운데 리뷰" steps={flowAt(2)} end={{ name: '완료', done: false }} focus={2} />
+            </Panel>
+            <Panel id={`flow-done-${mode}`} title="모두 끝남" flush>
+              <Flow label="업무 흐름" alt="3단계를 모두 마침" steps={flowAt(3)} end={{ name: '완료', done: true }} focus={3} />
+            </Panel>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Prose" title="읽는 글" note="사람이 적은 긴 글. 소제목, 목록, 줄과 칸을 맞춘 자료, 주소를 적은 그대로 살려 보인다.">
+        {() => (
+          <>
+            <Prose blocks={PROSE} empty="" />
+            <Line label="글이 없을 때">
+              <Prose blocks={[]} empty="작업 결과를 아직 적지 않았습니다" />
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Shots" title="그림 목록" note="업무에 붙인 화면 그림. 누르면 크게 보고, 끌어다 놓거나 붙여 넣어 더한다.">
+        {() => <ShotsDemo />}
+      </Specimen>
+
+      <Specimen name="Changes" title="변경 기록" note="누가 언제 무엇을 바꿨는지 줄지어 보인다. 수정 이력과 수정 요청에 쓴다.">
+        {(mode) => (
+          <Panel id={`changes-${mode}`} title="수정 이력" note="2건" flush>
+            <Entries ordered>
+              <Entry tag={<Tag>버전 3</Tag>} who="앨리스" extra="밥 님의 요청을 승인" at="2026-12-23" time="12월 23일">
+                <ChangeList>
+                  <Change label="제목" from="결제 화면 고치기" to="결제 화면의 오류 문구 고치기" toLabel="다음으로 바뀜:" />
+                  <Change label="목표" from="오류를 고친다" to="오류 문구를 사람이 읽는 말로 바꾼다" toLabel="다음으로 바뀜:" fold="내용을 고침" />
+                </ChangeList>
+              </Entry>
+              <Entry tag={<Tag tone="turn">승인 대기</Tag>} who="밥" at="2026-12-22" time="12월 22일">
+                <Remark>범위를 분명히 하면 좋겠습니다</Remark>
+                <ChangeList>
+                  <Change label="등록" to="결제 화면 고치기" toLabel="다음으로 바뀜:" />
+                  <Change label="완료 조건" from="없음" to="오류마다 다음에 할 일이 적혀 있다" toLabel="다음으로 바뀜:" long />
+                </ChangeList>
+                <Remark by="앨리스 님이 반려">다음 주에 다시 봅니다</Remark>
+              </Entry>
+            </Entries>
+          </Panel>
+        )}
+      </Specimen>
+
+      <Specimen name="Fold" title="접는 패널" note="넓은 화면에서는 늘 펼쳐 두고, 좁은 화면에서는 값 한 줄만 보이다가 누르면 펼친다.">
+        {(mode) => (
+          <Fold
+            id={`fold-${mode}`}
+            title="세부 정보"
+            facts={
+              <>
+                <span>앨리스</span>
+                <Text tone="stop" strong>
+                  12월 20일 마감
+                </Text>
+                <span>높음</span>
+              </>
+            }
+            footer={
+              <Text tone="faint" block>
+                보류, 삭제, 취소처럼 따로 두는 단추가 여기에 온다.
+              </Text>
+            }
+          >
+            <Text tone="text" size="base" block>
+              책임자, 우선순위, 일정을 고치는 입력란이 여기에 온다.
+            </Text>
+          </Fold>
+        )}
+      </Specimen>
+    </>
+  );
 }
