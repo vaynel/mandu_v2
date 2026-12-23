@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, type Browser, type BrowserContext, expect, type Page, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
-import { migratorDb, testUserPassword } from './env.js';
+import { apiServerEnv, apiUrl, migratorDb, testUserPassword } from './env.js';
+import { addProject, addSignedInUser, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { write } from './http.js';
 
 /* 브라우저로 확인하는 화면 동작. 시험용 Keycloak의 로그인 화면을 실제로 거친다.
    화면을 이름과 역할(제목, 버튼, 입력 이름)로 찾으므로 보조 기술이 읽는 이름도 함께 확인된다. */
@@ -286,7 +288,7 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   // 상단에는 로그아웃 버튼을 두지 않는다.
   await expect(page.getByRole('banner').getByRole('button', { name: '로그아웃' })).toHaveCount(0);
 
-  // 상단: 내 결정함과 검색은 준비 중이고, 알림은 비어 있다.
+  // 상단: 내 결정함이 열리고(내용은 아래의 결정함 시험에서 따로 확인한다. 이 계정은 다른 시험과 함께 쓴다), 검색은 준비 중이고, 알림은 비어 있다.
   await page.getByRole('link', { name: '내 결정함' }).click();
   await expect(page.getByRole('heading', { name: '내 결정함', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: '내 결정함' })).toHaveAttribute('aria-current', 'page');
@@ -1402,4 +1404,142 @@ test('기기가 어두운 화면이면 고르지 않아도 어둡게 열린다',
   await signIn(page, 'alice');
   await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(21, 21, 24)');
   await context.close();
+});
+
+/* 내 결정함. 위쪽 줄의 개수는 한 사람이 가진 것 전체이므로, 다른 시험과 함께 쓰는 계정 대신 이 시험만 쓰는 계정을 만들어 세션 쿠키로 들어간다. */
+
+interface InboxPerson {
+  user: SeededUser;
+  api: APIRequestContext;
+}
+
+async function inboxPerson(label: string): Promise<InboxPerson> {
+  const user = await addSignedInUser(owner, label, apiServerEnv.MANDU_SESSION_SECRET!);
+  return { user, api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } }) };
+}
+
+/** 그 계정으로 이미 로그인한 브라우저 화면. */
+async function inboxPage(browser: Browser, who: InboxPerson, options: Parameters<Browser['newContext']>[0] = {}): Promise<{ context: BrowserContext; page: Page; errors: string[] }> {
+  const context = await browser.newContext({ locale: 'ko-KR', ...options });
+  await context.addCookies([{ name: SESSION_COOKIE, value: who.user.sessionToken, url: apiUrl }]);
+  const page = await context.newPage();
+  return { context, page, errors: watchErrors(page) };
+}
+
+interface SeededTask {
+  id: string;
+  version: number;
+  stepPosition: number | null;
+  steps: Array<{ shape: string }>;
+}
+
+async function seedTask(who: InboxPerson, projectId: string, params: Record<string, unknown>): Promise<SeededTask> {
+  const response = await write(who.api, `/api/v1/projects/${projectId}/tasks`, { result: '바뀐 화면: 로그인. 만료된 세션으로 들어가 다시 로그인하는지 확인함', ...params });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()).task as SeededTask;
+}
+
+/** 업무를 시작해 첫 판단 단계(리뷰)까지 넘긴다. */
+async function seedReview(who: InboxPerson, task: SeededTask): Promise<void> {
+  let current = task;
+  for (const params of [{ status: 'active' }, ...Array.from({ length: 10 }, () => ({ step: 'next' }))]) {
+    if (current.stepPosition !== null && current.steps[current.stepPosition - 1]!.shape === 'gate') return;
+    const response = await who.api.patch(`/api/v1/tasks/${current.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params } });
+    expect(response.status(), await response.text()).toBe(200);
+    current = (await response.json()).task as SeededTask;
+  }
+  throw new Error('판단 단계에 닿지 못함');
+}
+
+async function seedRequest(who: InboxPerson, task: SeededTask, changes: Record<string, unknown>): Promise<void> {
+  const response = await write(who.api, `/api/v1/tasks/${task.id}/change-requests`, { changes, note: '일정에 맞춰 바꾸면 좋겠습니다' });
+  expect(response.status(), await response.text()).toBe(201);
+}
+
+test('390px 손가락 기기에서 내 결정함의 줄을 눌러 리뷰를 통과시키고 수정 요청을 승인하면 위쪽 줄의 개수가 줄어든다', async ({ browser }) => {
+  const [lead, carol, dave] = await Promise.all([inboxPerson('팀장'), inboxPerson('캐럴'), inboxPerson('데이브')]);
+  const project = await addProject(owner, unique('결정함 화면'), lead.user.id, { [carol.user.id]: 'member', [dave.user.id]: 'member' });
+  // 하위 업무의 리뷰 한 건과, 시작하지 않은 업무의 수정 요청 한 건. 칸반의 리뷰 열만 봐서는 둘 다 놓친다.
+  const parent = await seedTask(lead, project.publicId, { title: '세션 만료 개편', ownerId: carol.user.publicId });
+  await seedReview(carol, await seedTask(carol, project.publicId, { title: '만료 안내 문구 고치기', parentId: parent.id, ownerId: carol.user.publicId, reviewRequired: true }));
+  await seedRequest(dave, parent, { title: '세션 만료와 재로그인 개편' });
+
+  const phone = await inboxPage(browser, lead, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page } = phone;
+  await page.goto('/');
+  // 좁은 화면에서도 그림 옆에 개수가 보이고, 화면 읽기 프로그램은 이름과 개수를 함께 읽는다.
+  const inbox = page.getByRole('navigation', { name: '내 알림과 계정' }).getByRole('link', { name: /^내 결정함/ });
+  await expect(inbox).toHaveAccessibleName('내 결정함, 2건');
+  await expect(inbox.getByText('2', { exact: true })).toBeVisible();
+  await inbox.tap();
+  await expect(page.getByRole('heading', { name: '내 결정함', level: 1 })).toBeVisible();
+
+  const reviews = page.getByRole('region', { name: '리뷰를 기다리는 업무' });
+  const requests = page.getByRole('region', { name: '승인을 기다리는 수정 요청' });
+  const reviewRow = reviews.getByRole('link', { name: /만료 안내 문구 고치기/ });
+  // 줄에는 업무 제목, 프로젝트와 상위 업무, 누가 넘겼는지, 어느 판단 단계인지가 보인다.
+  await expect(reviewRow).toContainText(`${project.name}, 세션 만료 개편의 하위 업무`);
+  await expect(reviewRow).toContainText(`${carol.user.displayName} 님이`);
+  await expect(reviewRow).toContainText('코드 리뷰');
+  await expect(requests.getByRole('link', { name: /세션 만료 개편/ })).toContainText(`${dave.user.displayName} 님이`);
+  await expect(page.getByRole('region', { name: '답을 기다리는 내 요청' })).toHaveCount(0);
+  // 가로로 밀리지 않고, 누르는 줄의 높이는 44px 이상이다.
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(await page.evaluate("document.querySelector('main').scrollWidth")).toBeLessThanOrEqual(390);
+  for (const row of await page.getByRole('main').getByRole('listitem').getByRole('link').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // 결정함에 나온 업무를 열면 통과 단추가 실제로 있다. 통과시키면 개수가 줄어든다.
+  await reviewRow.tap();
+  await expect(page.getByRole('heading', { name: '만료 안내 문구 고치기', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: '통과: 문서화' }).tap();
+  await expect(page.getByRole('status')).toContainText('만료 안내 문구 고치기');
+  await expect(inbox).toHaveAccessibleName('내 결정함, 1건');
+
+  // 수정 요청의 줄을 누르면 수정 요청 탭이 열린 채로 업무가 열리고 승인 단추가 있다.
+  await inbox.tap();
+  await expect(requests.getByRole('link')).toHaveCount(1);
+  await expect(reviews).toHaveCount(0);
+  await requests.getByRole('link', { name: /세션 만료 개편/ }).tap();
+  await expect(page.getByRole('tab', { name: /수정 요청/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: '승인하고 반영' }).tap();
+  await expect(page.getByRole('status')).toContainText('요청을 승인해 업무에 반영했습니다');
+  // 처리할 것이 없으면 숫자가 없다.
+  await expect(inbox).toHaveAccessibleName('내 결정함');
+  await inbox.tap();
+  await expect(page.getByText('지금 처리할 것이 없습니다')).toBeVisible();
+  await expect(page.getByText('AI의 결정 요청은 아직 모이지 않습니다')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+  await Promise.all([lead, carol, dave].map((who) => who.api.dispose()));
+});
+
+test('내가 올린 수정 요청은 내 결정함의 답을 기다리는 묶음에 나오고 개수에는 들어가지 않는다', async ({ browser }) => {
+  const [lead, dave] = await Promise.all([inboxPerson('팀장'), inboxPerson('데이브')]);
+  const project = await addProject(owner, unique('보낸 요청'), lead.user.id, { [dave.user.id]: 'member' });
+  const task = await seedTask(lead, project.publicId, { title: '배포 점검표 정리', ownerId: lead.user.publicId });
+  await seedRequest(dave, task, { priority: 'high' });
+
+  const desk = await inboxPage(browser, dave, { viewport: { width: 1280, height: 900 } });
+  const { page } = desk;
+  await page.goto('/decisions');
+  const sent = page.getByRole('region', { name: '답을 기다리는 내 요청' });
+  await expect(sent.getByRole('link', { name: /배포 점검표 정리/ })).toContainText(`책임자 ${lead.user.displayName}`);
+  // 내가 처리할 것은 없으므로 위쪽 줄에 숫자가 없고, 무엇이 모이는지 안내가 함께 나온다.
+  await expect(page.getByRole('link', { name: /^내 결정함/ })).toHaveAccessibleName('내 결정함');
+  await expect(page.getByText('지금 처리할 것이 없습니다')).toBeVisible();
+
+  // 줄을 누르면 그 업무로 가고, 요청을 거두면 묶음에서 사라진다.
+  await sent.getByRole('link', { name: /배포 점검표 정리/ }).click();
+  await expect(page.getByRole('heading', { name: '배포 점검표 정리', level: 1 })).toBeVisible();
+  await page.getByRole('tab', { name: /수정 요청/ }).click();
+  await page.getByRole('button', { name: '요청 거두기' }).click();
+  await expect(page.getByRole('status')).toContainText('요청을 거뒀습니다');
+  await page.getByRole('link', { name: /^내 결정함/ }).click();
+  await expect(page.getByText('지금 처리할 것이 없습니다')).toBeVisible();
+  await expect(sent).toHaveCount(0);
+  expect(desk.errors).toEqual([]);
+  await desk.context.close();
+  await Promise.all([lead, dave].map((who) => who.api.dispose()));
 });

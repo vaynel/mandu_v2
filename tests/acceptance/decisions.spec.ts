@@ -1,0 +1,336 @@
+import { randomUUID } from 'node:crypto';
+import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
+import { createPool, type Pool } from '@mandu/db';
+import { apiServerEnv, apiUrl, migratorDb } from './env.js';
+import { addProject, addSignedInUser, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { expectError, projectDetail, write } from './http.js';
+
+/* 내 결정함. 내가 처리할 리뷰와 수정 요청이 참여 중인 모든 프로젝트에서 모이는지,
+   업무 상세가 알려 주는 것(통과시킬 수 있는지, 승인할 수 있는지)과 어긋나지 않는지,
+   구성원이 아닌 프로젝트와 보관한 프로젝트의 것은 나오지 않는지 확인한다.
+   한 사람의 결정함 전체를 보므로, 다른 시험과 함께 쓰는 계정 대신 이 시험만 쓰는 계정을 만든다. */
+
+let owner: Pool;
+const contexts: APIRequestContext[] = [];
+
+test.beforeAll(() => {
+  owner = createPool({ ...migratorDb, max: 2 });
+});
+
+test.afterAll(async () => {
+  await Promise.all(contexts.map((context) => context.dispose()));
+  await owner.end();
+});
+
+interface Person {
+  user: SeededUser;
+  context: APIRequestContext;
+}
+
+interface Item {
+  id: string;
+  project: { id: string; name: string };
+  task: { id: string; title: string; parentTitle: string | null };
+  step: { key: string; label: string } | null;
+  owner: { id: string; displayName: string } | null;
+  by: { id: string; displayName: string } | null;
+  at: string;
+}
+
+interface Group {
+  total: number;
+  items: Item[];
+}
+
+interface Decisions {
+  review: Group;
+  request: Group;
+  sent: Group;
+}
+
+interface Task {
+  id: string;
+  title: string;
+  version: number;
+  status: string;
+  stepPosition: number | null;
+  steps: Array<{ key: string; shape: 'step' | 'gate' }>;
+  canAdvance: boolean;
+  changeRequests: Array<{ id: string; state: string; canDecide: boolean; canCancel: boolean }>;
+}
+
+async function person(label: string): Promise<Person> {
+  const user = await addSignedInUser(owner, label, apiServerEnv.MANDU_SESSION_SECRET!);
+  const context = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } });
+  contexts.push(context);
+  return { user, context };
+}
+
+interface Team {
+  project: SeededProject;
+  /** 소유자. */
+  lead: Person;
+  /** 팀장. */
+  bob: Person;
+  /** 팀원. */
+  carol: Person;
+  dave: Person;
+}
+
+async function team(name = '결정함 시험'): Promise<Team> {
+  const [lead, bob, carol, dave] = await Promise.all([person('소유자'), person('팀장'), person('팀원 캐럴'), person('팀원 데이브')]);
+  const project = await addProject(owner, `${name} ${randomUUID().slice(0, 8)}`, lead.user.id, { [bob.user.id]: 'admin', [carol.user.id]: 'member', [dave.user.id]: 'member' });
+  return { project, lead, bob, carol, dave };
+}
+
+async function createTask(who: Person, project: SeededProject, params: Record<string, unknown>): Promise<Task> {
+  const response = await write(who.context, `/api/v1/projects/${project.publicId}/tasks`, { result: '시험용 작업 결과', ...params });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()).task as Task;
+}
+
+async function changed(response: APIResponse): Promise<Task> {
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()).task as Task;
+}
+
+function patch(who: Person, task: { id: string; version: number }, params: Record<string, unknown>): Promise<APIResponse> {
+  return who.context.patch(`/api/v1/tasks/${task.id}`, {
+    headers: { origin: apiUrl },
+    data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params },
+  });
+}
+
+async function detail(who: Person, taskId: string): Promise<Task> {
+  const response = await who.context.get(`/api/v1/tasks/${taskId}`);
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()).task as Task;
+}
+
+/** 업무를 시작해 첫 판단 단계(리뷰)까지 넘긴다. */
+async function toReview(who: Person, task: Task): Promise<Task> {
+  let current = await changed(await patch(who, task, { status: 'active' }));
+  while (current.steps[current.stepPosition! - 1]!.shape !== 'gate') current = await changed(await patch(who, current, { step: 'next' }));
+  return current;
+}
+
+async function askChange(who: Person, task: Task, changes: Record<string, unknown>): Promise<void> {
+  const response = await write(who.context, `/api/v1/tasks/${task.id}/change-requests`, { changes, note: '시험 요청' });
+  expect(response.status(), await response.text()).toBe(201);
+}
+
+async function decisions(who: Person): Promise<Decisions> {
+  const response = await who.context.get('/api/v1/decisions');
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()).decisions as Decisions;
+}
+
+async function count(who: Person): Promise<number> {
+  const response = await who.context.get('/api/v1/decisions/count');
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()).count as number;
+}
+
+const titles = (group: Group) => group.items.map((item) => item.task.title);
+
+test('팀원이 리뷰로 넘긴 업무는 통과시킬 수 있는 사람의 결정함에만 나오고, 통과시키면 사라진다', async () => {
+  const t = await team();
+  // 리뷰가 필수인 업무의 코드 리뷰는 책임자도, 리뷰를 요청한 사람도 통과시킬 수 없다.
+  let task = await createTask(t.lead, t.project, { title: '로그인 만료 처리', ownerId: t.carol.user.publicId, reviewRequired: true });
+  expect((await decisions(t.bob)).review.total).toBe(0);
+  task = await toReview(t.carol, task);
+
+  const mine = await decisions(t.bob);
+  expect(mine.review.total).toBe(1);
+  expect(mine.review.items[0]).toMatchObject({
+    id: task.id,
+    project: { id: t.project.publicId, name: t.project.name },
+    task: { id: task.id, title: '로그인 만료 처리', parentTitle: null },
+    step: { key: 'review' },
+    owner: { id: t.carol.user.publicId, displayName: t.carol.user.displayName },
+    by: { id: t.carol.user.publicId, displayName: t.carol.user.displayName },
+  });
+  expect(Date.now() - Date.parse(mine.review.items[0]!.at)).toBeLessThan(60_000);
+  expect([mine.request.total, mine.sent.total, await count(t.bob)]).toEqual([0, 0, 1]);
+  // 내부 번호와 이메일은 나가지 않는다.
+  expect(Object.keys(mine.review.items[0]!).sort()).toEqual(['at', 'by', 'id', 'owner', 'project', 'step', 'task']);
+
+  // 책임자 본인의 결정함에는 나오지 않는다. 열어 봐도 통과 단추가 없다.
+  expect([(await decisions(t.carol)).review.total, await count(t.carol)]).toEqual([0, 0]);
+  expect((await detail(t.carol, task.id)).canAdvance).toBe(false);
+  // 책임자도 요청한 사람도 아닌 팀원은 코드 리뷰를 통과시킬 수 있으므로 그 사람의 결정함에도 나온다.
+  expect(titles((await decisions(t.dave)).review)).toEqual(['로그인 만료 처리']);
+
+  // 결정함에 나온 업무는 실제로 통과시킬 수 있다. 통과시키면 모두의 결정함에서 사라진다.
+  expect((await detail(t.bob, task.id)).canAdvance).toBe(true);
+  task = await changed(await patch(t.bob, task, { step: 'next' }));
+  expect(task.steps[task.stepPosition! - 1]!.key).toBe('doc');
+  expect([await count(t.bob), await count(t.dave), (await decisions(t.bob)).review.total]).toEqual([0, 0, 0]);
+
+  // 최종 승인은 소유자와 팀장만 한다. 그 단계에서는 팀원의 결정함에 나오지 않는다.
+  task = await changed(await patch(t.carol, task, { step: 'next' }));
+  task = await changed(await patch(t.dave, task, { step: 'next' }));
+  expect(task.steps[task.stepPosition! - 1]!.key).toBe('approve');
+  expect([await count(t.lead), await count(t.bob), await count(t.carol), await count(t.dave)]).toEqual([1, 1, 0, 0]);
+  expect((await decisions(t.lead)).review.items[0]).toMatchObject({ step: { key: 'approve' }, by: { id: t.dave.user.publicId } });
+});
+
+test('하위 업무의 리뷰와 할 일 상태인 업무의 수정 요청도 결정함에 나온다', async () => {
+  const t = await team();
+  const parent = await createTask(t.lead, t.project, { title: '결제 화면 개편', ownerId: t.carol.user.publicId });
+  let child = await createTask(t.carol, t.project, { title: '금액 표시 고치기', parentId: parent.id, ownerId: t.carol.user.publicId, reviewRequired: true });
+  child = await toReview(t.carol, child);
+  // 상위 업무는 할 일 그대로다. 칸반의 리뷰 열에는 하위 업무가 따로 나오지 않는다.
+  expect((await detail(t.lead, parent.id)).status).toBe('todo');
+  expect((await decisions(t.lead)).review.items).toMatchObject([{ task: { id: child.id, title: '금액 표시 고치기', parentTitle: '결제 화면 개편' }, step: { key: 'review' } }]);
+
+  // 고칠 수 없는 팀원이 시작하지 않은 업무에 수정을 요청한다.
+  await askChange(t.dave, parent, { title: '결제 화면 전면 개편' });
+  const request = (await detail(t.carol, parent.id)).changeRequests[0]!;
+  expect(request.canDecide).toBe(true);
+  // 책임자, 팀장과 소유자는 승인할 수 있으므로 셋의 결정함에 나온다.
+  for (const who of [t.carol, t.bob, t.lead]) {
+    const mine = await decisions(who);
+    expect(mine.request.items).toMatchObject([
+      { id: request.id, task: { id: parent.id, title: '결제 화면 개편', parentTitle: null }, step: null, by: { id: t.dave.user.publicId }, owner: { id: t.carol.user.publicId } },
+    ]);
+  }
+  expect([await count(t.carol), await count(t.bob), await count(t.lead)]).toEqual([1, 2, 2]);
+
+  // 올린 사람에게는 "답을 기다리는 것"으로만 나오고 개수에는 들어가지 않는다.
+  const sent = await decisions(t.dave);
+  expect([sent.request.total, titles(sent.sent)]).toEqual([0, ['결제 화면 개편']]);
+  // 데이브는 하위 업무의 코드 리뷰를 통과시킬 수 있어 그 한 건만 센다.
+  expect(await count(t.dave)).toBe(1);
+
+  // 승인하면 처리할 사람들의 결정함과 올린 사람의 "답을 기다리는 것"에서 모두 사라진다.
+  expect((await write(t.carol.context, `/api/v1/change-requests/${request.id}/approve`)).status()).toBe(200);
+  expect([await count(t.carol), await count(t.bob), (await decisions(t.dave)).sent.total]).toEqual([0, 1, 0]);
+
+  // 반려하거나 거둔 요청도 남지 않는다.
+  const renamed = await detail(t.dave, parent.id);
+  await askChange(t.dave, renamed, { priority: 'high' });
+  await askChange(t.dave, renamed, { priority: 'urgent' });
+  const [second, first] = (await detail(t.carol, parent.id)).changeRequests.filter((item) => item.state === 'open');
+  expect((await decisions(t.carol)).request.items.map((item) => item.id)).toEqual([first!.id, second!.id]);
+  expect((await write(t.carol.context, `/api/v1/change-requests/${first!.id}/reject`)).status()).toBe(200);
+  expect((await write(t.dave.context, `/api/v1/change-requests/${second!.id}/cancel`)).status()).toBe(200);
+  expect([(await decisions(t.carol)).request.total, (await decisions(t.dave)).sent.total]).toEqual([0, 0]);
+});
+
+test('결정함에 나온 것과 업무 상세가 처리할 수 있다고 알려 주는 것이 사람마다 같다', async () => {
+  const t = await team();
+  // 여러 상태의 업무를 섞어 둔다.
+  const plain = await toReview(t.carol, await createTask(t.carol, t.project, { title: '일반 업무의 리뷰', ownerId: t.carol.user.publicId }));
+  const strict = await toReview(t.dave, await createTask(t.lead, t.project, { title: '리뷰 필수 업무의 코드 리뷰', ownerId: t.dave.user.publicId, reviewRequired: true }));
+  const working = await changed(await patch(t.carol, await createTask(t.carol, t.project, { title: '작업 중인 업무', ownerId: t.carol.user.publicId }), { status: 'active' }));
+  const todo = await createTask(t.bob, t.project, { title: '팀장의 할 일', ownerId: t.bob.user.publicId });
+  const held = await toReview(t.carol, await createTask(t.carol, t.project, { title: '보류한 리뷰', ownerId: t.carol.user.publicId }));
+  expect((await write(t.bob.context, `/api/v1/tasks/${held.id}/hold`, { reason: '기다림' }, { expectedVersion: held.version })).status()).toBe(200);
+  let done = await toReview(t.carol, await createTask(t.carol, t.project, { title: '끝난 업무', ownerId: t.carol.user.publicId }));
+  done = await changed(await patch(t.bob, done, { step: 'next' }));
+  expect(done.status).toBe('done');
+  await askChange(t.dave, working, { priority: 'high' });
+  await askChange(t.carol, todo, { priority: 'low' });
+  await askChange(t.dave, todo, { title: '팀장의 할 일 고침' });
+  const all = [plain, strict, working, todo, held, done];
+
+  for (const who of [t.lead, t.bob, t.carol, t.dave]) {
+    const details = await Promise.all(all.map((task) => detail(who, task.id)));
+    // 업무 상세의 판단: 지금 판단 단계에 있고 내가 넘길 수 있는 업무, 내가 승인할 수 있는 수정 요청, 내가 거둘 수 있는 요청.
+    const reviewable = details.filter((task) => task.canAdvance && task.stepPosition !== null && task.steps[task.stepPosition - 1]!.shape === 'gate' && task.status !== 'done').map((task) => task.id);
+    const decidable = details.flatMap((task) => task.changeRequests.filter((item) => item.canDecide).map((item) => item.id));
+    const cancelable = details.flatMap((task) => task.changeRequests.filter((item) => item.canCancel).map((item) => item.id));
+
+    const mine = await decisions(who);
+    expect(mine.review.items.map((item) => item.id).sort(), who.user.displayName).toEqual(reviewable.sort());
+    expect(mine.request.items.map((item) => item.id).sort(), who.user.displayName).toEqual(decidable.sort());
+    expect(mine.sent.items.map((item) => item.id).sort(), who.user.displayName).toEqual(cancelable.sort());
+    expect(await count(who)).toBe(reviewable.length + decidable.length);
+  }
+  // 시험이 빈 것끼리 비교하지 않았는지: 팀장은 리뷰 둘과 수정 요청 셋을 처리할 수 있다.
+  const bob = await decisions(t.bob);
+  expect([titles(bob.review), bob.request.total]).toEqual([['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰'], 3]);
+  // 보류한 업무는 풀기 전까지 넘길 수 없으므로 나오지 않고, 풀면 리뷰로 넘어온 순서의 자리에 다시 나온다.
+  const heldNow = await detail(t.bob, held.id);
+  expect((await write(t.bob.context, `/api/v1/tasks/${held.id}/unhold`, {}, { expectedVersion: heldNow.version })).status()).toBe(200);
+  expect(titles((await decisions(t.bob)).review)).toEqual(['일반 업무의 리뷰', '리뷰 필수 업무의 코드 리뷰', '보류한 리뷰']);
+});
+
+test('구성원이 아닌 프로젝트, 나간 프로젝트와 보관한 프로젝트의 것은 결정함에 나오지 않는다', async () => {
+  const mine = await team('내 프로젝트');
+  // 같은 상태의 업무가 있는 다른 팀의 프로젝트. 아래의 outsider는 여기에 속하지 않는다.
+  const other = await team('남의 프로젝트');
+  for (const t of [mine, other]) {
+    await toReview(t.carol, await createTask(t.lead, t.project, { title: `${t.project.name}의 리뷰`, ownerId: t.carol.user.publicId, reviewRequired: true }));
+    const todo = await createTask(t.carol, t.project, { title: `${t.project.name}의 할 일`, ownerId: t.carol.user.publicId });
+    await askChange(t.dave, todo, { priority: 'high' });
+  }
+
+  // 내 프로젝트의 팀장에게는 내 프로젝트의 것만 나온다.
+  const bob = await decisions(mine.bob);
+  expect([titles(bob.review), titles(bob.request), await count(mine.bob)]).toEqual([[`${mine.project.name}의 리뷰`], [`${mine.project.name}의 할 일`], 2]);
+  expect(JSON.stringify(bob)).not.toContain(other.project.name);
+  expect(JSON.stringify(bob)).not.toContain(other.carol.user.displayName);
+
+  // 어느 프로젝트에도 속하지 않은 사람에게는 아무것도 나오지 않는다.
+  const outsider = await person('바깥 사람');
+  expect(await decisions(outsider)).toEqual({ review: { total: 0, items: [] }, request: { total: 0, items: [] }, sent: { total: 0, items: [] } });
+  expect(await count(outsider)).toBe(0);
+
+  // 프로젝트에서 내보낸 사람에게는 그 프로젝트의 것이 더는 나오지 않는다. 자기가 올린 요청도 마찬가지다.
+  expect((await decisions(mine.dave)).sent.total).toBe(1);
+  await removeMember(owner, mine.project.id, mine.dave.user.id);
+  expect(await decisions(mine.dave)).toMatchObject({ review: { total: 0 }, request: { total: 0 }, sent: { total: 0 } });
+
+  // 보관한 프로젝트에서는 처리할 수 없으므로 결정함에서도 빠진다. 되살리면 다시 나온다.
+  const archive = async (state: string) => {
+    const { version } = await projectDetail(other.lead.context, other.project.publicId);
+    return write(other.lead.context, `/api/v1/projects/${other.project.publicId}/${state}`, {}, { expectedVersion: version });
+  };
+  expect(await count(other.bob)).toBe(2);
+  expect((await archive('archive')).status()).toBe(200);
+  expect(await decisions(other.bob)).toMatchObject({ review: { total: 0 }, request: { total: 0 }, sent: { total: 0 } });
+  expect([await count(other.bob), (await decisions(other.dave)).sent.total]).toEqual([0, 0]);
+  expect((await archive('restore')).status()).toBe(200);
+  expect(await count(other.bob)).toBe(2);
+});
+
+test('로그인하지 않았거나 정지된 계정은 결정함을 읽을 수 없다', async () => {
+  const anonymous = await request.newContext({ baseURL: apiUrl });
+  contexts.push(anonymous);
+  await expectError(await anonymous.get('/api/v1/decisions'), 401, 'unauthenticated');
+  await expectError(await anonymous.get('/api/v1/decisions/count'), 401, 'unauthenticated');
+
+  const t = await team();
+  await toReview(t.carol, await createTask(t.lead, t.project, { title: '정지 전의 리뷰', ownerId: t.carol.user.publicId, reviewRequired: true }));
+  expect(await count(t.bob)).toBe(1);
+  await owner.query('update mandu.users set disabled_at = now() where id = $1', [t.bob.user.id]);
+  await expectError(await t.bob.context.get('/api/v1/decisions'), 401, 'unauthenticated');
+  await expectError(await t.bob.context.get('/api/v1/decisions/count'), 401, 'unauthenticated');
+});
+
+test('묶음마다 오래 기다린 것부터 100건까지만 싣고 전체 건수를 따로 알린다', async () => {
+  const t = await team();
+  const first = await createTask(t.carol, t.project, { title: '요청이 몰린 업무 1', ownerId: t.carol.user.publicId });
+  // 업무 하나에 열어 둘 수 있는 요청은 20건이므로 여섯 업무에 나눠 105건을 넣는다. 시각은 넣은 순서대로 1초씩 늦다.
+  const tasks = [first];
+  for (let index = 2; index <= 6; index += 1) tasks.push(await createTask(t.carol, t.project, { title: `요청이 몰린 업무 ${index}`, ownerId: t.carol.user.publicId }));
+  await owner.query(
+    `insert into mandu.task_change_requests (task_id, requested_by, changes, note, created_at)
+     select k.id, $2, '{"priority": "high"}'::jsonb, '', now() - interval '1 day' + make_interval(secs => n)
+     from generate_series(1, 105) n
+     join mandu.tasks k on k.public_id = ($1::uuid[])[1 + (n - 1) / 20]`,
+    [tasks.map((task) => task.id), t.dave.user.id],
+  );
+
+  const mine = await decisions(t.carol);
+  expect([mine.request.total, mine.request.items.length, await count(t.carol)]).toEqual([105, 100, 105]);
+  // 가장 오래된 것이 맨 위다.
+  const times = mine.request.items.map((item) => Date.parse(item.at));
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+  expect(mine.request.items[0]!.task.title).toBe('요청이 몰린 업무 1');
+  expect(mine.request.items[99]!.task.title).toBe('요청이 몰린 업무 5');
+  const sent = await decisions(t.dave);
+  expect([sent.sent.total, sent.sent.items.length, await count(t.dave)]).toEqual([105, 100, 0]);
+});
