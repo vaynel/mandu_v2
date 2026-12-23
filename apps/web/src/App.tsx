@@ -1,7 +1,8 @@
 import { AppShell } from './AppShell.js';
-import { LoadState, PageHead, ToastProvider, useLoad } from './components.js';
+import { LoadState, ToastProvider } from './feedback.js';
 import { api, ApiError } from './lib/api.js';
 import { I18nProvider, useI18n } from './lib/i18n.js';
+import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
 import { matchRoute, navItemOf, onLinkClick, usePath } from './lib/router.js';
 import { Guide } from './guide/Guide.js';
@@ -13,6 +14,9 @@ import { Settings } from './Settings.js';
 import { Soon } from './Soon.js';
 import { Task } from './tasks/Task.js';
 import { Tasks } from './tasks/Tasks.js';
+import { Button } from './ui/Button.js';
+import { Page } from './ui/Page.js';
+import { PageHead } from './ui/PageHead.js';
 
 function Screens() {
   const { t } = useI18n();
@@ -24,8 +28,10 @@ function Screens() {
   }
   if (result.state !== 'ready') {
     return (
-      <main className="main">
-        <LoadState result={result} retry={() => void reload()} />
+      <main>
+        <Page form>
+          <LoadState result={result} retry={() => void reload()} />
+        </Page>
       </main>
     );
   }
@@ -49,18 +55,18 @@ function Screens() {
       ) : route.page === 'search' ? (
         <Soon title="soon.search.title" body="soon.search" />
       ) : route.page === 'task' ? (
-        <ProjectScope projectId={route.id}>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
+        <ProjectScope projectId={route.id} legacy>{(project) => <Task project={project} taskId={route.taskId} />}</ProjectScope>
       ) : route.page === 'not-found' ? (
-        <div className="page page--form">
+        <Page form>
           <PageHead title={t('app.notFound.title')} />
-          <p>
-            <a className="btn" href="/" onClick={onLinkClick}>
+          <div>
+            <Button href="/" onClick={onLinkClick}>
               {t('app.notFound.back')}
-            </a>
-          </p>
-        </div>
+            </Button>
+          </div>
+        </Page>
       ) : route.view === 'board' || route.view === 'list' || route.view === 'calendar' ? (
-        <ProjectScope projectId={route.id}>{(project) => <Tasks me={me} project={project} view={route.view as 'board' | 'list' | 'calendar'} />}</ProjectScope>
+        <ProjectScope projectId={route.id} legacy>{(project) => <Tasks me={me} project={project} view={route.view as 'board' | 'list' | 'calendar'} />}</ProjectScope>
       ) : route.view === 'settings' || route.view === 'members' || route.view === 'account' ? (
         <ProjectScope projectId={route.id} narrow>
           {(project, reload) => (

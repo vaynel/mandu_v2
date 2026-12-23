@@ -1,10 +1,20 @@
 import { Clock } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
-import { initial, useConfirm, useLoad, useToast } from '../components.js';
+import { useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type GrantableRole, type Me, type Member, type ProjectDetail, type Role, type SentInvitation } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
+import { useLoad } from '../lib/load.js';
 import { navigate } from '../lib/router.js';
+import { Who } from '../ui/Avatar.js';
+import { Button } from '../ui/Button.js';
+import { Field } from '../ui/Field.js';
+import { Input, Select } from '../ui/Input.js';
+import { EmptyNote } from '../ui/Note.js';
+import { Panel } from '../ui/Panel.js';
+import { Row, Rows } from '../ui/Rows.js';
+import { Table, TableCell, TableRow } from '../ui/Table.js';
+import { Tag } from '../ui/Tag.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -81,77 +91,60 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
 
   return (
     <>
-      <section className="panel" aria-labelledby="members-title">
-        <header className="panel__head">
-          <h2 id="members-title">{t('members.title')}</h2>
-          <span className="panel__note">{t('members.count', { count: project.members.length })}</span>
-        </header>
-        <div className="tablewrap">
-          <table className="table roster roster--members">
-            <thead>
-              <tr>
-                <th scope="col">{t('members.name')}</th>
-                <th scope="col">{t('members.role')}</th>
-                <th scope="col">
-                  <span className="sr">{t('members.manage')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {project.members.map((member) => (
-                <tr key={member.id}>
-                  <td>
-                    <span className="who">
-                      <span className="av" aria-hidden="true">
-                        {initial(member.displayName)}
-                      </span>
-                      <span>{member.displayName}</span>
-                    </span>
-                    {member.id === me.id ? <span className="count roster__me">{t('members.me')}</span> : null}
-                  </td>
-                  <td>
-                    {canManage(member) ? (
-                      <select
-                        className="inp"
-                        value={member.role}
-                        disabled={busy}
-                        aria-label={t('members.roleOf', { name: member.displayName })}
-                        onChange={(event) => {
-                          const role = event.target.value as GrantableRole;
-                          void change(
-                            () => api.changeRole(project.id, member.id, role, project.version),
-                            t('members.roleChanged', { name: member.displayName, role: t(`role.${role}` as MessageKey) }),
-                          );
-                        }}
-                      >
-                        {roles.map((role) => (
-                          <option key={role} value={role}>
-                            {t(`role.${role}` as MessageKey)}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="tag">{t(`role.${member.role}` as MessageKey)}</span>
-                    )}
-                  </td>
-                  <td className="roster__actions">
-                    {editable && project.role === 'owner' && member.id !== me.id ? (
-                      <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => void transfer(member)}>
-                        {t('members.transfer')}
-                      </button>
-                    ) : null}
-                    {canManage(member) ? (
-                      <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => void remove(member)}>
-                        {t('members.remove')}
-                      </button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Panel id="members-title" title={t('members.title')} note={t('members.count', { count: project.members.length })} flush>
+        <Table
+          columns={[
+            { key: 'name', label: t('members.name') },
+            { key: 'role', label: t('members.role') },
+            { key: 'manage', label: t('members.manage'), hidden: true, end: true },
+          ]}
+        >
+          {project.members.map((member) => (
+            <TableRow key={member.id}>
+              <TableCell>
+                <Who name={member.displayName} none="" />
+                {member.id === me.id ? <Tag tone="line">{t('members.me')}</Tag> : null}
+              </TableCell>
+              <TableCell>
+                {canManage(member) ? (
+                  <Select
+                    value={member.role}
+                    disabled={busy}
+                    aria-label={t('members.roleOf', { name: member.displayName })}
+                    onChange={(event) => {
+                      const role = event.target.value as GrantableRole;
+                      void change(
+                        () => api.changeRole(project.id, member.id, role, project.version),
+                        t('members.roleChanged', { name: member.displayName, role: t(`role.${role}` as MessageKey) }),
+                      );
+                    }}
+                  >
+                    {roles.map((role) => (
+                      <option key={role} value={role}>
+                        {t(`role.${role}` as MessageKey)}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Tag>{t(`role.${member.role}` as MessageKey)}</Tag>
+                )}
+              </TableCell>
+              <TableCell end>
+                {editable && project.role === 'owner' && member.id !== me.id ? (
+                  <Button variant="quiet" disabled={busy} onClick={() => void transfer(member)}>
+                    {t('members.transfer')}
+                  </Button>
+                ) : null}
+                {canManage(member) ? (
+                  <Button variant="quiet" disabled={busy} onClick={() => void remove(member)}>
+                    {t('members.remove')}
+                  </Button>
+                ) : null}
+              </TableCell>
+            </TableRow>
+          ))}
+        </Table>
+      </Panel>
 
       {roles.length > 0 && editable ? (
         <InviteForm projectId={project.id} roles={roles} onSent={() => void reload()} />
@@ -168,11 +161,11 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
       ) : null}
 
       {project.role === 'owner' ? null : (
-        <p className="leave">
-          <button className="btn btn--quiet btn--stop" type="button" disabled={busy} onClick={() => void leave()}>
+        <div>
+          <Button variant="quietDanger" disabled={busy} onClick={() => void leave()}>
             {t('members.leave')}
-          </button>
-        </p>
+          </Button>
+        </div>
       )}
       {dialog}
     </>
@@ -184,7 +177,6 @@ function InviteForm({ projectId, roles, onSent }: { projectId: string; roles: Gr
   const toast = useToast();
   const accountId = useId();
   const roleId = useId();
-  const errorId = useId();
   const [account, setAccount] = useState('');
   const [role, setRole] = useState<GrantableRole>(roles.includes('member') ? 'member' : roles[0]!);
   const [error, setError] = useState<string | null>(null);
@@ -212,57 +204,27 @@ function InviteForm({ projectId, roles, onSent }: { projectId: string; roles: Gr
   }
 
   return (
-    <section className="panel formpanel panel--next" aria-labelledby="invite-title">
-      <header className="panel__head">
-        <h2 id="invite-title">{t('invite.title')}</h2>
-      </header>
-      <form className="panel__body form" onSubmit={(event) => void submit(event)} noValidate>
-        <div className="frow">
-          <label className="frow__label" htmlFor={accountId}>
-            {t('invite.account')}
-          </label>
-          <div className="frow__ctl">
-            <input
-              id={accountId}
-              className="inp inp--code"
-              name="accountId"
-              value={account}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={t('invite.account.placeholder')}
-              aria-invalid={error !== null}
-              aria-describedby={error === null ? undefined : errorId}
-              onChange={(event) => setAccount(event.target.value)}
-            />
-            <small>{t('invite.account.hint')}</small>
-          </div>
-        </div>
-        <div className="frow">
-          <label className="frow__label" htmlFor={roleId}>
-            {t('invite.role')}
-          </label>
-          <div className="frow__ctl">
-            <select id={roleId} className="inp" name="role" value={role} onChange={(event) => setRole(event.target.value as GrantableRole)}>
-              {roles.map((item) => (
-                <option key={item} value={item}>
-                  {t(`role.${item}` as MessageKey)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        {error === null ? null : (
-          <p className="formerror" id={errorId} role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form__actions">
-          <button className="btn btn--primary" type="submit" disabled={busy}>
+    <Panel id="invite-title" title={t('invite.title')}>
+      <form className="flex flex-col gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <Field label={t('invite.account')} htmlFor={accountId} hint={t('invite.account.hint')} error={error}>
+          <Input id={accountId} code name="accountId" value={account} autoComplete="off" spellCheck={false} placeholder={t('invite.account.placeholder')} aria-invalid={error !== null} onChange={(event) => setAccount(event.target.value)} />
+        </Field>
+        <Field label={t('invite.role')} htmlFor={roleId}>
+          <Select id={roleId} name="role" value={role} onChange={(event) => setRole(event.target.value as GrantableRole)}>
+            {roles.map((item) => (
+              <option key={item} value={item}>
+                {t(`role.${item}` as MessageKey)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div>
+          <Button variant="primary" type="submit" disabled={busy}>
             {t('invite.submit')}
-          </button>
+          </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
@@ -279,43 +241,31 @@ function SentInvitations({
 }) {
   const { t, date } = useI18n();
   return (
-    <section className="panel panel--next" aria-labelledby="sent-title">
-      <header className="panel__head">
-        <h2 id="sent-title">{t('sent.title')}</h2>
-        <span className="panel__note">{t('sent.note')}</span>
-      </header>
+    <Panel id="sent-title" title={t('sent.title')} note={t('sent.note')} flush>
       {invitations.length === 0 ? (
-        <div className="panel__body emptynote">
-          <p>{t('sent.empty')}</p>
-        </div>
+        <EmptyNote>{t('sent.empty')}</EmptyNote>
       ) : (
-        <ul className="rows">
+        <Rows>
           {invitations.map((invitation) => (
-            <li key={invitation.id}>
-              <div className="rows__static">
-                <span className="rows__mark">
-                  <Clock className="ic" aria-hidden="true" />
-                </span>
-                <span className="rows__main">
-                  <strong>{invitation.account.displayName}</strong>
-                  <small>
-                    {t(invitation.role === 'owner' ? 'sent.transfer' : 'sent.detail', {
-                      role: t(`role.${invitation.role}` as MessageKey),
-                      inviter: invitation.invitedBy,
-                      date: date(invitation.expiresAt),
-                    })}
-                  </small>
-                </span>
-                {canCancel(invitation) ? (
-                  <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => onCancel(invitation)}>
-                    {t('sent.cancel')}
-                  </button>
-                ) : null}
-              </div>
-            </li>
+            <Row
+              key={invitation.id}
+              lead={<Clock className="size-4 flex-none" aria-hidden="true" />}
+              title={invitation.account.displayName}
+              sub={t(invitation.role === 'owner' ? 'sent.transfer' : 'sent.detail', {
+                role: t(`role.${invitation.role}` as MessageKey),
+                inviter: invitation.invitedBy,
+                date: date(invitation.expiresAt),
+              })}
+            >
+              {canCancel(invitation) ? (
+                <Button variant="quiet" disabled={busy} onClick={() => onCancel(invitation)}>
+                  {t('sent.cancel')}
+                </Button>
+              ) : null}
+            </Row>
           ))}
-        </ul>
+        </Rows>
       )}
-    </section>
+    </Panel>
   );
 }

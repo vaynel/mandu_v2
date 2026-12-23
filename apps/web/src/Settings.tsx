@@ -1,8 +1,16 @@
 import { LogOut } from 'lucide-react';
 import { useId } from 'react';
-import { PageHead, Panel, useToast } from './components.js';
+import { useToast } from './feedback.js';
 import { api, type Me } from './lib/api.js';
 import { type Lang, useI18n } from './lib/i18n.js';
+import { useCopyCode } from './projects/Projects.js';
+import { Button } from './ui/Button.js';
+import { Code } from './ui/Code.js';
+import { Field } from './ui/Field.js';
+import { Select } from './ui/Input.js';
+import { Page } from './ui/Page.js';
+import { PageHead } from './ui/PageHead.js';
+import { Panel } from './ui/Panel.js';
 
 /**
  * 내 계정 설정: 표시 언어, 계정 코드, 로그아웃.
@@ -12,15 +20,7 @@ export function AccountSettings({ me }: { me: Me }) {
   const { t, lang, setLang, errorText } = useI18n();
   const toast = useToast();
   const langId = useId();
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(me.id);
-      toast(t('account.code.copied'));
-    } catch {
-      toast(t('account.code.copyFailed'));
-    }
-  }
+  const copy = useCopyCode(me);
 
   async function logout() {
     try {
@@ -33,58 +33,36 @@ export function AccountSettings({ me }: { me: Me }) {
 
   return (
     <>
-      <Panel id="settings-display-title" title={t('settings.display')} form>
-        <div className="panel__body form">
-          <div className="frow">
-            <label className="frow__label" htmlFor={langId}>
-              {t('settings.lang')}
-            </label>
-            <div className="frow__ctl">
-              <select id={langId} className="inp" name="lang" value={lang} onChange={(event) => setLang(event.target.value as Lang)}>
-                <option value="ko" lang="ko">
-                  한국어
-                </option>
-                <option value="en" lang="en">
-                  English
-                </option>
-              </select>
-              <small>{t('settings.lang.hint')}</small>
-            </div>
-          </div>
-        </div>
+      <Panel id="settings-display-title" title={t('settings.display')}>
+        <Field label={t('settings.lang')} htmlFor={langId} hint={t('settings.lang.hint')}>
+          <Select id={langId} name="lang" value={lang} onChange={(event) => setLang(event.target.value as Lang)}>
+            <option value="ko" lang="ko">
+              한국어
+            </option>
+            <option value="en" lang="en">
+              English
+            </option>
+          </Select>
+        </Field>
       </Panel>
 
-      <Panel id="settings-account-title" title={t('settings.account')} form next>
-        <div className="panel__body form">
-          <div className="frow">
-            <span className="frow__label">{t('settings.name')}</span>
-            <div className="frow__ctl">
-              <span className="frow__value">{me.displayName}</span>
-              <small>{t('settings.name.hint')}</small>
-            </div>
-          </div>
-          <div className="frow">
-            <span className="frow__label">{t('account.code')}</span>
-            <div className="frow__ctl">
-              <span className="codeline">
-                <code translate="no">{me.id}</code>
-                <button className="btn" type="button" onClick={() => void copy()}>
-                  {t('account.code.copy')}
-                </button>
-              </span>
-              <small>{t('account.code.hint')}</small>
-            </div>
-          </div>
-          <div className="frow">
-            <span className="frow__label">{t('account.logout')}</span>
-            <div className="frow__ctl">
-              <button className="btn" type="button" onClick={() => void logout()}>
-                <LogOut className="ic" aria-hidden="true" />
-                {t('account.logout')}
-              </button>
-              <small>{t('settings.logout.hint')}</small>
-            </div>
-          </div>
+      <Panel id="settings-account-title" title={t('settings.account')}>
+        <div className="flex flex-col gap-5">
+          <Field label={t('settings.name')} hint={t('settings.name.hint')}>
+            <span>{me.displayName}</span>
+          </Field>
+          <Field label={t('account.code')} hint={t('account.code.hint')}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Code>{me.id}</Code>
+              <Button onClick={() => void copy()}>{t('account.code.copy')}</Button>
+            </span>
+          </Field>
+          <Field label={t('account.logout')} hint={t('settings.logout.hint')}>
+            <Button onClick={() => void logout()}>
+              <LogOut className="size-4" aria-hidden="true" />
+              {t('account.logout')}
+            </Button>
+          </Field>
         </div>
       </Panel>
     </>
@@ -95,9 +73,9 @@ export function AccountSettings({ me }: { me: Me }) {
 export function Settings({ me }: { me: Me }) {
   const { t } = useI18n();
   return (
-    <div className="page page--form">
+    <Page form>
       <PageHead title={t('account.settings')} />
       <AccountSettings me={me} />
-    </div>
+    </Page>
   );
 }

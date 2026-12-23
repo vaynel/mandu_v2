@@ -1040,7 +1040,7 @@ test('손가락으로 누르는 기기에서 견본 화면의 누르는 요소�
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
 
   // 요소의 가운데에서 위아래로 21px 떨어진 곳에 그 요소(또는 그 요소를 감싼 누르는 영역)가 있어야 한다.
-  // 글 안의 링크는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추처럼 보이지 않는 것도 뺀다.
+  // 글 안의 링크는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추나 포커스를 받아야 나타나는 건너뛰기 링크처럼 보이지 않는 것도 뺀다.
   const result = (await page.evaluate(`(() => {
     const small = [];
     const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
@@ -1049,7 +1049,7 @@ test('손가락으로 누르는 기기에서 견본 화면의 누르는 요소�
       if (el.matches(':disabled')) continue;
       el.scrollIntoView({ block: 'center' });
       const box = el.getBoundingClientRect();
-      if (box.height === 0) continue;
+      if (box.height <= 1 || box.width <= 1) continue;
       measured += 1;
       const x = box.left + Math.min(box.width / 2, 20);
       const y = box.top + box.height / 2;

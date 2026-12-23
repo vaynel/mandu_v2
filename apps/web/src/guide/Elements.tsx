@@ -1,9 +1,12 @@
-import { Bell, Calendar, Columns3, List, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { Bell, BookOpen, Calendar, Clock, Columns3, Inbox, List, MoreHorizontal, Plus, Search, SquareKanban } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { AppFrame, FrameLink, FrameSearch } from '../ui/AppFrame.js';
 import { Avatar, Who } from '../ui/Avatar.js';
+import { Brand, BrandMark } from '../ui/Brand.js';
 import { Button } from '../ui/Button.js';
 import { Card } from '../ui/Card.js';
 import { Checkbox } from '../ui/Checkbox.js';
+import { Code } from '../ui/Code.js';
 import { Count } from '../ui/Count.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
@@ -11,12 +14,17 @@ import { FilterBar, FilterSelect, FilterToggle } from '../ui/Filter.js';
 import { IconButton } from '../ui/IconButton.js';
 import { Input, Select, Textarea } from '../ui/Input.js';
 import { Menu, MenuItem } from '../ui/Menu.js';
+import { NavTree } from '../ui/NavTree.js';
 import { EmptyNote, Note } from '../ui/Note.js';
+import { CenterPage, Page } from '../ui/Page.js';
 import { PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
+import { Popover } from '../ui/Popover.js';
 import { PriorityDot } from '../ui/PriorityDot.js';
+import { Glyph, Row, Rows } from '../ui/Rows.js';
 import { Segmented } from '../ui/Segmented.js';
 import { type Status, StatusDot } from '../ui/StatusDot.js';
+import { Table, TableCell, TableRow } from '../ui/Table.js';
 import { Tabs } from '../ui/Tabs.js';
 import { Tag } from '../ui/Tag.js';
 import { TextLink } from '../ui/TextLink.js';
@@ -174,6 +182,7 @@ export function Elements() {
               <Button variant="turn">승인</Button>
               <Button variant="danger">삭제</Button>
               <Button variant="quiet">조용한 단추</Button>
+              <Button variant="quietDanger">나가기</Button>
             </Line>
             <Line label="크기: xs, sm, md, lg">
               <Button size="xs">추가</Button>
@@ -322,6 +331,7 @@ export function Elements() {
               <Avatar name={null} />
               <Avatar name="재현" size="md" />
               <Avatar name="Claude" kind="ai" size="md" />
+              <Avatar name="재현" size="md" me />
             </Line>
             <Line label="이름과 함께">
               <Who name="JaeHyun Kim" none="책임자 없음" />
@@ -440,6 +450,159 @@ export function Elements() {
           <PageHead title="업무" actions={<Button variant="primary">업무 등록</Button>}>
             <Tag>48건</Tag>
           </PageHead>
+        )}
+      </Specimen>
+
+      <Specimen name="Brand" title="로고" note="로고 그림과 제품 이름. 위쪽 줄에서는 첫 화면으로 가는 링크다.">
+        {() => (
+          <Line label="이름과 함께, 그림만, 큰 그림">
+            <Brand />
+            <BrandMark />
+            <BrandMark size="lg" />
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Code" title="코드" note="그대로 옮겨 적어야 하는 값. 번역하지 않는다.">
+        {() => (
+          <Line label="계정 코드">
+            <Code>b3fd3012-8d98-453e-9640-b62b9236f915</Code>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Rows" title="줄 목록" note="앞의 표시, 제목과 설명, 오른쪽 끝의 표시나 단추. 줄 전체가 링크이면 단추를 넣지 않는다.">
+        {(mode) => (
+          <Panel id={`rows-${mode}`} title="참여 중인 프로젝트" note="2개" flush>
+            <Rows>
+              <Row href="/guide" onNavigate={(event) => event.preventDefault()} lead={<Glyph name="만두 개발" />} title="만두 개발" sub="팀원">
+                <Tag tone="line">보관됨</Tag>
+              </Row>
+              <Row lead={<Glyph name="주문 서비스" ghost />} title="주문 서비스" sub="JaeHyun Kim 님이 팀원으로 초대, 12월 30일까지">
+                <Button>거절</Button>
+                <Button variant="turn">수락</Button>
+              </Row>
+              <Row lead={<Clock className="size-4" aria-hidden="true" />} title="밥 시험" sub="팀원으로 초대, 12월 30일까지">
+                <Button variant="quiet">초대 취소</Button>
+              </Row>
+            </Rows>
+          </Panel>
+        )}
+      </Specimen>
+
+      <Specimen name="Table" title="표" note="칸마다 뜻이 같은 값을 줄지어 본다. 좁은 화면에서는 옆으로 민다.">
+        {(mode) => (
+          <Panel id={`table-${mode}`} title="구성원" note="2명" flush>
+            <Table
+              columns={[
+                { key: 'name', label: '이름' },
+                { key: 'role', label: '역할' },
+                { key: 'manage', label: '관리', hidden: true, end: true },
+              ]}
+            >
+              <TableRow>
+                <TableCell>
+                  <Who name="JaeHyun Kim" none="" />
+                  <Tag tone="line">나</Tag>
+                </TableCell>
+                <TableCell>
+                  <Tag>소유자</Tag>
+                </TableCell>
+                <TableCell end />
+              </TableRow>
+              <TableRow>
+                <TableCell>
+                  <Who name="Claude" kind="ai" none="" />
+                </TableCell>
+                <TableCell>
+                  <Tag>팀원</Tag>
+                </TableCell>
+                <TableCell end>
+                  <Button variant="quiet">제외</Button>
+                </TableCell>
+              </TableRow>
+            </Table>
+          </Panel>
+        )}
+      </Specimen>
+
+      <Specimen name="Popover" title="작은 창" note="아이콘 단추 아래에 뜬다. 바깥을 누르거나 Esc를 누르면 닫힌다.">
+        {() => (
+          <Line label="눌러서 열기">
+            <Popover label="알림" icon={<Bell className="size-4" aria-hidden="true" />}>
+              <p className="px-4 py-5">새 알림이 없습니다</p>
+            </Popover>
+          </Line>
+        )}
+      </Specimen>
+
+      <Specimen name="Page" title="화면 틀" note="화면의 폭과 바깥 여백, 묶음 사이의 간격. 로그인처럼 앱 틀이 없는 화면은 가운데에 하나만 둔다.">
+        {(mode) => (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-lg shadow-line">
+              <Page form>
+                <PageHead title="프로젝트" />
+                <Panel id={`page-${mode}`} title="묶음 하나">
+                  <p>묶음 사이에는 같은 간격이 놓인다.</p>
+                </Panel>
+              </Page>
+            </div>
+            <div className="overflow-hidden rounded-lg shadow-line">
+              <CenterPage embedded brand={<Brand />} title="팀의 일을 한곳에서" lede="조직 계정으로 로그인합니다." note="비밀번호는 Mandu에 저장되지 않습니다.">
+                <Button variant="primary" size="lg">
+                  조직 계정으로 로그인
+                </Button>
+              </CenterPage>
+            </div>
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="NavTree" title="왼쪽 메뉴" note="참여 중인 프로젝트와 프로젝트마다의 메뉴. 중간 폭에서는 그림만, 좁은 화면에서는 지금 프로젝트의 메뉴만 한 줄로 보인다.">
+        {() => (
+          <div className="rounded-lg bg-sunken p-2">
+            <NavTree
+              title="프로젝트"
+              all={{ href: '/guide', label: '모든 프로젝트', icon: <List className="size-4" aria-hidden="true" /> }}
+              onNavigate={(event) => event.preventDefault()}
+              projects={[
+                {
+                  id: 'a',
+                  name: '만두 개발',
+                  open: true,
+                  items: [
+                    { key: 'tasks', href: '/guide?nav=tasks', label: '업무', icon: <SquareKanban className="size-4 flex-none" aria-hidden="true" />, current: true },
+                    { key: 'wiki', href: '/guide?nav=wiki', label: 'Wiki', icon: <BookOpen className="size-4 flex-none" aria-hidden="true" />, current: false },
+                  ],
+                },
+                { id: 'b', name: '주문 서비스', open: false, items: [{ key: 'tasks', href: '/guide?nav=b', label: '업무', icon: <SquareKanban className="size-4 flex-none" aria-hidden="true" />, current: false }] },
+              ]}
+            />
+          </div>
+        )}
+      </Specimen>
+
+      <Specimen name="AppFrame" title="앱 틀" note="로그인한 뒤 모든 화면이 쓰는 틀. 위쪽 줄, 왼쪽 메뉴, 내용. 좁은 화면에서는 메뉴가 위쪽 줄 아래로 올라간다.">
+        {(mode) => (
+          <div className="h-side overflow-hidden rounded-lg shadow-line">
+            <AppFrame
+              embedded
+              skip="본문으로 건너뛰기"
+              brand={<Brand compact />}
+              search={<FrameSearch href="/guide" onClick={(event) => event.preventDefault()} current={false} label="검색" icon={<Search className="size-4 flex-none" aria-hidden="true" />} />}
+              mineLabel={`내 것 ${mode}`}
+              mine={
+                <>
+                  <FrameLink href="/guide" onClick={(event) => event.preventDefault()} current label="내 결정함" icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
+                  <FrameLink href="/guide" onClick={(event) => event.preventDefault()} current={false} label="JaeHyun Kim" title="내 설정" trailing={<Avatar name="JaeHyun Kim" size="md" me />} />
+                </>
+              }
+              navLabel={`프로젝트 ${mode}`}
+              nav={<p className="px-2 py-1">메뉴 자리</p>}
+            >
+              <p className="p-6">내용 자리</p>
+            </AppFrame>
+          </div>
         )}
       </Specimen>
     </>
