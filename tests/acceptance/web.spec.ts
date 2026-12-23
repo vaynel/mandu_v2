@@ -762,3 +762,24 @@ test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 �
   expect(alice.errors).toEqual([]);
   expect(bob.errors).toEqual([]);
 });
+
+test('브라우저 탭에 파비콘이 뜨고, 로고를 누르면 첫 화면으로 간다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  // 파비콘 세 가지가 문서에 연결되어 있고 실제로 내려온다.
+  for (const [selector, type] of [
+    ['link[rel="icon"][href="/favicon.svg"]', 'image/svg+xml'],
+    ['link[rel="icon"][href="/favicon.ico"]', 'image/'],
+    ['link[rel="apple-touch-icon"]', 'image/png'],
+  ] as const) {
+    const href = await page.locator(selector).getAttribute('href');
+    const response = await page.request.get(href!);
+    expect(response.status(), href!).toBe(200);
+    expect(response.headers()['content-type'], href!).toContain(type);
+  }
+  // 다른 화면에서 로고를 누르면 첫 화면(프로젝트 목록)으로 돌아간다.
+  await page.goto('/settings');
+  await page.getByRole('link', { name: '모든 프로젝트로 이동' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(errors).toEqual([]);
+});
