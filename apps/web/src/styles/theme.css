@@ -1,7 +1,6 @@
 /* 디자인 가이드의 값. 화면에서 쓰는 색, 여백, 글자, 모서리, 그림자, 화면 폭 기준은 이 파일에만 적는다.
    색은 light-dark(밝은 값, 어두운 값)로 적는다. docs/12-디자인-가이드.md의 값 표는 이 파일에서 만들어 낸다. */
 
-@layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 /* 옛 화면의 클래스 이름(table, filter 등)이 Tailwind의 것과 겹치지 않게, 옮긴 폴더만 읽는다. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
@@ -37,32 +36,25 @@
   --aspect-*: initial;
 
   /* 색: 바탕 */
-  --color-chrome: light-dark(#e9ebf0, #0e0e10);
   --color-bg: light-dark(#f6f7f9, #151518);
   --color-surface: light-dark(#ffffff, #1d1d21);
-  --color-tray: light-dark(#eceef2, #19191c);
-  --color-sunken: light-dark(#f1f2f5, #121214);
-  --color-raised: light-dark(#e9ebef, #2a2a30);
+  --color-sunken: light-dark(#eceef2, #0e0e10);
   --color-inverse: light-dark(#18181b, #f2f2f4);
 
   /* 색: 선 */
   --color-line: light-dark(rgb(24 24 27 / 0.09), rgb(255 255 255 / 0.1));
   --color-line-strong: light-dark(rgb(24 24 27 / 0.18), rgb(255 255 255 / 0.2));
 
-  /* 색: 글자 */
+  /* 색: 글자와 표식 */
   --color-text: light-dark(#18181b, #f2f2f4);
   --color-text-2: light-dark(#4b4b55, #b9b9c2);
   --color-text-3: light-dark(#696974, #9494a0);
-  --color-mark: light-dark(#a0a0aa, #5c5c66);
   --color-on-inverse: light-dark(#ffffff, #18181b);
-  --color-on-fill: light-dark(#ffffff, #ffffff);
+  --color-mark: light-dark(#85858f, #6e6e7a);
 
   /* 색: 사람 차례 */
-  --color-turn: light-dark(#e8590c, #ff7a2f);
-  --color-turn-fill: light-dark(#c2410c, #c2410c);
-  --color-turn-ink: light-dark(#c2410c, #ff9354);
+  --color-turn: light-dark(#c2410c, #ff9354);
   --color-turn-bg: light-dark(#fff3ea, #2e1c12);
-  --color-turn-line: light-dark(rgb(194 65 12 / 0.3), rgb(255 147 84 / 0.35));
 
   /* 색: 정상과 멈춤 */
   --color-ok: light-dark(#15803d, #4cc27a);
@@ -70,37 +62,8 @@
   --color-stop: light-dark(#b91c1c, #f87171);
   --color-stop-bg: light-dark(#fcefee, #2d1616);
 
-  /* 색: 링크와 포커스 */
-  --color-link: light-dark(#2563eb, #7aa5ff);
-
-  /* 색: 업무 상태 */
-  --color-st-todo: light-dark(#9a9aa6, #7d7d89);
-  --color-st-doing: light-dark(#2f6fed, #7aa5ff);
-  --color-st-review: light-dark(#7c4ddb, #a98bf2);
-  --color-st-done: light-dark(#1a8a47, #4cc27a);
-
-  /* 색: 우선순위 */
-  --color-pri-urgent: light-dark(#b91c1c, #f87171);
-  --color-pri-high: light-dark(#e8590c, #ff7a2f);
-  --color-pri-low: light-dark(#b4b4bd, #5c5c66);
-
-  /* 색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지. 바탕과 그 위의 글자를 짝으로 쓴다 */
-  --color-tint-violet: light-dark(#e9e3fb, #2b2247);
-  --color-tint-violet-ink: light-dark(#5530b8, #bda8f5);
-  --color-tint-blue: light-dark(#dbe8fd, #1a2a4a);
-  --color-tint-blue-ink: light-dark(#1c4fb5, #9dbcf8);
-  --color-tint-teal: light-dark(#d3f1ea, #12302b);
-  --color-tint-teal-ink: light-dark(#0f6a5c, #7fd6c5);
-  --color-tint-pink: light-dark(#fbe3ee, #3a1a29);
-  --color-tint-pink-ink: light-dark(#a3215f, #f2a0c4);
-  --color-tint-green: light-dark(#dcf3e3, #15301f);
-  --color-tint-green-ink: light-dark(#166534, #8fd9a8);
-  --color-tint-lime: light-dark(#e6f3d2, #25300f);
-  --color-tint-lime-ink: light-dark(#476a12, #b9d77f);
-  --color-tint-yellow: light-dark(#f8eec4, #33290b);
-  --color-tint-yellow-ink: light-dark(#7a5a0a, #e2c45e);
-  --color-tint-slate: light-dark(#e1e5ee, #262b36);
-  --color-tint-slate-ink: light-dark(#37445c, #b3bdd0);
+  /* 색: 강조 */
+  --color-accent: light-dark(#2563eb, #7aa5ff);
 
   /* 여백 */
   --spacing-0: 0px;

@@ -11,7 +11,7 @@
   },
   "settings": {
     "better-tailwindcss": {
-      "entryPoint": "apps/web/src/styles/theme.css"
+      "entryPoint": "apps/web/src/styles/index.css"
     }
   },
   "ignorePatterns": [

@@ -11,6 +11,7 @@ const THEME = 'apps/web/src/styles/theme.css';
 const PAIRS = 'apps/web/src/styles/contrast.json';
 const LIST = 'apps/web/src/guide/tokens.gen.ts';
 const GUIDE = 'docs/12-디자인-가이드.md';
+// 글자는 4.5:1, 글자가 아닌 표식(점, 아이콘)은 짝에 min을 적어 3:1로 본다.
 const MIN_CONTRAST = 4.5;
 const check = process.argv.includes('--check');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -64,12 +65,12 @@ const tokens = parseTheme(read(THEME));
 const colors = new Map(tokens.filter((t) => t.kind === 'color').map((t) => [t.name, t]));
 const failures = [];
 
-const pairs = JSON.parse(read(PAIRS)).map(({ text, on }) => {
+const pairs = JSON.parse(read(PAIRS)).map(({ text, on, min = MIN_CONTRAST }) => {
   const [fg, bg] = [colors.get(text), colors.get(on)];
   if (!fg || !bg) throw new Error(`${PAIRS}: 없는 색 이름 ${text} / ${on}`);
-  const row = { text, on, textClass: `text-${text}`, onClass: `bg-${on}`, light: contrast(fg.light, bg.light), dark: contrast(fg.dark, bg.dark) };
+  const row = { text, on, min, textClass: `text-${text}`, onClass: `bg-${on}`, light: contrast(fg.light, bg.light), dark: contrast(fg.dark, bg.dark) };
   for (const mode of ['light', 'dark']) {
-    if (row[mode] < MIN_CONTRAST) failures.push(`대비 부족: ${text} 글자, ${on} 바탕, ${mode === 'light' ? '밝은' : '어두운'} 화면 ${row[mode].toFixed(2)}:1`);
+    if (row[mode] < min) failures.push(`대비 부족: ${text} 글자, ${on} 바탕, ${mode === 'light' ? '밝은' : '어두운'} 화면 ${row[mode].toFixed(2)}:1, 기준 ${min}:1`);
   }
   return row;
 });
@@ -85,8 +86,8 @@ function table(kind) {
   return ['| 이름 | 쓰는 모양 | 값 |', '| --- | --- | --- |',
     ...rows.map((t) => `| ${code(t.name)} | ${code(kind === 'breakpoint' ? `${t.name}:` : `${CLASS[kind]}${t.name}`)} | ${code(t.value)} |`)].join('\n');
 }
-const contrastTable = ['| 글자 | 바탕 | 밝은 화면 | 어두운 화면 |', '| --- | --- | --- | --- |',
-  ...pairs.map((p) => `| ${code(p.text)} | ${code(p.on)} | ${p.light.toFixed(2)}:1 | ${p.dark.toFixed(2)}:1 |`)].join('\n');
+const contrastTable = ['| 글자나 표식 | 바탕 | 기준 | 밝은 화면 | 어두운 화면 |', '| --- | --- | --- | --- | --- |',
+  ...pairs.map((p) => `| ${code(p.text)} | ${code(p.on)} | ${p.min}:1 | ${p.light.toFixed(2)}:1 | ${p.dark.toFixed(2)}:1 |`)].join('\n');
 
 const blocks = { ...Object.fromEntries(KINDS.map(([kind]) => [kind, table(kind)])), contrast: contrastTable };
 let guide = read(GUIDE);
@@ -98,7 +99,7 @@ for (const [name, body] of Object.entries(blocks)) {
 
 const list = `// scripts/design.mjs가 ${THEME}에서 만들어 낸 파일이다. 직접 고치지 않는다.
 export type Token = { kind: string; group: string; name: string; value: string; light: string; dark: string; sample?: string };
-export type Pair = { text: string; on: string; textClass: string; onClass: string; light: number; dark: number };
+export type Pair = { text: string; on: string; min: number; textClass: string; onClass: string; light: number; dark: number };
 
 export const TOKENS: Token[] = ${JSON.stringify(tokens, null, 2)};
 

@@ -1,17 +1,8 @@
 // scripts/design.mjs가 apps/web/src/styles/theme.css에서 만들어 낸 파일이다. 직접 고치지 않는다.
 export type Token = { kind: string; group: string; name: string; value: string; light: string; dark: string; sample?: string };
-export type Pair = { text: string; on: string; textClass: string; onClass: string; light: number; dark: number };
+export type Pair = { text: string; on: string; min: number; textClass: string; onClass: string; light: number; dark: number };
 
 export const TOKENS: Token[] = [
-  {
-    "kind": "color",
-    "group": "색: 바탕",
-    "name": "chrome",
-    "value": "light-dark(#e9ebf0, #0e0e10)",
-    "light": "#e9ebf0",
-    "dark": "#0e0e10",
-    "sample": "bg-chrome"
-  },
   {
     "kind": "color",
     "group": "색: 바탕",
@@ -33,29 +24,11 @@ export const TOKENS: Token[] = [
   {
     "kind": "color",
     "group": "색: 바탕",
-    "name": "tray",
-    "value": "light-dark(#eceef2, #19191c)",
-    "light": "#eceef2",
-    "dark": "#19191c",
-    "sample": "bg-tray"
-  },
-  {
-    "kind": "color",
-    "group": "색: 바탕",
     "name": "sunken",
-    "value": "light-dark(#f1f2f5, #121214)",
-    "light": "#f1f2f5",
-    "dark": "#121214",
+    "value": "light-dark(#eceef2, #0e0e10)",
+    "light": "#eceef2",
+    "dark": "#0e0e10",
     "sample": "bg-sunken"
-  },
-  {
-    "kind": "color",
-    "group": "색: 바탕",
-    "name": "raised",
-    "value": "light-dark(#e9ebef, #2a2a30)",
-    "light": "#e9ebef",
-    "dark": "#2a2a30",
-    "sample": "bg-raised"
   },
   {
     "kind": "color",
@@ -86,7 +59,7 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 글자",
+    "group": "색: 글자와 표식",
     "name": "text",
     "value": "light-dark(#18181b, #f2f2f4)",
     "light": "#18181b",
@@ -95,7 +68,7 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 글자",
+    "group": "색: 글자와 표식",
     "name": "text-2",
     "value": "light-dark(#4b4b55, #b9b9c2)",
     "light": "#4b4b55",
@@ -104,7 +77,7 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 글자",
+    "group": "색: 글자와 표식",
     "name": "text-3",
     "value": "light-dark(#696974, #9494a0)",
     "light": "#696974",
@@ -113,16 +86,7 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 글자",
-    "name": "mark",
-    "value": "light-dark(#a0a0aa, #5c5c66)",
-    "light": "#a0a0aa",
-    "dark": "#5c5c66",
-    "sample": "bg-mark"
-  },
-  {
-    "kind": "color",
-    "group": "색: 글자",
+    "group": "색: 글자와 표식",
     "name": "on-inverse",
     "value": "light-dark(#ffffff, #18181b)",
     "light": "#ffffff",
@@ -131,39 +95,21 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 글자",
-    "name": "on-fill",
-    "value": "light-dark(#ffffff, #ffffff)",
-    "light": "#ffffff",
-    "dark": "#ffffff",
-    "sample": "bg-on-fill"
+    "group": "색: 글자와 표식",
+    "name": "mark",
+    "value": "light-dark(#85858f, #6e6e7a)",
+    "light": "#85858f",
+    "dark": "#6e6e7a",
+    "sample": "bg-mark"
   },
   {
     "kind": "color",
     "group": "색: 사람 차례",
     "name": "turn",
-    "value": "light-dark(#e8590c, #ff7a2f)",
-    "light": "#e8590c",
-    "dark": "#ff7a2f",
-    "sample": "bg-turn"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람 차례",
-    "name": "turn-fill",
-    "value": "light-dark(#c2410c, #c2410c)",
-    "light": "#c2410c",
-    "dark": "#c2410c",
-    "sample": "bg-turn-fill"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람 차례",
-    "name": "turn-ink",
     "value": "light-dark(#c2410c, #ff9354)",
     "light": "#c2410c",
     "dark": "#ff9354",
-    "sample": "bg-turn-ink"
+    "sample": "bg-turn"
   },
   {
     "kind": "color",
@@ -173,15 +119,6 @@ export const TOKENS: Token[] = [
     "light": "#fff3ea",
     "dark": "#2e1c12",
     "sample": "bg-turn-bg"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람 차례",
-    "name": "turn-line",
-    "value": "light-dark(rgb(194 65 12 / 0.3), rgb(255 147 84 / 0.35))",
-    "light": "rgb(194 65 12 / 0.3)",
-    "dark": "rgb(255 147 84 / 0.35)",
-    "sample": "bg-turn-line"
   },
   {
     "kind": "color",
@@ -221,219 +158,12 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
-    "group": "색: 링크와 포커스",
-    "name": "link",
+    "group": "색: 강조",
+    "name": "accent",
     "value": "light-dark(#2563eb, #7aa5ff)",
     "light": "#2563eb",
     "dark": "#7aa5ff",
-    "sample": "bg-link"
-  },
-  {
-    "kind": "color",
-    "group": "색: 업무 상태",
-    "name": "st-todo",
-    "value": "light-dark(#9a9aa6, #7d7d89)",
-    "light": "#9a9aa6",
-    "dark": "#7d7d89",
-    "sample": "bg-st-todo"
-  },
-  {
-    "kind": "color",
-    "group": "색: 업무 상태",
-    "name": "st-doing",
-    "value": "light-dark(#2f6fed, #7aa5ff)",
-    "light": "#2f6fed",
-    "dark": "#7aa5ff",
-    "sample": "bg-st-doing"
-  },
-  {
-    "kind": "color",
-    "group": "색: 업무 상태",
-    "name": "st-review",
-    "value": "light-dark(#7c4ddb, #a98bf2)",
-    "light": "#7c4ddb",
-    "dark": "#a98bf2",
-    "sample": "bg-st-review"
-  },
-  {
-    "kind": "color",
-    "group": "색: 업무 상태",
-    "name": "st-done",
-    "value": "light-dark(#1a8a47, #4cc27a)",
-    "light": "#1a8a47",
-    "dark": "#4cc27a",
-    "sample": "bg-st-done"
-  },
-  {
-    "kind": "color",
-    "group": "색: 우선순위",
-    "name": "pri-urgent",
-    "value": "light-dark(#b91c1c, #f87171)",
-    "light": "#b91c1c",
-    "dark": "#f87171",
-    "sample": "bg-pri-urgent"
-  },
-  {
-    "kind": "color",
-    "group": "색: 우선순위",
-    "name": "pri-high",
-    "value": "light-dark(#e8590c, #ff7a2f)",
-    "light": "#e8590c",
-    "dark": "#ff7a2f",
-    "sample": "bg-pri-high"
-  },
-  {
-    "kind": "color",
-    "group": "색: 우선순위",
-    "name": "pri-low",
-    "value": "light-dark(#b4b4bd, #5c5c66)",
-    "light": "#b4b4bd",
-    "dark": "#5c5c66",
-    "sample": "bg-pri-low"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-violet",
-    "value": "light-dark(#e9e3fb, #2b2247)",
-    "light": "#e9e3fb",
-    "dark": "#2b2247",
-    "sample": "bg-tint-violet"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-violet-ink",
-    "value": "light-dark(#5530b8, #bda8f5)",
-    "light": "#5530b8",
-    "dark": "#bda8f5",
-    "sample": "bg-tint-violet-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-blue",
-    "value": "light-dark(#dbe8fd, #1a2a4a)",
-    "light": "#dbe8fd",
-    "dark": "#1a2a4a",
-    "sample": "bg-tint-blue"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-blue-ink",
-    "value": "light-dark(#1c4fb5, #9dbcf8)",
-    "light": "#1c4fb5",
-    "dark": "#9dbcf8",
-    "sample": "bg-tint-blue-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-teal",
-    "value": "light-dark(#d3f1ea, #12302b)",
-    "light": "#d3f1ea",
-    "dark": "#12302b",
-    "sample": "bg-tint-teal"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-teal-ink",
-    "value": "light-dark(#0f6a5c, #7fd6c5)",
-    "light": "#0f6a5c",
-    "dark": "#7fd6c5",
-    "sample": "bg-tint-teal-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-pink",
-    "value": "light-dark(#fbe3ee, #3a1a29)",
-    "light": "#fbe3ee",
-    "dark": "#3a1a29",
-    "sample": "bg-tint-pink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-pink-ink",
-    "value": "light-dark(#a3215f, #f2a0c4)",
-    "light": "#a3215f",
-    "dark": "#f2a0c4",
-    "sample": "bg-tint-pink-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-green",
-    "value": "light-dark(#dcf3e3, #15301f)",
-    "light": "#dcf3e3",
-    "dark": "#15301f",
-    "sample": "bg-tint-green"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-green-ink",
-    "value": "light-dark(#166534, #8fd9a8)",
-    "light": "#166534",
-    "dark": "#8fd9a8",
-    "sample": "bg-tint-green-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-lime",
-    "value": "light-dark(#e6f3d2, #25300f)",
-    "light": "#e6f3d2",
-    "dark": "#25300f",
-    "sample": "bg-tint-lime"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-lime-ink",
-    "value": "light-dark(#476a12, #b9d77f)",
-    "light": "#476a12",
-    "dark": "#b9d77f",
-    "sample": "bg-tint-lime-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-yellow",
-    "value": "light-dark(#f8eec4, #33290b)",
-    "light": "#f8eec4",
-    "dark": "#33290b",
-    "sample": "bg-tint-yellow"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-yellow-ink",
-    "value": "light-dark(#7a5a0a, #e2c45e)",
-    "light": "#7a5a0a",
-    "dark": "#e2c45e",
-    "sample": "bg-tint-yellow-ink"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-slate",
-    "value": "light-dark(#e1e5ee, #262b36)",
-    "light": "#e1e5ee",
-    "dark": "#262b36",
-    "sample": "bg-tint-slate"
-  },
-  {
-    "kind": "color",
-    "group": "색: 사람과 AI 팀원, 요청 유형을 구분하는 여덟 가지",
-    "name": "tint-slate-ink",
-    "value": "light-dark(#37445c, #b3bdd0)",
-    "light": "#37445c",
-    "dark": "#b3bdd0",
-    "sample": "bg-tint-slate-ink"
+    "sample": "bg-accent"
   },
   {
     "kind": "spacing",
@@ -922,31 +652,8 @@ export const TOKENS: Token[] = [
 export const PAIRS: Pair[] = [
   {
     "text": "text",
-    "on": "chrome",
-    "textClass": "text-text",
-    "onClass": "bg-chrome",
-    "light": 14.85,
-    "dark": 17.25
-  },
-  {
-    "text": "text-2",
-    "on": "chrome",
-    "textClass": "text-text-2",
-    "onClass": "bg-chrome",
-    "light": 7.23,
-    "dark": 9.9
-  },
-  {
-    "text": "text-3",
-    "on": "chrome",
-    "textClass": "text-text-3",
-    "onClass": "bg-chrome",
-    "light": 4.55,
-    "dark": 6.43
-  },
-  {
-    "text": "text",
     "on": "bg",
+    "min": 4.5,
     "textClass": "text-text",
     "onClass": "bg-bg",
     "light": 16.53,
@@ -955,6 +662,7 @@ export const PAIRS: Pair[] = [
   {
     "text": "text-2",
     "on": "bg",
+    "min": 4.5,
     "textClass": "text-text-2",
     "onClass": "bg-bg",
     "light": 8.04,
@@ -963,6 +671,7 @@ export const PAIRS: Pair[] = [
   {
     "text": "text-3",
     "on": "bg",
+    "min": 4.5,
     "textClass": "text-text-3",
     "onClass": "bg-bg",
     "light": 5.06,
@@ -971,6 +680,7 @@ export const PAIRS: Pair[] = [
   {
     "text": "text",
     "on": "surface",
+    "min": 4.5,
     "textClass": "text-text",
     "onClass": "bg-surface",
     "light": 17.72,
@@ -979,6 +689,7 @@ export const PAIRS: Pair[] = [
   {
     "text": "text-2",
     "on": "surface",
+    "min": 4.5,
     "textClass": "text-text-2",
     "onClass": "bg-surface",
     "light": 8.62,
@@ -987,6 +698,7 @@ export const PAIRS: Pair[] = [
   {
     "text": "text-3",
     "on": "surface",
+    "min": 4.5,
     "textClass": "text-text-3",
     "onClass": "bg-surface",
     "light": 5.42,
@@ -994,111 +706,98 @@ export const PAIRS: Pair[] = [
   },
   {
     "text": "text",
-    "on": "tray",
+    "on": "sunken",
+    "min": 4.5,
     "textClass": "text-text",
-    "onClass": "bg-tray",
+    "onClass": "bg-sunken",
     "light": 15.25,
-    "dark": 15.69
+    "dark": 17.25
   },
   {
     "text": "text-2",
-    "on": "tray",
+    "on": "sunken",
+    "min": 4.5,
     "textClass": "text-text-2",
-    "onClass": "bg-tray",
+    "onClass": "bg-sunken",
     "light": 7.42,
-    "dark": 9.01
+    "dark": 9.9
   },
   {
     "text": "text-3",
-    "on": "tray",
+    "on": "sunken",
+    "min": 4.5,
     "textClass": "text-text-3",
-    "onClass": "bg-tray",
+    "onClass": "bg-sunken",
     "light": 4.67,
-    "dark": 5.85
-  },
-  {
-    "text": "text",
-    "on": "sunken",
-    "textClass": "text-text",
-    "onClass": "bg-sunken",
-    "light": 15.83,
-    "dark": 16.74
-  },
-  {
-    "text": "text-2",
-    "on": "sunken",
-    "textClass": "text-text-2",
-    "onClass": "bg-sunken",
-    "light": 7.7,
-    "dark": 9.61
-  },
-  {
-    "text": "text-3",
-    "on": "sunken",
-    "textClass": "text-text-3",
-    "onClass": "bg-sunken",
-    "light": 4.84,
-    "dark": 6.24
-  },
-  {
-    "text": "text",
-    "on": "raised",
-    "textClass": "text-text",
-    "onClass": "bg-raised",
-    "light": 14.84,
-    "dark": 12.76
-  },
-  {
-    "text": "text-2",
-    "on": "raised",
-    "textClass": "text-text-2",
-    "onClass": "bg-raised",
-    "light": 7.22,
-    "dark": 7.32
-  },
-  {
-    "text": "text-3",
-    "on": "raised",
-    "textClass": "text-text-3",
-    "onClass": "bg-raised",
-    "light": 4.54,
-    "dark": 4.76
+    "dark": 6.43
   },
   {
     "text": "on-inverse",
     "on": "inverse",
+    "min": 4.5,
     "textClass": "text-on-inverse",
     "onClass": "bg-inverse",
     "light": 17.72,
     "dark": 15.85
   },
   {
-    "text": "on-fill",
-    "on": "turn-fill",
-    "textClass": "text-on-fill",
-    "onClass": "bg-turn-fill",
+    "text": "on-inverse",
+    "on": "turn",
+    "min": 4.5,
+    "textClass": "text-on-inverse",
+    "onClass": "bg-turn",
     "light": 5.18,
-    "dark": 5.18
+    "dark": 8.06
   },
   {
-    "text": "turn-ink",
+    "text": "on-inverse",
+    "on": "accent",
+    "min": 4.5,
+    "textClass": "text-on-inverse",
+    "onClass": "bg-accent",
+    "light": 5.17,
+    "dark": 7.3
+  },
+  {
+    "text": "on-inverse",
+    "on": "stop",
+    "min": 4.5,
+    "textClass": "text-on-inverse",
+    "onClass": "bg-stop",
+    "light": 6.47,
+    "dark": 6.4
+  },
+  {
+    "text": "turn",
     "on": "turn-bg",
-    "textClass": "text-turn-ink",
+    "min": 4.5,
+    "textClass": "text-turn",
     "onClass": "bg-turn-bg",
     "light": 4.75,
     "dark": 7.4
   },
   {
-    "text": "turn-ink",
+    "text": "turn",
     "on": "surface",
-    "textClass": "text-turn-ink",
+    "min": 4.5,
+    "textClass": "text-turn",
     "onClass": "bg-surface",
     "light": 5.18,
     "dark": 7.64
   },
   {
+    "text": "turn",
+    "on": "bg",
+    "min": 4.5,
+    "textClass": "text-turn",
+    "onClass": "bg-bg",
+    "light": 4.83,
+    "dark": 8.29
+  },
+  {
     "text": "ok",
     "on": "ok-bg",
+    "min": 4.5,
     "textClass": "text-ok",
     "onClass": "bg-ok-bg",
     "light": 4.54,
@@ -1107,14 +806,25 @@ export const PAIRS: Pair[] = [
   {
     "text": "ok",
     "on": "surface",
+    "min": 4.5,
     "textClass": "text-ok",
     "onClass": "bg-surface",
     "light": 5.02,
     "dark": 7.44
   },
   {
+    "text": "ok",
+    "on": "bg",
+    "min": 4.5,
+    "textClass": "text-ok",
+    "onClass": "bg-bg",
+    "light": 4.68,
+    "dark": 8.07
+  },
+  {
     "text": "stop",
     "on": "stop-bg",
+    "min": 4.5,
     "textClass": "text-stop",
     "onClass": "bg-stop-bg",
     "light": 5.77,
@@ -1123,89 +833,64 @@ export const PAIRS: Pair[] = [
   {
     "text": "stop",
     "on": "surface",
+    "min": 4.5,
     "textClass": "text-stop",
     "onClass": "bg-surface",
     "light": 6.47,
     "dark": 6.07
   },
   {
-    "text": "link",
+    "text": "stop",
+    "on": "bg",
+    "min": 4.5,
+    "textClass": "text-stop",
+    "onClass": "bg-bg",
+    "light": 6.04,
+    "dark": 6.59
+  },
+  {
+    "text": "accent",
     "on": "surface",
-    "textClass": "text-link",
+    "min": 4.5,
+    "textClass": "text-accent",
     "onClass": "bg-surface",
     "light": 5.17,
     "dark": 6.92
   },
   {
-    "text": "link",
+    "text": "accent",
     "on": "bg",
-    "textClass": "text-link",
+    "min": 4.5,
+    "textClass": "text-accent",
     "onClass": "bg-bg",
     "light": 4.82,
     "dark": 7.51
   },
   {
-    "text": "tint-violet-ink",
-    "on": "tint-violet",
-    "textClass": "text-tint-violet-ink",
-    "onClass": "bg-tint-violet",
-    "light": 6.73,
-    "dark": 7.09
+    "text": "mark",
+    "on": "bg",
+    "min": 3,
+    "textClass": "text-mark",
+    "onClass": "bg-bg",
+    "light": 3.41,
+    "dark": 3.62
   },
   {
-    "text": "tint-blue-ink",
-    "on": "tint-blue",
-    "textClass": "text-tint-blue-ink",
-    "onClass": "bg-tint-blue",
-    "light": 5.99,
-    "dark": 7.45
+    "text": "mark",
+    "on": "surface",
+    "min": 3,
+    "textClass": "text-mark",
+    "onClass": "bg-surface",
+    "light": 3.65,
+    "dark": 3.34
   },
   {
-    "text": "tint-teal-ink",
-    "on": "tint-teal",
-    "textClass": "text-tint-teal-ink",
-    "onClass": "bg-tint-teal",
-    "light": 5.42,
-    "dark": 8.31
-  },
-  {
-    "text": "tint-pink-ink",
-    "on": "tint-pink",
-    "textClass": "text-tint-pink-ink",
-    "onClass": "bg-tint-pink",
-    "light": 5.89,
-    "dark": 7.8
-  },
-  {
-    "text": "tint-green-ink",
-    "on": "tint-green",
-    "textClass": "text-tint-green-ink",
-    "onClass": "bg-tint-green",
-    "light": 6.1,
-    "dark": 8.59
-  },
-  {
-    "text": "tint-lime-ink",
-    "on": "tint-lime",
-    "textClass": "text-tint-lime-ink",
-    "onClass": "bg-tint-lime",
-    "light": 5.43,
-    "dark": 8.68
-  },
-  {
-    "text": "tint-yellow-ink",
-    "on": "tint-yellow",
-    "textClass": "text-tint-yellow-ink",
-    "onClass": "bg-tint-yellow",
-    "light": 5.47,
-    "dark": 8.4
-  },
-  {
-    "text": "tint-slate-ink",
-    "on": "tint-slate",
-    "textClass": "text-tint-slate-ink",
-    "onClass": "bg-tint-slate",
-    "light": 7.76,
-    "dark": 7.5
+    "text": "mark",
+    "on": "sunken",
+    "min": 3,
+    "textClass": "text-mark",
+    "onClass": "bg-sunken",
+    "light": 3.14,
+    "dark": 3.83
   }
 ];

@@ -63,6 +63,65 @@ function Colors() {
   );
 }
 
+/** 색을 실제로 쓰는 모양의 예. 요소 컴포넌트가 생기면 그 컴포넌트로 바꾼다. */
+function Usage() {
+  const row = 'flex flex-wrap items-center gap-x-4 gap-y-2';
+  const item = 'flex items-center gap-1.5 text-sm leading-tight text-text';
+  const dot = 'size-2 flex-none rounded-full';
+  const button = 'flex h-ctl-md items-center rounded-md px-3 text-sm leading-tight font-medium';
+  const note = 'rounded-md px-3 py-2 text-sm leading-snug';
+  const avatar = 'flex size-6 flex-none items-center justify-center bg-sunken text-xs leading-tight font-medium text-text-2 shadow-line';
+  return (
+    <BothModes>
+      <dl className="flex flex-col gap-4 rounded-lg bg-surface p-4 shadow-card">
+        <div className="flex flex-col gap-2">
+          <dt className="text-xs leading-tight text-text-3">업무 상태</dt>
+          <dd className={row}>
+            <span className={item}><span className={`${dot} border border-mark`} />할 일</span>
+            <span className={item}><span className={`${dot} bg-accent`} />진행 중</span>
+            <span className={item}><span className={`${dot} bg-turn`} />리뷰 중</span>
+            <span className={item}><span className={`${dot} bg-ok`} />완료</span>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-2">
+          <dt className="text-xs leading-tight text-text-3">우선순위</dt>
+          <dd className={row}>
+            <span className={item}><span className={`${dot} bg-stop`} />긴급</span>
+            <span className={item}><span className={`${dot} bg-text`} />높음</span>
+            <span className={item}><span className={`${dot} bg-mark`} />낮음</span>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-2">
+          <dt className="text-xs leading-tight text-text-3">단추</dt>
+          <dd className={row}>
+            <span className={`${button} bg-inverse text-on-inverse`}>저장</span>
+            <span className={`${button} bg-turn text-on-inverse`}>승인</span>
+            <span className={`${button} bg-surface text-text shadow-line-strong`}>취소</span>
+            <span className={`${button} text-stop shadow-line-strong`}>삭제</span>
+            <span className="text-sm leading-tight text-accent underline">업무 열기</span>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-2">
+          <dt className="text-xs leading-tight text-text-3">알림</dt>
+          <dd className="flex flex-col gap-2">
+            <span className={`${note} bg-turn-bg text-turn`}>확인을 기다리는 수정 요청이 있습니다</span>
+            <span className={`${note} bg-ok-bg text-ok`}>리뷰를 통과했습니다</span>
+            <span className={`${note} bg-stop-bg text-stop`}>선행 업무가 끝나지 않아 시작할 수 없습니다</span>
+            <span className={`${note} bg-sunken text-text-2`}>보관한 프로젝트는 읽기만 할 수 있습니다</span>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-2">
+          <dt className="text-xs leading-tight text-text-3">사람은 원, AI 팀원은 둥근 사각형</dt>
+          <dd className={row}>
+            <span className={item}><span className={`${avatar} rounded-full`}>재</span>사람</span>
+            <span className={item}><span className={`${avatar} rounded-sm`}>C</span>AI 팀원</span>
+          </dd>
+        </div>
+      </dl>
+    </BothModes>
+  );
+}
+
 function Contrast() {
   return (
     <BothModes>
@@ -99,7 +158,7 @@ function Scale({ kind, render }: { kind: string; render: (token: Token) => React
 
 export function Guide() {
   return (
-    <main data-theme="light" className="flex min-h-screen flex-col gap-10 bg-chrome px-4 py-8 font-sans text-base leading-normal text-text sm:px-8">
+    <main data-theme="light" className="flex min-h-screen flex-col gap-10 bg-sunken px-4 py-8 font-sans text-base leading-normal text-text sm:px-8">
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl leading-tight font-semibold">디자인 가이드 견본</h1>
         <p className="max-w-prose text-sm text-text-2">
@@ -107,16 +166,20 @@ export function Guide() {
         </p>
       </header>
 
-      <Section id="guide-color" title="색" note="색은 쓰임으로 이름 붙인다. 같은 뜻에는 같은 색 하나만 쓴다.">
+      <Section id="guide-color" title="색" note="색은 쓰임으로 이름 붙인다. 같은 뜻에는 같은 색 하나만 쓴다. 모두 열여덟 가지다.">
         <Colors />
       </Section>
 
-      <Section id="guide-contrast" title="글자와 바탕의 대비" note="글자와 바탕의 짝마다 대비가 4.5 이상이어야 한다. 모자라면 검사가 실패한다.">
+      <Section id="guide-usage" title="색을 쓰는 곳" note="색은 다섯 가지 계열만 쓴다. 회색은 바탕과 글자, 주황은 사람 차례, 초록은 정상과 완료, 빨강은 멈춤과 위험, 파랑은 진행과 링크다.">
+        <Usage />
+      </Section>
+
+      <Section id="guide-contrast" title="글자와 바탕의 대비" note="글자와 바탕의 짝은 대비가 4.5 이상, 점 같은 표식은 3 이상이어야 한다. 모자라면 검사가 실패한다.">
         <Contrast />
       </Section>
 
       <Section id="guide-spacing" title="여백과 크기" note="여백과 간격은 이 단계만 쓴다. ctl로 시작하는 값은 누르는 요소의 높이이고, touch는 모바일에서 누르는 영역의 최소 크기다.">
-        <Scale kind="spacing" render={(token) => <span className={`h-3 flex-none rounded-xs bg-st-doing ${token.sample ?? ''}`} />} />
+        <Scale kind="spacing" render={(token) => <span className={`h-3 flex-none rounded-xs bg-accent ${token.sample ?? ''}`} />} />
       </Section>
 
       <Section id="guide-text" title="글자 크기">
@@ -128,7 +191,7 @@ export function Guide() {
       </Section>
 
       <Section id="guide-radius" title="모서리">
-        <Scale kind="radius" render={(token) => <span className={`size-10 flex-none bg-raised shadow-line-strong ${token.sample ?? ''}`} />} />
+        <Scale kind="radius" render={(token) => <span className={`size-10 flex-none bg-sunken shadow-line-strong ${token.sample ?? ''}`} />} />
       </Section>
 
       <Section id="guide-shadow" title="그림자" note="가는 선, 카드, 올림, 떠 있는 것의 순서로 높아진다.">
