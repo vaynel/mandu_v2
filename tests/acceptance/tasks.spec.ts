@@ -862,6 +862,12 @@ test('그림이 아닌 내용, 형식을 속인 내용, 너무 큰 내용은 받
     const response = await upload(t.alice.context, task, bytes, type);
     expect([400, 415], `${type} ${await response.text()}`).toContain(response.status());
   }
+  // 그림 형식의 본문은 그림을 올리는 경로에서만 받는다. 다른 경로에 그림이라고 말하고 1MB를 보내면 읽지 않고 거절한다.
+  const elsewhere = await t.alice.context.post(`/api/v1/projects/${t.projectId}/tasks`, {
+    headers: { origin: apiUrl, 'content-type': 'image/png' },
+    data: Buffer.concat([PNG, Buffer.alloc(1024 * 1024)]),
+  });
+  await expectError(elsewhere, 415, 'invalid_request');
   // 5MB를 넘으면 거절한다.
   const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
   // 서버는 크기만 보고 본문을 다 받기 전에 거절하고 연결을 닫는다. 보내는 쪽이 아직 쓰는 중이면 응답 대신 끊긴 연결을 만난다.

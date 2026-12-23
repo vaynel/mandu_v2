@@ -153,6 +153,31 @@ describe('상태를 바꾸는 요청의 출처 확인', () => {
     expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'invalid_request' });
   });
 
+  it('그림 형식의 본문은 그림을 올리는 경로 밖에서는 읽지 않고 거절한다', async () => {
+    const instance = await app();
+    // JSON 상한(256 KiB)을 넘는 1MB를 그림이라고 말하고 보낸다. 본문 처리기가 앱 전체에 걸려 있으면 다 읽은 뒤 400이 난다.
+    for (const url of ['/api/v1/projects', '/auth/logout', `/api/v1/tasks/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}/delete`]) {
+      const response = await instance.inject({
+        method: 'POST',
+        url,
+        headers: { origin: 'https://mandu.example', 'content-type': 'image/png' },
+        payload: Buffer.alloc(1024 * 1024),
+      });
+      expect(response.statusCode, url).toBe(415);
+      expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'invalid_request' });
+    }
+  });
+
+  it('그림을 올리는 경로는 그림이 아닌 형식의 본문을 읽지 않고 거절한다', async () => {
+    const response = await (await app()).inject({
+      method: 'POST',
+      url: `/api/v1/tasks/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}/files?name=a.png`,
+      headers: { origin: 'https://mandu.example', 'content-type': 'application/json' },
+      payload: JSON.stringify({ filler: 'x'.repeat(300 * 1024) }),
+    });
+    expect(response.statusCode).toBe(415);
+  });
+
   it('JSON이 아닌 본문은 400으로 거절한다', async () => {
     const response = await (await app()).inject({
       method: 'POST',

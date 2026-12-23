@@ -461,47 +461,51 @@ function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: 
   const store = config.filesDir === undefined ? null : createFileStore(config.filesDir);
   const unavailable = () => new HttpError(404, 'invalid_request', 'Unknown path');
 
-  // 그림은 JSON이 아니라 내용 그대로 받는다. 이 형식들만 이 경로에서 받아들이고 크기 제한을 따로 둔다.
-  app.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
+  // 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
+  // 앱 전체에 등록하면 다른 경로도 그림 형식으로 보낸 본문을 JSON 상한(256 KiB)이 아니라 5MB까지 읽는다.
+  void app.register(async (scope) => {
+    // 이 경로는 그림만 받는다. JSON이나 글자로 보낸 본문은 읽지 않고 거절한다.
+    scope.removeContentTypeParser(['application/json', 'text/plain']);
+    scope.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
 
-  app.post<{ Body: unknown; Querystring: { name: string } }>(
-    '/api/v1/tasks/:task/files',
-    {
-      bodyLimit: MAX_FILE_BYTES,
-      schema: {
-        params: taskParams,
-        querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
-        response: { 201: wrap('task', detailSchema) },
+    scope.post<{ Body: unknown; Querystring: { name: string } }>(
+      '/api/v1/tasks/:task/files',
+      {
+        bodyLimit: MAX_FILE_BYTES,
+        schema: {
+          params: taskParams,
+          querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
+          response: { 201: wrap('task', detailSchema) },
+        },
       },
-    },
-    async (request, reply) => {
-      const user = await requireUser(pool, config, request);
-      if (store === null) throw unavailable();
-      const { task } = request.params as { task: string };
-      const bytes = request.body;
-      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
-      // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
-      const type = sniffImage(bytes);
-      const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
-      if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
-      const name = cleanName(request.query.name);
-      if (name === '') throw invalidRequest('file.name_invalid');
+      async (request, reply) => {
+        const user = await requireUser(pool, config, request);
+        if (store === null) throw unavailable();
+        const { task } = request.params as { task: string };
+        const bytes = request.body;
+        if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
+        // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
+        const type = sniffImage(bytes);
+        const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+        if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
+        const name = cleanName(request.query.name);
+        if (name === '') throw invalidRequest('file.name_invalid');
 
-      const stored = await store.put(bytes);
-      try {
-        const detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
-          await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
-          return detailOf(tx, task);
-        });
-        return await reply.code(201).send({ task: detail });
-      } catch (error) {
-        // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
-        await store.remove(stored.key).catch(() => undefined);
-        throw error;
-      }
-    },
-  );
-
+        const stored = await store.put(bytes);
+        try {
+          const detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
+            await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
+            return detailOf(tx, task);
+          });
+          return await reply.code(201).send({ task: detail });
+        } catch (error) {
+          // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
+          await store.remove(stored.key).catch(() => undefined);
+          throw error;
+        }
+      },
+    );
+  });
   app.get('/api/v1/files/:file', { schema: { params: fileParams } }, async (request, reply) => {
     const user = await requireUser(pool, config, request);
     if (store === null) throw unavailable();
