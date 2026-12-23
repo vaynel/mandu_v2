@@ -320,6 +320,8 @@ function Card({ task, href, today, busy, writable, onAct }: { task: TaskCard; hr
       </h3>
       {actions.length > 0 ? <ActionMenu task={task} actions={actions} busy={busy} onAct={onAct} /> : null}
       <Track task={task} />
+      {task.onHold ? <p className="card__state card__state--stop">{t('task.hold.badge')}</p> : null}
+      {task.openRequests > 0 ? <p className="card__state card__state--turn">{t('requests.open', { count: task.openRequests })}</p> : null}
       {task.waitingOn > 0 && task.status === 'todo' ? <p className="card__state card__state--idle">{t('task.links.waiting', { count: task.waitingOn })}</p> : null}
       {task.subtasks.total > 0 ? (
         <p className="card__state card__state--idle">

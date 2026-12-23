@@ -668,3 +668,82 @@ test('선행 업무를 연결하면 끝나기 전에는 시작할 수 없고, �
   await expect(page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('팀원이 남의 업무에 수정을 요청하면 책임자가 승인해 반영하고, 팀장은 보류하고 삭제한다', async ({ browser }) => {
+  const alice = await userPage(browser, 'alice');
+  const bob = await userPage(browser, 'bob');
+  await allowCreating(alice.page);
+  const name = unique('수정 요청 시험');
+  await createProject(alice.page, name);
+  await openMembers(alice.page);
+  await alice.page.getByLabel('계정 코드').fill(await accountCode(bob.page));
+  await alice.page.getByRole('button', { name: '초대 보내기' }).click();
+  await expect(alice.page.getByRole('region', { name: '보낸 초대' })).toContainText('밥 시험');
+  await bob.page.reload();
+  await bob.page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '수락' }).click();
+  await expectProject(bob.page, name);
+
+  await alice.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await alice.page.getByRole('button', { name: '업무 등록' }).click();
+  await alice.page.getByLabel('새 업무 제목').fill('결제 화면 고치기');
+  await alice.page.keyboard.press('Enter');
+  await expect(alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 화면 고치기' })).toBeVisible();
+
+  // 팀원은 남의 업무를 바로 고치지 못하고, 같은 입력란에 바꿀 내용을 적어 요청한다.
+  await bob.page.getByRole('navigation', { name: '프로젝트 메뉴' }).getByRole('link', { name: '업무' }).click();
+  await bob.page.reload();
+  await bob.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 화면 고치기' }).click();
+  await expect(bob.page.getByRole('note').filter({ hasText: '바로 고칠 수 없습니다' })).toBeVisible();
+  await expect(bob.page.getByRole('button', { name: '저장' })).toHaveCount(0);
+  await bob.page.getByLabel('제목', { exact: true }).fill('결제 화면의 오류 문구 고치기');
+  await bob.page.getByLabel('요청하는 이유').fill('범위를 분명히 하면 좋겠습니다');
+  await bob.page.getByRole('button', { name: '수정 요청 보내기' }).click();
+  await expect(bob.page.getByRole('status')).toContainText('수정을 요청했습니다');
+  const sent = bob.page.getByRole('region', { name: '수정 요청' });
+  await expect(sent).toContainText('승인 대기');
+  // 요청만으로는 제목이 바뀌지 않는다.
+  await expect(bob.page.getByRole('heading', { level: 2, name: '결제 화면 고치기' })).toBeVisible();
+
+  // 책임자(만든 사람) 쪽: 카드에 요청이 있다고 나오고, 상세에서 지금 값과 제안을 나란히 보고 승인한다.
+  await alice.page.reload();
+  await expect(alice.page.getByRole('article').filter({ hasText: '결제 화면 고치기' })).toContainText('수정 요청 1건');
+  await alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 화면 고치기' }).click();
+  const requests = alice.page.getByRole('region', { name: '수정 요청' });
+  await expect(requests).toContainText('범위를 분명히 하면 좋겠습니다');
+  await expect(requests).toContainText('결제 화면의 오류 문구 고치기');
+  await requests.getByRole('button', { name: '승인하고 반영' }).click();
+  await expect(alice.page.getByRole('status')).toContainText('요청을 승인해 업무에 반영했습니다');
+  await expect(alice.page.getByRole('heading', { level: 2, name: '결제 화면의 오류 문구 고치기' })).toBeVisible();
+  await expect(requests).toContainText('반영됨');
+  // 이력에 승인한 사람과 요청한 사람이 함께 남는다.
+  const history = alice.page.getByRole('region', { name: '수정 이력' });
+  await expect(history.getByRole('listitem').first()).toContainText('버전 2');
+  await expect(history.getByRole('listitem').first()).toContainText('밥 시험 님의 요청을 승인');
+
+  // 보류는 사유를 받고, 보류 중에는 시작 버튼이 없다. 팀원에게는 보류와 삭제 버튼이 없다.
+  await expect(bob.page.getByRole('button', { name: '보류' })).toHaveCount(0);
+  await expect(bob.page.getByRole('button', { name: '업무 삭제' })).toHaveCount(0);
+  await alice.page.getByLabel('책임자', { exact: true }).selectOption({ label: '앨리스 시험' });
+  await alice.page.getByRole('button', { name: '저장' }).click();
+  await expect(alice.page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
+  await alice.page.getByRole('button', { name: '보류', exact: true }).click();
+  const dialog = alice.page.getByRole('dialog', { name: '이 업무를 보류할까요?' });
+  await dialog.getByLabel('사유').fill('디자인 확정을 기다림');
+  await dialog.getByRole('button', { name: '보류' }).click();
+  await expect(alice.page.getByRole('note').filter({ hasText: '사유: 디자인 확정을 기다림' })).toBeVisible();
+  await expect(alice.page.getByRole('group', { name: '상태' })).toHaveCount(0);
+  await alice.page.getByRole('link', { name: '업무 목록' }).click();
+  await expect(alice.page.getByRole('article').filter({ hasText: '결제 화면의 오류 문구 고치기' })).toContainText('보류 중');
+  await alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '결제 화면의 오류 문구 고치기' }).click();
+  await alice.page.getByRole('button', { name: '보류 풀기' }).click();
+  await expect(alice.page.getByRole('group', { name: '상태' }).getByRole('button', { name: '시작' })).toBeVisible();
+
+  // 삭제는 한 번 더 묻고, 지운 뒤에는 목록에서 사라진다.
+  await alice.page.getByRole('button', { name: '업무 삭제' }).click();
+  await alice.page.getByRole('dialog', { name: '이 업무를 삭제할까요?' }).getByRole('button', { name: '업무 삭제' }).click();
+  await expect(alice.page.getByRole('status').filter({ hasText: '결제 화면의 오류 문구 고치기 업무를 삭제했습니다' })).toBeVisible();
+  await expect(alice.page.getByRole('button', { name: '업무 등록' })).toBeVisible();
+  await expect(alice.page.getByRole('link', { name: '결제 화면의 오류 문구 고치기' })).toHaveCount(0);
+  expect(alice.errors).toEqual([]);
+  expect(bob.errors).toEqual([]);
+});

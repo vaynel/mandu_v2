@@ -24,6 +24,11 @@ describe('actionsOf', () => {
     expect(actionsOf({ ...task('todo', null), waitingOn: 0 }).map((action) => action.kind)).toEqual(['start']);
   });
 
+  it('보류 중에는 어떤 이동도 할 수 없다', () => {
+    expect(actionsOf({ ...task('todo', null), onHold: true })).toEqual([]);
+    expect(actionsOf({ ...task('active', 1), onHold: true })).toEqual([]);
+  });
+
   it('첫 단계에서는 다음으로 넘기거나 할 일로 되돌린다', () => {
     expect(kinds(task('active', 1))).toEqual(['next:work:active', 'unstart:-:todo']);
   });

@@ -90,6 +90,10 @@ export interface TaskCard {
   canAdvance: boolean;
   /** 아직 끝나지 않은 선행 업무의 수. 0이 아니면 시작할 수 없다. */
   waitingOn: number;
+  /** 보류 중이면 단계를 옮길 수 없다. */
+  onHold: boolean;
+  /** 열려 있는 수정 요청의 수. */
+  openRequests: number;
   subtasks: { total: number; open: number };
 }
 
@@ -97,6 +101,34 @@ export interface LinkedTask {
   id: string;
   title: string;
   status: TaskStatus;
+}
+
+/** 업무가 한 번 바뀐 기록. 항목마다 이전 값과 새 값을 가진다. */
+export interface TaskRevision {
+  version: number;
+  at: string;
+  by: string | null;
+  /** 수정 요청을 승인해 반영한 변경이면 그 요청을 올린 사람. */
+  requestedBy: string | null;
+  changes: Record<string, { from: unknown; to: unknown }>;
+}
+
+/** 수정 요청으로 바꾸자고 할 수 있는 항목. */
+export type RequestableChanges = Pick<TaskChanges, 'title' | 'goal' | 'criteria' | 'ownerId' | 'priority' | 'start' | 'due'>;
+
+export interface ChangeRequest {
+  id: string;
+  state: 'open' | 'approved' | 'rejected' | 'canceled';
+  note: string;
+  changes: Record<string, unknown>;
+  createdAt: string;
+  ownerName: string | null;
+  requestedBy: Person | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  canDecide: boolean;
+  canCancel: boolean;
 }
 
 export interface TaskDetail extends TaskCard {
@@ -113,6 +145,12 @@ export interface TaskDetail extends TaskCard {
   predecessors: LinkedTask[];
   /** 이 업무가 끝나기를 기다리는 업무. */
   successors: LinkedTask[];
+  hold: { reason: string; at: string; by: string | null } | null;
+  /** 수정 이력. 최근 것부터. */
+  history: TaskRevision[];
+  changeRequests: ChangeRequest[];
+  /** 내가 이 업무를 고칠 수 없어 수정을 요청해야 하는지. */
+  canRequest: boolean;
   canManage: boolean;
 }
 
@@ -216,6 +254,15 @@ export const api = {
     write<{ task: TaskDetail }>(`${task(target.id)}/predecessors`, { taskId: predecessorId }, target.version).then((body) => body.task),
   unlinkTask: (target: { id: string; version: number }, predecessorId: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/predecessors/remove`, { taskId: predecessorId }, target.version).then((body) => body.task),
+  holdTask: (target: { id: string; version: number }, reason: string) =>
+    write<{ task: TaskDetail }>(`${task(target.id)}/hold`, { reason }, target.version).then((body) => body.task),
+  unholdTask: (target: { id: string; version: number }) => write<{ task: TaskDetail }>(`${task(target.id)}/unhold`, {}, target.version).then((body) => body.task),
+  deleteTask: (target: { id: string; version: number }) => write<object>(`${task(target.id)}/delete`, {}, target.version),
+  requestChange: (taskId: string, changes: RequestableChanges, note: string) =>
+    write<{ task: TaskDetail }>(`${task(taskId)}/change-requests`, { changes, note }).then((body) => body.task),
+  decideChange: (requestId: string, approve: boolean, note: string) =>
+    write<{ task: TaskDetail }>(`/api/v1/change-requests/${encodeURIComponent(requestId)}/${approve ? 'approve' : 'reject'}`, note === '' ? {} : { note }).then((body) => body.task),
+  cancelChange: (requestId: string) => write<{ task: TaskDetail }>(`/api/v1/change-requests/${encodeURIComponent(requestId)}/cancel`).then((body) => body.task),
   cancelTask: (target: { id: string; version: number }, reason: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
   reopenTask: (target: { id: string; version: number }, reason: string) =>
