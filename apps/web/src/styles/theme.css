@@ -127,6 +127,12 @@
   /* 달력의 크기: 넓은 화면에서 날짜 칸의 가장 낮은 높이 */
   --spacing-day: 104px;
 
+  /* 하나 고르기 입력의 가장 좁은 폭. 표의 칸처럼 줄어드는 자리에서도 고른 값이 보인다 */
+  --spacing-pick: 112px;
+
+  /* 그림을 크게 보는 창의 가장 큰 높이 */
+  --spacing-tall: 94dvh;
+
   /* 글자 */
   --font-sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
   --font-mono: "IBM Plex Mono", "IBM Plex Sans KR", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -171,7 +177,8 @@
 
   /* 글과 창의 폭 */
   --container-search: 288px;
-  --container-dialog: 480px;
+  --container-dialog: min(480px, calc(100vw - 32px));
+  --container-viewer: min(1400px, 96vw);
   --container-prose: 720px;
   --container-form: 1024px;
   --container-page: 1440px;

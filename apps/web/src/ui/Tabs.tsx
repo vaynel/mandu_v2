@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { cx, focusClass } from './cx.js';
 
 export interface TabItem<K extends string> {
@@ -9,10 +10,20 @@ export interface TabItem<K extends string> {
   alert?: boolean;
 }
 
-/** 한 화면의 내용을 나눠 보는 탭. 좌우 화살표로 옮긴다. 탭의 내용은 id가 `${id}-${key}-panel`인 곳에 둔다. */
+/** 한 화면의 내용을 나눠 보는 탭. 좌우 화살표로 옮긴다. 탭의 내용은 id가 `${id}-${key}-panel`인 곳에 둔다. 탭이 많아 옆으로 밀리면 고른 탭이 보이는 자리로 민다. */
 export function Tabs<K extends string>({ id, label, items, active, onChange }: { id: string; label: string; items: Array<TabItem<K>>; active: K; onChange(key: K): void }) {
+  const list = useRef<HTMLDivElement>(null);
+  // 처음 그릴 때와 고른 탭이 바뀔 때, 고른 탭이 옆으로 미는 영역 밖에 걸쳐 있으면 안으로 옮긴다. 화면 전체는 움직이지 않는다.
+  useEffect(() => {
+    const box = list.current;
+    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box === null || box === undefined || tab === null || tab === undefined) return;
+    const [outer, inner] = [box.getBoundingClientRect(), tab.getBoundingClientRect()];
+    if (inner.left < outer.left) box.scrollLeft += inner.left - outer.left;
+    else if (inner.right > outer.right) box.scrollLeft += inner.right - outer.right;
+  }, [active, items.length]);
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={label}>
+    <div ref={list} className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={label}>
       {items.map((item) => {
         const selected = item.key === active;
         return (

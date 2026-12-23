@@ -400,6 +400,24 @@ export const TOKENS: Token[] = [
     "sample": "w-day"
   },
   {
+    "kind": "spacing",
+    "group": "하나 고르기 입력의 가장 좁은 폭",
+    "name": "pick",
+    "value": "112px",
+    "light": "112px",
+    "dark": "112px",
+    "sample": "w-pick"
+  },
+  {
+    "kind": "spacing",
+    "group": "그림을 크게 보는 창의 가장 큰 높이",
+    "name": "tall",
+    "value": "94dvh",
+    "light": "94dvh",
+    "dark": "94dvh",
+    "sample": "w-tall"
+  },
+  {
     "kind": "font",
     "group": "글자",
     "name": "sans",
@@ -688,10 +706,19 @@ export const TOKENS: Token[] = [
     "kind": "container",
     "group": "글과 창의 폭",
     "name": "dialog",
-    "value": "480px",
-    "light": "480px",
-    "dark": "480px",
+    "value": "min(480px, calc(100vw - 32px))",
+    "light": "min(480px, calc(100vw - 32px))",
+    "dark": "min(480px, calc(100vw - 32px))",
     "sample": "max-w-dialog"
+  },
+  {
+    "kind": "container",
+    "group": "글과 창의 폭",
+    "name": "viewer",
+    "value": "min(1400px, 96vw)",
+    "light": "min(1400px, 96vw)",
+    "dark": "min(1400px, 96vw)",
+    "sample": "max-w-viewer"
   },
   {
     "kind": "container",

@@ -30,8 +30,8 @@ function CardMenuDemo({ id }: { id: string }) {
         <Ellipsis className="size-4" aria-hidden="true" />
       </IconButton>
       {open ? (
-        <Menu id={id} label="디자인 가이드 생성 상태 바꾸기" align="end">
-          <MenuItem autoFocus onSelect={() => setOpen(false)}>
+        <Menu id={id} label="디자인 가이드 생성 상태 바꾸기" align="end" onClose={() => setOpen(false)}>
+          <MenuItem onSelect={() => setOpen(false)}>
             <StatusDot status="review" />
             다음 단계: 리뷰
           </MenuItem>
@@ -255,7 +255,7 @@ export function ElementsBoard() {
                 </MonthItem>
               </MonthDay>
               <MonthDay label="12월 1일 화요일" day={1}>
-                <MonthItem status="active" late href="#">
+                <MonthItem status="active" late lateLabel="지연" href="#">
                   마감이 지난 업무
                 </MonthItem>
               </MonthDay>

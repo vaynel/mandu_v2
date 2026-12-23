@@ -9,11 +9,11 @@ export function Panel({ id, title, note, action, footer, flush = false, children
   return (
     <section className="min-w-0 rounded-xl bg-surface shadow-card" aria-labelledby={id}>
       <header className="flex min-h-touch items-center gap-2 border-b border-line px-4 py-2">
-        <h2 id={id} className="text-base font-semibold text-text">
+        <h2 id={id} className="flex-none text-base font-semibold whitespace-nowrap text-text">
           {title}
         </h2>
-        {note === undefined || note === null ? null : <span className="ml-auto text-xs text-text-3">{note}</span>}
-        {action === undefined || action === null ? null : <div className={cx('flex items-center gap-2', (note === undefined || note === null) && 'ml-auto')}>{action}</div>}
+        {note === undefined || note === null ? null : <span className="ml-auto min-w-0 text-right text-xs text-text-3">{note}</span>}
+        {action === undefined || action === null ? null : <div className={cx('flex flex-none items-center gap-2', (note === undefined || note === null) && 'ml-auto')}>{action}</div>}
       </header>
       <div className={cx(!flush && 'p-4')}>{children}</div>
       {footer === undefined || footer === null ? null : <div className="border-t border-line p-4">{footer}</div>}

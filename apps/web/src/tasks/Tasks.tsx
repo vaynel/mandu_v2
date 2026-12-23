@@ -445,36 +445,18 @@ function ActionMenu({ task, actions, busy, onAct }: { task: TaskCard; actions: A
   const { t } = useI18n();
   const actionText = useActionText();
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node)) {
-        setOpen(false);
-        if (event instanceof KeyboardEvent) root.current?.querySelector('button')?.focus();
-      }
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
-
   return (
-    <div className="relative" ref={root}>
+    <div className="relative">
       <IconButton small label={t('task.menu', { title: task.title })} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} disabled={busy} onClick={() => setOpen((value) => !value)}>
         <Ellipsis className="size-4" aria-hidden="true" />
       </IconButton>
       {open ? (
-        <Menu id={menuId} label={t('task.menu', { title: task.title })} align="end">
-          {actions.map((action, index) => (
+        <Menu id={menuId} label={t('task.menu', { title: task.title })} align="end" onClose={() => setOpen(false)}>
+          {actions.map((action) => (
             <MenuItem
               key={action.kind}
-              autoFocus={index === 0}
               onSelect={() => {
                 setOpen(false);
                 onAct(action);

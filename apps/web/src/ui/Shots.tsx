@@ -30,7 +30,7 @@ export function Shots({ shots, busy = false, onOpen, onRemove }: { shots: Shot[]
           <p className="truncate text-xs text-text-3">{shot.meta}</p>
           {shot.removeLabel === undefined ? null : (
             <button
-              className={cx('absolute top-1 right-1 grid size-ctl-sm cursor-pointer place-items-center rounded-full bg-inverse/70 text-on-inverse hover:bg-stop disabled:cursor-default disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-2', focusClass)}
+              className={cx('absolute top-1 right-1 grid size-ctl-sm cursor-pointer place-items-center rounded-full border border-on-inverse bg-inverse text-on-inverse hover:bg-stop disabled:cursor-default disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-3', focusClass)}
               type="button"
               disabled={busy}
               aria-label={shot.removeLabel}

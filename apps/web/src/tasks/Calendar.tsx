@@ -90,6 +90,7 @@ export function Calendar({
                   key={task.id}
                   status={task.status}
                   late={task.status !== 'done' && daysLate(task.due, today) > 0}
+                  lateLabel={t('filter.due.late')}
                   href={taskHref(task)}
                   onNavigate={onLinkClick}
                   draggable={movable(task)}
