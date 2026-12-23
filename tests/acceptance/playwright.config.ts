@@ -11,6 +11,8 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   timeout: 30_000,
+  // 기준 파일의 이름에 기기 이름을 넣지 않는다. 로컬과 CI가 같은 기준을 쓴다.
+  snapshotPathTemplate: '{testDir}/snapshots/{arg}{ext}',
   // 화면 시험은 한국어 브라우저에서 시작한다. 언어 전환은 시험 안에서 따로 확인한다.
   use: {
     baseURL: apiUrl,

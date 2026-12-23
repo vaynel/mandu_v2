@@ -11,7 +11,23 @@
   },
   "settings": {
     "better-tailwindcss": {
-      "entryPoint": "apps/web/src/styles/index.css"
+      "entryPoint": "apps/web/src/styles/index.css",
+      "selectors": {
+        "extends": [
+          {
+            "kind": "variable",
+            "name": "^.*(Class|Classes|CLASS|CLASSES)$",
+            "match": [
+              {
+                "type": "strings"
+              },
+              {
+                "type": "objectValues"
+              }
+            ]
+          }
+        ]
+      }
     }
   },
   "ignorePatterns": [

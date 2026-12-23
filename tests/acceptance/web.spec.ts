@@ -989,3 +989,118 @@ test('디자인 가이드의 견본 화면은 밝은 값과 어두운 값을 함
   expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
   expect(errors).toEqual([]);
 });
+
+test('견본 화면의 요소는 키보드로 쓸 수 있다: 탭은 화살표로 옮기고, 필터는 켜지고, 대화상자는 Esc로 닫힌다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await page.goto('/guide');
+  const light = (name: string) => page.locator(`[data-specimen="${name}"] [data-theme="light"]`);
+
+  // 탭: 고른 탭에서 오른쪽 화살표를 누르면 다음 탭이 골라지고 포커스도 옮겨 간다.
+  const tabs = light('Tabs').getByRole('tab');
+  await tabs.nth(0).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(1)).toBeFocused();
+
+  // 필터: 누르면 켜지고 다시 누르면 꺼진다. 하나 고르는 필터는 고른 이름을 보여 준다.
+  const todo = light('Filter').getByRole('button', { name: '할 일' });
+  await expect(todo).toHaveAttribute('aria-pressed', 'false');
+  await todo.click();
+  await expect(todo).toHaveAttribute('aria-pressed', 'true');
+  await light('Filter').getByLabel('담당자').selectOption('me');
+  await expect(light('Filter').locator('span', { hasText: /^나$/ })).toBeVisible();
+
+  // 메뉴: 여는 단추가 열림 상태를 알리고, 고른 줄에 표시가 붙는다.
+  const more = light('Menu').getByRole('button', { name: '더 보기' });
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await light('Menu').getByRole('menuitemradio', { name: '긴급' }).click();
+  await expect(light('Menu').getByRole('menuitemradio', { name: '긴급' })).toHaveAttribute('aria-checked', 'true');
+
+  // 대화상자: 열리면 제목으로 찾을 수 있고 Esc로 닫힌다.
+  await light('Dialog').getByRole('button', { name: '창 열기' }).click();
+  const dialog = page.getByRole('dialog', { name: '업무를 삭제할까요?' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // 잠깐 뜨는 알림은 화면 읽기 프로그램에 상태로 알린다.
+  await light('Toast').getByRole('button', { name: '알림 띄우기' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '업무를 리뷰로 넘겼습니다' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('손가락으로 누르는 기기에서 견본 화면의 누르는 요소는 높이 44px 안 어디를 눌러도 눌린다', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'ko-KR' });
+  const page = await context.newPage();
+  await signIn(page, 'alice');
+  await page.goto('/guide');
+  await expect(page.getByRole('heading', { name: '요소', level: 2 })).toBeVisible();
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+
+  // 요소의 가운데에서 위아래로 21px 떨어진 곳에 그 요소(또는 그 요소를 감싼 누르는 영역)가 있어야 한다.
+  // 글 안의 링크는 줄 높이를 따르므로 뺀다. 닫힌 대화상자 안의 단추처럼 보이지 않는 것도 뺀다.
+  const result = (await page.evaluate(`(() => {
+    const small = [];
+    const all = document.querySelectorAll('[data-specimen]:not([data-specimen=TextLink]) :is(button, select, textarea, input:not([type=checkbox]), label:has(input[type=checkbox]), a[href])');
+    let measured = 0;
+    for (const el of all) {
+      if (el.matches(':disabled')) continue;
+      el.scrollIntoView({ block: 'center' });
+      const box = el.getBoundingClientRect();
+      if (box.height === 0) continue;
+      measured += 1;
+      const x = box.left + Math.min(box.width / 2, 20);
+      const y = box.top + box.height / 2;
+      const hit = (dy) => {
+        const at = document.elementFromPoint(x, y + dy);
+        return at !== null && (el.contains(at) || (at.contains(el) && at.closest('[data-specimen]') !== at && getComputedStyle(at).cursor === 'pointer'));
+      };
+      if (!(hit(-21) && hit(21))) small.push(el.closest('[data-specimen]').dataset.specimen + ' ' + el.tagName + ' ' + Math.round(box.height));
+    }
+    return { measured, small };
+  })()`)) as { measured: number; small: string[] };
+  expect(result.small).toEqual([]);
+  expect(result.measured).toBeGreaterThan(60);
+  await context.close();
+});
+
+/* 요소의 모양을 값으로 적어 둔 기준과 비교한다. 그림은 기기마다 조금씩 달라서, 그림 대신 브라우저가 계산한 색, 글자, 여백, 모서리, 그림자를 비교한다.
+   요소의 모양을 일부러 바꿨으면 npm run acceptance -w @mandu/acceptance -- --update-snapshots 로 기준을 다시 만들고, 바뀐 줄을 PR에서 확인한다. */
+for (const device of ['desktop', 'touch'] as const) {
+  test(`견본 화면의 요소 모양이 기준과 같다 (${device})`, async ({ browser }) => {
+    const context = await browser.newContext(
+      device === 'touch' ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'ko-KR' } : { viewport: { width: 1280, height: 900 }, locale: 'ko-KR' },
+    );
+    const page = await context.newPage();
+    await signIn(page, 'alice');
+    await page.goto('/guide');
+    await expect(page.getByRole('heading', { name: '요소', level: 2 })).toBeVisible();
+    await page.evaluate('document.fonts.ready');
+    const styles = (await page.evaluate(`(() => {
+      const KEYS = ['color', 'backgroundColor', 'boxShadow', 'borderRadius', 'borderTopWidth', 'borderBottomWidth', 'borderTopColor', 'borderBottomColor', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'height', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap', 'opacity', 'textDecorationLine'];
+      const lines = [];
+      for (const specimen of document.querySelectorAll('[data-specimen]')) {
+        for (const panel of specimen.querySelectorAll('[data-theme]')) {
+          let index = 0;
+          for (const el of panel.querySelectorAll('*')) {
+            if (el.closest('svg') !== null && el.tagName !== 'svg') continue;
+            const box = el.getBoundingClientRect();
+            if (box.width === 0) continue;
+            const computed = getComputedStyle(el);
+            const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent.trim()).join(' ').slice(0, 12);
+            const values = KEYS.map((key) => {
+              const value = computed[key];
+              return key + '=' + (key === 'height' ? Math.round(parseFloat(value)) : key === 'fontFamily' ? value.split(',')[0] : value);
+            }).join('; ');
+            lines.push(specimen.dataset.specimen + ' ' + panel.dataset.theme + ' ' + (index++) + ' <' + el.tagName.toLowerCase() + '> ' + JSON.stringify(text) + ' ' + values);
+          }
+        }
+      }
+      return lines.join('\\n') + '\\n';
+    })()`)) as string;
+    expect(styles).toMatchSnapshot(`guide-elements-${device}.txt`);
+    await context.close();
+  });
+}
