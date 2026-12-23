@@ -1,11 +1,13 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from './lib/i18n.js';
 
+/** 로고. 어두운 네모 안의 만두. 파비콘(public/favicon.svg)과 같은 그림이다. */
 export function BrandMark() {
   return (
-    <svg className="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M2.5 14.5a9.5 9.5 0 0 1 19 0c0 2-4.3 3.5-9.5 3.5s-9.5-1.5-9.5-3.5Z" fill="currentColor" />
-      <path d="M8.2 8.6l.9 2.3M12 7.4v2.6M15.8 8.6l-.9 2.3" fill="none" stroke="#F6F6F7" strokeWidth="1.4" strokeLinecap="round" />
+    <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="currentColor" />
+      <path d="M5.5 19.5a10.5 10.5 0 0 1 21 0c0 2.2-4.7 3.9-10.5 3.9S5.5 21.7 5.5 19.5Z" fill="#fff" />
+      <path d="M11.8 12.9l1 2.6M16 11.6v2.9M20.2 12.9l-1 2.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
