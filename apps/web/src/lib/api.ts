@@ -131,6 +131,16 @@ export interface ChangeRequest {
   canCancel: boolean;
 }
 
+export interface TaskFile {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  createdAt: string;
+  uploadedBy: string | null;
+  canRemove: boolean;
+}
+
 export interface TaskDetail extends TaskCard {
   projectId: string;
   goal: string;
@@ -153,6 +163,10 @@ export interface TaskDetail extends TaskCard {
   changeRequests: ChangeRequest[];
   /** 내가 이 업무를 고칠 수 없어 수정을 요청해야 하는지. */
   canRequest: boolean;
+  /** 작업 결과에 붙인 화면 그림. */
+  files: TaskFile[];
+  /** 내가 이 업무에 그림을 붙일 수 있는지. */
+  canAttach: boolean;
   canManage: boolean;
 }
 
@@ -266,6 +280,14 @@ export const api = {
   decideChange: (requestId: string, approve: boolean, note: string) =>
     write<{ task: TaskDetail }>(`/api/v1/change-requests/${encodeURIComponent(requestId)}/${approve ? 'approve' : 'reject'}`, note === '' ? {} : { note }).then((body) => body.task),
   cancelChange: (requestId: string) => write<{ task: TaskDetail }>(`/api/v1/change-requests/${encodeURIComponent(requestId)}/cancel`).then((body) => body.task),
+  /** 그림 한 장을 올린다. 내용을 그대로 보내고 이름은 주소에 싣는다. */
+  addFile: (taskId: string, file: File) =>
+    request<{ task: TaskDetail }>(`${task(taskId)}/files?name=${encodeURIComponent(file.name === '' ? 'image' : file.name)}`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': file.type },
+      body: file,
+    }).then((body) => body.task),
+  removeFile: (fileId: string) => write<{ task: TaskDetail }>(`/api/v1/files/${encodeURIComponent(fileId)}/remove`).then((body) => body.task),
   cancelTask: (target: { id: string; version: number }, reason: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
   reopenTask: (target: { id: string; version: number }, reason: string) =>

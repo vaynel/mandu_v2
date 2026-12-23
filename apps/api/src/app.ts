@@ -83,7 +83,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     // 같은 출처의 파일만 불러오고, 다른 사이트가 이 화면을 프레임에 넣지 못하게 한다.
-    reply.header('content-security-policy', _request.url.startsWith(DOCS_PATH) ? DOCS_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
+    // 경로가 더 엄한 정책을 정했으면(올린 파일을 내려 줄 때) 그대로 둔다.
+    if (!reply.hasHeader('content-security-policy')) {
+      reply.header('content-security-policy', _request.url.startsWith(DOCS_PATH) ? DOCS_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
+    }
     reply.header('x-frame-options', 'DENY');
   });
 

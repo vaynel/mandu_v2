@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
+import { HttpError, invalidRequest } from '../errors.js';
 import { emptySchema, projectParams, wrap } from '../projects/routes.js';
+import { cleanName, createFileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
 
 /* 업무. 허용 여부, 버전 대조와 상태 이동 규칙은 DB 함수가 판단하고, 여기서는 형식을 확인해 넘긴다. */
 
@@ -128,6 +130,25 @@ const detailProperties = {
     },
   },
   canRequest: { type: 'boolean' },
+  // 작업 결과에 붙인 화면 그림.
+  files: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'name', 'contentType', 'size', 'createdAt', 'uploadedBy', 'canRemove'],
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string' },
+        contentType: { enum: IMAGE_TYPES },
+        size: { type: 'integer' },
+        createdAt: { type: 'string' },
+        uploadedBy: nullable({ type: 'string' }),
+        canRemove: { type: 'boolean' },
+      },
+    },
+  },
+  canAttach: { type: 'boolean' },
   canEdit: { type: 'boolean' },
   canManage: { type: 'boolean' },
 } as const;
@@ -399,6 +420,8 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
     );
   }
 
+  registerFileRoutes(app, deps);
+
   for (const [verb, reopen] of [['cancel', false], ['reopen', true]] as const) {
     app.post<{ Body: WriteBody<{ reason: string }> }>(
       `/api/v1/tasks/:task/${verb}`,
@@ -424,4 +447,102 @@ export function registerTaskRoutes(app: FastifyInstance, deps: { config: Config;
       },
     );
   }
+}
+
+const fileParams = { type: 'object', required: ['file'], properties: { file: { type: 'string', pattern: UUID } } } as const;
+
+/**
+ * 업무에 붙이는 화면 그림.
+ * 올릴 때: 크기를 제한하고, 요청이 말한 형식이 아니라 실제 내용으로 그림인지 확인한 뒤 비공개 저장소에 넣는다. 권한은 DB 함수가 판단한다.
+ * 내려 줄 때: 요청마다 그 프로젝트의 구성원인지 다시 확인하고, 확인해 둔 형식으로만 내려 준다.
+ */
+function registerFileRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
+  const { config, pool } = deps;
+  const store = config.filesDir === undefined ? null : createFileStore(config.filesDir);
+  const unavailable = () => new HttpError(404, 'invalid_request', 'Unknown path');
+
+  // 그림은 JSON이 아니라 내용 그대로 받는다. 이 형식들만 이 경로에서 받아들이고 크기 제한을 따로 둔다.
+  app.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
+
+  app.post<{ Body: unknown; Querystring: { name: string } }>(
+    '/api/v1/tasks/:task/files',
+    {
+      bodyLimit: MAX_FILE_BYTES,
+      schema: {
+        params: taskParams,
+        querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
+        response: { 201: wrap('task', detailSchema) },
+      },
+    },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      if (store === null) throw unavailable();
+      const { task } = request.params as { task: string };
+      const bytes = request.body;
+      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
+      // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
+      const type = sniffImage(bytes);
+      const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+      if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
+      const name = cleanName(request.query.name);
+      if (name === '') throw invalidRequest('file.name_invalid');
+
+      const stored = await store.put(bytes);
+      try {
+        const detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
+          await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
+          return detailOf(tx, task);
+        });
+        return await reply.code(201).send({ task: detail });
+      } catch (error) {
+        // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
+        await store.remove(stored.key).catch(() => undefined);
+        throw error;
+      }
+    },
+  );
+
+  app.get('/api/v1/files/:file', { schema: { params: fileParams } }, async (request, reply) => {
+    const user = await requireUser(pool, config, request);
+    if (store === null) throw unavailable();
+    const { file } = request.params as { file: string };
+    // 내려 줄 때마다 권한을 다시 확인한다. 구성원이 아니면 없는 파일과 같은 오류가 난다.
+    const info = await withScope(pool, { userId: user.id }, async (tx) => {
+      const { rows } = await tx.query<{ file: { name: string; contentType: string; size: number; storageKey: string } }>('select mandu.task_file($1) as file', [file]);
+      return rows[0]!.file;
+    });
+    const content = await store.open(info.storageKey);
+    if (content === null) throw unavailable();
+    return reply
+      .header('content-type', info.contentType)
+      .header('content-length', content.size)
+      // 이름은 보여 주는 데만 쓴다. 따옴표와 줄바꿈이 헤더를 깨지 않게 부호로 바꿔 싣는다.
+      .header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(info.name)}`)
+      .header('cache-control', 'private, no-store')
+      // 그림 안에 무엇이 들어 있든 이 응답에서는 아무것도 실행하거나 불러오지 못하게 한다.
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .send(content.stream);
+  });
+
+  app.post<{ Body: WriteBody<Record<string, never>> }>(
+    '/api/v1/files/:file/remove',
+    { schema: { params: fileParams, body: writeBody('create'), response: { 200: wrap('task', detailSchema) } } },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      if (store === null) throw unavailable();
+      const { file } = request.params as { file: string };
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, request.body.update, 'remove_task_file', file, {}, async () => {
+          const { rows } = await tx.query<{ removed: { task: string; storageKey: string } }>('select mandu.remove_task_file($1) as removed', [file]);
+          const { task, storageKey } = rows[0]!.removed;
+          const detail = await detailOf(tx, task);
+          return { status: 200, body: { task: detail, storageKey }, project: detail.projectId };
+        }),
+      );
+      // 저장소의 내용은 DB에서 뗀 것이 확정된 뒤에 지운다. 응답에는 열쇠를 싣지 않는다.
+      const body = outcome.body as { task: unknown; storageKey?: string };
+      if (body.storageKey !== undefined) await store.remove(body.storageKey).catch(() => undefined);
+      return reply.code(outcome.status).send({ task: body.task });
+    },
+  );
 }

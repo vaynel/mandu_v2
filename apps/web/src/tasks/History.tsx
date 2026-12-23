@@ -20,6 +20,8 @@ const FIELD: Record<string, MessageKey> = {
   step: 'history.field.step',
   hold: 'history.field.hold',
   predecessor: 'history.field.predecessor',
+  file: 'history.field.file',
+  result: 'history.field.result',
   created: 'history.field.created',
 };
 
@@ -68,7 +70,7 @@ export function History({ history }: { history: TaskRevision[] }) {
                     <span className="history__field">{t(FIELD[field] ?? 'history.field.other')}</span>
                     {field === 'created' ? (
                       <span>{text(field, change.to)}</span>
-                    ) : field === 'goal' || field === 'criteria' ? (
+                    ) : field === 'goal' || field === 'criteria' || field === 'result' ? (
                       <details>
                         <summary>{t('history.textChanged')}</summary>
                         <p className="history__text">

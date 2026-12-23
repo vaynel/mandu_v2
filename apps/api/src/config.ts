@@ -26,6 +26,8 @@ export interface Config {
   logLevel: string;
   /** API 문서(/api/docs)를 제공할지. 개발 서버에서만 켠다. 켜도 로그인한 사람에게만 보인다. */
   apiDocs: boolean;
+  /** 업무에 붙이는 그림을 두는 비공개 폴더. 화면 파일 폴더와 달라야 한다. 비워 두면 그림을 올릴 수 없다. */
+  filesDir?: string;
   /** 빌드한 화면 파일이 있는 폴더. 지정하면 API가 화면도 함께 제공한다. 프록시가 따로 제공하면 비워 둔다. */
   webDir?: string;
 }
@@ -84,6 +86,10 @@ export function loadConfig(env: Env = process.env): Config {
   if (publicUrl.pathname !== '/' || publicUrl.search !== '' || publicUrl.hash !== '') {
     throw new ConfigError('MANDU_PUBLIC_URL', 'must be an origin without a path');
   }
+  const filesDir = env.MANDU_FILES_DIR === undefined || env.MANDU_FILES_DIR === '' ? undefined : env.MANDU_FILES_DIR;
+  if (filesDir !== undefined && (!isAbsolute(filesDir) || !existsSync(filesDir))) {
+    throw new ConfigError('MANDU_FILES_DIR', 'must be an absolute path to an existing folder');
+  }
   const webDir = env.MANDU_WEB_DIR === undefined || env.MANDU_WEB_DIR === '' ? undefined : env.MANDU_WEB_DIR;
   if (webDir !== undefined && (!isAbsolute(webDir) || !existsSync(join(webDir, 'index.html')))) {
     throw new ConfigError('MANDU_WEB_DIR', 'must be an absolute path to a folder that contains index.html');
@@ -109,6 +115,7 @@ export function loadConfig(env: Env = process.env): Config {
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
     apiDocs: flag(env, 'MANDU_API_DOCS'),
+    ...(filesDir === undefined ? {} : { filesDir }),
     ...(webDir === undefined ? {} : { webDir }),
   };
 }
