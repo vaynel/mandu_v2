@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Elements } from './Elements.js';
+import { ElementsBoard } from './ElementsBoard.js';
+import { ElementsTask } from './ElementsTask.js';
 import { PAIRS, TOKENS, type Token } from './tokens.gen.js';
 
 /* 디자인 가이드의 견본 화면. 값은 styles/theme.css에서 만들어 낸 목록을 그대로 보여 준다.
@@ -210,6 +212,8 @@ export function Guide() {
       <Section id="guide-elements" title="요소" note="화면은 여기 있는 요소만 쓴다. 새 요소가 필요하면 먼저 여기와 디자인 가이드 문서에 등록한다.">
         <div className="flex flex-col gap-10">
           <Elements />
+          <ElementsBoard />
+          <ElementsTask />
         </div>
       </Section>
     </main>

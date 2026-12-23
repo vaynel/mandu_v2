@@ -41,7 +41,7 @@ const STATUS_NAMES: Array<[Status, string]> = [
 ];
 
 /** 요소 하나의 견본. name은 ui 폴더의 파일 이름이다. 밝은 화면과 어두운 화면에 같은 내용을 그린다. */
-function Specimen({ name, title, note, children }: { name: string; title: string; note: string; children: (mode: string) => ReactNode }) {
+export function Specimen({ name, title, note, children }: { name: string; title: string; note: string; children: (mode: string) => ReactNode }) {
   return (
     <section aria-labelledby={`ui-${name}`} data-specimen={name} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -61,7 +61,7 @@ function Specimen({ name, title, note, children }: { name: string; title: string
   );
 }
 
-function Line({ label, children }: { label: string; children: ReactNode }) {
+export function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs leading-tight text-text-3">{label}</p>
