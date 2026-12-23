@@ -1,0 +1,17 @@
+[Unit]
+Description=Mandu API (development host)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@
+EnvironmentFile=@CONFIG@/api.env
+ExecStart=@NODE@ apps/api/dist/server.js
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

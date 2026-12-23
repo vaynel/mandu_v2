@@ -1,0 +1,26 @@
+# 개발 서버에 상시로 두는 Mandu DB. 시험 환경(infra/compose)과 달리 자료를 보존한다.
+# 로그인은 이미 운영 중인 Keycloak을 쓰므로 여기에는 PostgreSQL만 둔다.
+# 직접 실행하지 않고 infra/dev-host/dev-host.sh로 다룬다. 볼륨을 지우는 명령(down -v)은 쓰지 않는다.
+name: mandu-dev-host
+
+services:
+  postgres:
+    image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      MANDU_MIGRATOR_PASSWORD: ${MANDU_MIGRATOR_PASSWORD:?}
+      MANDU_APP_PASSWORD: ${MANDU_APP_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${MANDU_DB_PORT:?}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../compose/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username postgres --dbname mandu"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
