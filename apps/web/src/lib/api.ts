@@ -170,6 +170,36 @@ export interface TaskDetail extends TaskCard {
   canManage: boolean;
 }
 
+/** 내 결정함의 한 줄. 리뷰를 기다리는 업무이거나 수정 요청이다. */
+export interface DecisionItem {
+  /** 줄을 구분하는 값. 리뷰는 업무, 수정 요청은 그 요청의 식별자다. */
+  id: string;
+  project: { id: string; name: string };
+  task: { id: string; title: string; parentTitle: string | null };
+  /** 업무가 지금 있는 단계. 시작 전이면 null. */
+  step: Pick<Step, 'key' | 'label'> | null;
+  owner: Person | null;
+  /** 리뷰로 넘긴 사람 또는 수정을 요청한 사람. */
+  by: Person | null;
+  /** 리뷰로 넘어온 시각 또는 요청한 시각. */
+  at: string;
+}
+
+/** 오래 기다린 것부터 싣는다. total이 items의 수보다 크면 넘친 것이다. */
+export interface DecisionGroup {
+  total: number;
+  items: DecisionItem[];
+}
+
+export interface Decisions {
+  /** 내 리뷰를 기다리는 업무. */
+  review: DecisionGroup;
+  /** 내 승인을 기다리는 수정 요청. */
+  request: DecisionGroup;
+  /** 내가 올려 아직 답이 없는 수정 요청. */
+  sent: DecisionGroup;
+}
+
 /** 수정할 때 보낼 수 있는 항목. 넘긴 것만 바뀐다. */
 export interface TaskChanges {
   title?: string;
@@ -292,6 +322,10 @@ export const api = {
     write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
   reopenTask: (target: { id: string; version: number }, reason: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/reopen`, { reason }, target.version).then((body) => body.task),
+
+  decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
+  /** 위쪽 줄에 보일 개수: 내가 처리할 리뷰와 수정 요청의 합. */
+  decisionCount: () => request<{ count: number }>('/api/v1/decisions/count').then((body) => body.count),
 
   logout: () => request<{ redirectTo: string }>('/auth/logout', { method: 'POST' }).then((body) => body.redirectTo),
 };

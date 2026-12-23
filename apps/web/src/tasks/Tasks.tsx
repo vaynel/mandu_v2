@@ -2,6 +2,7 @@ import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass,
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
+import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
@@ -97,6 +98,8 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
     } finally {
       setBusy(false);
     }
+    // 리뷰를 통과시켰거나 리뷰로 넘겼으면 위쪽 줄의 내 결정함 개수가 달라진다.
+    decisionsChanged();
     // 실패했을 때도 최신 상태로 맞춘다. 실패한 이동은 원래 자리로 돌아간다.
     await reload();
   }
