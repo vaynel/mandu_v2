@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskCard } from '../src/lib/api.js';
-import { activeCount, EMPTY, matchTask, parseFilters, toSearch } from '../src/tasks/filters.js';
+import { activeCount, EMPTY, isOldDone, matchTask, parseFilters, toSearch } from '../src/tasks/filters.js';
 
 const ME = 'me-id';
 const task = (over: Partial<TaskCard> = {}): TaskCard => ({
@@ -31,7 +31,7 @@ const match = (over: Partial<TaskCard>, search: string) => matchTask(task(over),
 
 describe('parseFilters와 toSearch', () => {
   it('주소의 값을 읽고, 모르는 값은 버린다', () => {
-    expect(parseFilters('?q=%EC%B4%88%EB%8C%80&owner=me&priority=high&due=late')).toEqual({ q: '초대', owner: 'me', priority: 'high', due: 'late' });
+    expect(parseFilters('?q=%EC%B4%88%EB%8C%80&owner=me&priority=high&due=late')).toEqual({ q: '초대', owner: 'me', priority: 'high', due: 'late', status: [] });
     expect(parseFilters('?priority=asap&due=someday&owner=')).toEqual(EMPTY);
     expect(parseFilters('')).toEqual(EMPTY);
   });
@@ -39,17 +39,17 @@ describe('parseFilters와 toSearch', () => {
   it('비어 있는 항목은 주소에 남기지 않는다', () => {
     expect(toSearch(EMPTY)).toBe('');
     expect(toSearch({ ...EMPTY, q: '  ' })).toBe('');
-    expect(toSearch({ q: '초대 만료', owner: 'none', priority: '', due: 'week' })).toBe('?q=%EC%B4%88%EB%8C%80+%EB%A7%8C%EB%A3%8C&owner=none&due=week');
+    expect(toSearch({ q: '초대 만료', owner: 'none', priority: '', due: 'week', status: [] })).toBe('?q=%EC%B4%88%EB%8C%80+%EB%A7%8C%EB%A3%8C&owner=none&due=week');
   });
 
   it('주소로 바꿨다가 다시 읽어도 같다', () => {
-    const filters = { q: 'CI & 배포', owner: '0191d139-f023-715c-8f17-a68a9b07b5cf', priority: 'urgent', due: 'today' } as const;
+    const filters = { q: 'CI & 배포', owner: '0191d139-f023-715c-8f17-a68a9b07b5cf', priority: 'urgent' as const, due: 'today' as const, status: ['active' as const, 'review' as const] };
     expect(parseFilters(toSearch(filters))).toEqual(filters);
   });
 
   it('켜진 필터 수를 센다', () => {
     expect(activeCount(EMPTY)).toBe(0);
-    expect(activeCount({ q: '초대', owner: 'me', priority: '', due: '' })).toBe(2);
+    expect(activeCount({ q: '초대', owner: 'me', priority: '', due: '', status: [] })).toBe(2);
   });
 });
 
@@ -103,5 +103,27 @@ describe('matchTask', () => {
   it('여러 필터는 모두 맞아야 한다', () => {
     expect(match({ priority: 'high', due: '2026-12-23' }, '?priority=high&due=today&q=초대')).toBe(true);
     expect(match({ priority: 'high', due: '2026-12-24' }, '?priority=high&due=today')).toBe(false);
+  });
+});
+
+describe('상태 필터와 완료 접기', () => {
+  it('상태는 여러 개를 고를 수 있고 주소에는 정해진 순서로 남는다', () => {
+    const filters = parseFilters('?status=done,todo,nope');
+    expect(filters.status).toEqual(['todo', 'done']);
+    expect(toSearch(filters)).toBe('?status=todo%2Cdone');
+    expect(activeCount(filters)).toBe(1);
+    expect(match({ status: 'todo' }, '?status=todo,done')).toBe(true);
+    expect(match({ status: 'active' }, '?status=todo,done')).toBe(false);
+    expect(match({ status: 'active' }, '')).toBe(true);
+  });
+
+  it('끝난 지 7일이 지난 업무만 오래된 완료로 본다', () => {
+    const done = (closedAt: string | null) => task({ status: 'done', closedAt });
+    expect(isOldDone(done('2026-12-23T01:00:00Z'), '2026-12-23')).toBe(false);
+    expect(isOldDone(done('2026-12-17T23:00:00Z'), '2026-12-23')).toBe(false);
+    expect(isOldDone(done('2026-12-16T09:00:00Z'), '2026-12-23')).toBe(true);
+    // 끝나지 않은 업무와 끝난 시각이 없는 업무는 접지 않는다.
+    expect(isOldDone(task({ status: 'todo', closedAt: null }), '2026-12-23')).toBe(false);
+    expect(isOldDone(done(null), '2026-12-23')).toBe(false);
   });
 });

@@ -1499,3 +1499,20 @@ button.tasklist__fold:focus-visible { outline: 2px solid var(--text); outline-of
   .card__subs li { min-height: 44px; }
   .tasklist__fold { width: 44px; height: 44px; margin-right: 0; }
 }
+
+/* 칸반의 열은 화면 높이를 넘지 않는다. 업무가 많으면 그 열 안에서만 스크롤하고 열 이름은 위에 남는다. */
+.board .col { display: flex; flex-direction: column; max-height: calc(100dvh - 240px); min-height: 120px; }
+.board .col__head { flex: none; }
+.board .col__cards { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; scrollbar-width: thin; }
+.col__more { justify-self: start; margin-top: 4px; }
+.group .col__more { margin: 0 0 0 12px; }
+/* 필터 줄의 상태 선택. 여러 개를 켜고 끈다. */
+.statuspick { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.statuspick__item { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--surface); font-size: 13px; color: var(--text-2); }
+.statuspick__item:hover { color: var(--text); }
+.statuspick__item[aria-pressed="true"] { background: var(--text); color: #fff; box-shadow: none; font-weight: 500; }
+.statuspick__item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .board .col { max-height: calc(100dvh - 200px); }
+  .statuspick__item { height: 44px; }
+}

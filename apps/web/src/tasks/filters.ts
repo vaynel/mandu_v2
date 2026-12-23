@@ -13,9 +13,16 @@ export interface Filters {
   owner: string;
   priority: Priority | '';
   due: DueFilter;
+  /** 볼 상태. 비어 있으면 전체. 여러 개를 고를 수 있다. */
+  status: StatusFilter[];
 }
 
-export const EMPTY: Filters = { q: '', owner: '', priority: '', due: '' };
+export type StatusFilter = 'todo' | 'active' | 'review' | 'done';
+export const STATUSES: StatusFilter[] = ['todo', 'active', 'review', 'done'];
+/** 끝난 지 이 날수가 지난 업무는 기본으로 접어 둔다. */
+export const RECENT_DONE_DAYS = 7;
+
+export const EMPTY: Filters = { q: '', owner: '', priority: '', due: '', status: [] };
 
 const PRIORITIES = new Set(['urgent', 'high', 'normal', 'low']);
 const DUES = new Set(['late', 'today', 'week', 'none']);
@@ -29,6 +36,8 @@ export function parseFilters(search: string): Filters {
     owner: (params.get('owner') ?? '').trim(),
     priority: PRIORITIES.has(priority) ? (priority as Priority) : '',
     due: DUES.has(due) ? (due as DueFilter) : '',
+    // 정해진 순서로 정리해 두어 같은 선택이 같은 주소가 되게 한다.
+    status: STATUSES.filter((status) => (params.get('status') ?? '').split(',').includes(status)),
   };
 }
 
@@ -38,12 +47,13 @@ export function toSearch(filters: Filters): string {
   if (filters.owner !== '') params.set('owner', filters.owner);
   if (filters.priority !== '') params.set('priority', filters.priority);
   if (filters.due !== '') params.set('due', filters.due);
+  if (filters.status.length > 0) params.set('status', STATUSES.filter((status) => filters.status.includes(status)).join(','));
   const text = params.toString();
   return text === '' ? '' : `?${text}`;
 }
 
 export function activeCount(filters: Filters): number {
-  return [filters.q.trim(), filters.owner, filters.priority, filters.due].filter((value) => value !== '').length;
+  return [filters.q.trim(), filters.owner, filters.priority, filters.due].filter((value) => value !== '').length + (filters.status.length > 0 ? 1 : 0);
 }
 
 function daysUntil(due: string, today: string): number {
@@ -59,6 +69,7 @@ export function matchTask(task: TaskCard, filters: Filters, context: { today: st
   if (filters.owner === 'none' && task.owner !== null) return false;
   if (filters.owner !== '' && filters.owner !== 'me' && filters.owner !== 'none' && task.owner?.id !== filters.owner) return false;
   if (filters.priority !== '' && task.priority !== filters.priority) return false;
+  if (filters.status.length > 0 && !filters.status.includes(task.status as StatusFilter)) return false;
 
   const open = task.status !== 'done' && task.status !== 'canceled';
   switch (filters.due) {
@@ -74,4 +85,11 @@ export function matchTask(task: TaskCard, filters: Filters, context: { today: st
     default:
       return true;
   }
+}
+
+/** 끝난 지 오래된 업무인지. 완료 열은 기본으로 최근 것만 보여 주고 나머지는 접어 둔다. */
+export function isOldDone(task: TaskCard, today: string): boolean {
+  if (task.status !== 'done' || task.closedAt === null) return false;
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${task.closedAt.slice(0, 10)}T00:00:00Z`)) / 86_400_000;
+  return days >= RECENT_DONE_DAYS;
 }

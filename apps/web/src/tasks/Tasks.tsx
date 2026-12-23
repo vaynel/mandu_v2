@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Calendar } from './Calendar.js';
-import { activeCount, type DueFilter, EMPTY, type Filters, matchTask, parseFilters, toSearch } from './filters.js';
+import { activeCount, type DueFilter, EMPTY, type Filters, isOldDone, matchTask, parseFilters, RECENT_DONE_DAYS, STATUSES, toSearch } from './filters.js';
 import { type Action, actionsOf, COLUMNS, daysLate, type Movable, TASK_DRAG, todayIn } from './rules.js';
 import { Track, useActionText } from './steps.js';
 
@@ -52,6 +52,8 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const [over, setOver] = useState<Movable | null>(null);
   // 목록에서 하위 업무를 접어 둔 상위 업무.
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  // 끝난 지 오래된 업무는 기본으로 접어 둔다. 눌러서 펼치거나, 제목으로 찾을 때는 접지 않는다.
+  const [allDone, setAllDone] = useState(false);
   const search = useSearch();
   const filters = useMemo(() => parseFilters(search), [search]);
   const canWrite = project.state === 'active';
@@ -109,6 +111,22 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   }
 
   const taskHref = (task: TaskCard) => `${base}/tasks/${task.id}`;
+  const foldDone = !allDone && filters.q === '';
+  // 상태를 골랐으면 고른 상태의 열(묶음)만 보여 준다.
+  const columns = filters.status.length === 0 ? COLUMNS : COLUMNS.filter((column) => filters.status.includes(column));
+  /** 그 열에서 지금 보여 줄 업무와, 접어 둔 오래된 완료의 수. */
+  const shownIn = (column: Movable) => {
+    const items = tasks.filter((task) => task.status === column);
+    if (column !== 'done' || !foldDone) return { items, total: items.length, hidden: 0 };
+    const recent = items.filter((task) => !isOldDone(task, today));
+    return { items: recent, total: items.length, hidden: items.length - recent.length };
+  };
+  const doneToggle = (hidden: number) =>
+    hidden > 0 || (allDone && filters.q === '') ? (
+      <button className="btn btn--quiet btn--xs col__more" type="button" onClick={() => setAllDone((current) => !current)}>
+        {allDone ? t('tasks.done.recent', { days: RECENT_DONE_DAYS }) : t('tasks.done.more', { count: hidden })}
+      </button>
+    ) : null;
   const setFilters = (next: Filters) => navigate(`${window.location.pathname}${toSearch(next)}`);
 
   return (
@@ -184,8 +202,8 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
           ))}
         </p>
         <div className="board">
-          {COLUMNS.map((column) => {
-            const items = tasks.filter((task) => task.status === column);
+          {columns.map((column) => {
+            const { items, total, hidden } = shownIn(column);
             return (
               <section
                 className={over === column ? 'col is-over' : 'col'}
@@ -210,16 +228,17 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
                 <header className="col__head">
                   <i className={`stdot stdot--${DOT[column]}`} aria-hidden="true" />
                   <h2 id={`col-${column}`}>{t(`status.${column}` as MessageKey)}</h2>
-                  <span className="count">{items.length}</span>
+                  <span className="count">{total}</span>
                 </header>
                 <div className="col__cards">
-                  {items.length === 0 ? (
+                  {total === 0 ? (
                     <p className="col__empty">{t('tasks.col.empty')}</p>
                   ) : (
                     items.map((task) => (
                       <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
                     ))
                   )}
+                  {column === 'done' ? doneToggle(hidden) : null}
                 </div>
               </section>
             );
@@ -238,14 +257,15 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
               </tr>
             </thead>
             <tbody>
-              {COLUMNS.flatMap((column) => {
-                const items = tasks.filter((task) => task.status === column);
-                if (items.length === 0) return [];
+              {columns.flatMap((column) => {
+                const { items, total, hidden } = shownIn(column);
+                if (total === 0) return [];
                 return [
                   <tr className="group" key={column}>
                     <td colSpan={4}>
                       <i className={`stdot stdot--${DOT[column]}`} aria-hidden="true" />
-                      {t(`status.${column}` as MessageKey)} <span className="count">{items.length}</span>
+                      {t(`status.${column}` as MessageKey)} <span className="count">{total}</span>
+                      {column === 'done' ? doneToggle(hidden) : null}
                     </td>
                   </tr>,
                   ...items.flatMap((task) =>
@@ -643,6 +663,24 @@ function FilterBar({ filters, project, onChange, shown, total }: { filters: Filt
           </option>
         ))}
       </Pick>
+      {/* 상태는 여러 개를 고를 수 있다. 아무것도 고르지 않으면 전체다. */}
+      <div className="statuspick" role="group" aria-label={t('filter.status')}>
+        {STATUSES.map((status) => {
+          const on = filters.status.includes(status);
+          return (
+            <button
+              key={status}
+              className="statuspick__item"
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange({ ...filters, status: on ? filters.status.filter((item) => item !== status) : [...filters.status, status] })}
+            >
+              <i className={`stdot stdot--${DOT[status]}`} aria-hidden="true" />
+              {t(`status.${status}` as MessageKey)}
+            </button>
+          );
+        })}
+      </div>
       {active > 0 ? (
         <>
           <button className="btn btn--quiet btn--xs" type="button" onClick={() => onChange(EMPTY)}>
