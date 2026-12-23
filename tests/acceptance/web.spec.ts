@@ -974,3 +974,18 @@ test('작업 결과에 화면 그림을 붙이고, 눌러서 크게 보고, 뗀�
   await expect(page.getByRole('region', { name: '수정 이력' })).toContainText('화면 그림');
   expect(errors).toEqual([]);
 });
+
+test('디자인 가이드의 견본 화면은 밝은 값과 어두운 값을 함께 보여 주고 모바일 폭에서 가로로 밀리지 않는다', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page, 'alice');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/guide');
+  await expect(page.getByRole('heading', { name: '디자인 가이드 견본', level: 1 })).toBeVisible();
+
+  // 같은 이름의 색이 밝은 구역과 어두운 구역에서 다른 값으로 그려진다.
+  await expect(page.getByTestId('guide-light').first()).toHaveCSS('background-color', 'rgb(246, 247, 249)');
+  await expect(page.getByTestId('guide-dark').first()).toHaveCSS('background-color', 'rgb(21, 21, 24)');
+
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(errors).toEqual([]);
+});

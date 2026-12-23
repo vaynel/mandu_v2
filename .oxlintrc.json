@@ -1,0 +1,148 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react"
+  ],
+  "jsPlugins": [
+    "eslint-plugin-better-tailwindcss"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "settings": {
+    "better-tailwindcss": {
+      "entryPoint": "apps/web/src/styles/index.css"
+    }
+  },
+  "ignorePatterns": [
+    "apps/web/src/App.tsx",
+    "apps/web/src/AppShell.tsx",
+    "apps/web/src/Login.tsx",
+    "apps/web/src/Settings.tsx",
+    "apps/web/src/Soon.tsx",
+    "apps/web/src/components.tsx",
+    "apps/web/src/lib/api.ts",
+    "apps/web/src/lib/i18n-core.ts",
+    "apps/web/src/lib/i18n.tsx",
+    "apps/web/src/lib/messages.ts",
+    "apps/web/src/lib/router.ts",
+    "apps/web/src/main.tsx",
+    "apps/web/src/projects/Project.tsx",
+    "apps/web/src/projects/ProjectLayout.tsx",
+    "apps/web/src/projects/ProjectSettings.tsx",
+    "apps/web/src/projects/Projects.tsx",
+    "apps/web/src/tasks/Calendar.tsx",
+    "apps/web/src/tasks/History.tsx",
+    "apps/web/src/tasks/Links.tsx",
+    "apps/web/src/tasks/Prose.tsx",
+    "apps/web/src/tasks/Shots.tsx",
+    "apps/web/src/tasks/Task.tsx",
+    "apps/web/src/tasks/Tasks.tsx",
+    "apps/web/src/tasks/calendar-days.ts",
+    "apps/web/src/tasks/filters.ts",
+    "apps/web/src/tasks/prose.ts",
+    "apps/web/src/tasks/rules.ts",
+    "apps/web/src/tasks/steps.tsx"
+  ],
+  "rules": {
+    "better-tailwindcss/no-unknown-classes": "error",
+    "better-tailwindcss/no-conflicting-classes": "error",
+    "better-tailwindcss/no-duplicate-classes": "error",
+    "better-tailwindcss/no-restricted-classes": [
+      "error",
+      {
+        "restrict": [
+          {
+            "pattern": "\\[([^\\[\\]]*?)\\](?!:)",
+            "message": "임의 값은 쓸 수 없다. 값은 apps/web/src/styles/theme.css에 등록한다."
+          },
+          {
+            "pattern": "^!.*$|^.*!$",
+            "message": "!important는 쓸 수 없다."
+          },
+          {
+            "pattern": "^([a-zA-Z0-9:/_-]*:)?(?:(?:bg|font|leading|tracking|border|rounded|shadow|inset-shadow|ring|inset-ring|outline|fill|stroke|decoration|underline|overline|line-through|italic|uppercase|lowercase|capitalize|opacity|divide|from|via|to|blur|backdrop)(?:-.*)?|text-(?!left$|center$|right$|justify$|start$|end$|wrap$|nowrap$|balance$|pretty$|ellipsis$|clip$).*)$",
+            "message": "화면 코드에서는 자리 잡는 것만 쓴다. 색, 글자, 선, 그림자는 apps/web/src/ui의 요소 컴포넌트가 정한다."
+          }
+        ]
+      }
+    ],
+    "react/forbid-elements": [
+      "error",
+      {
+        "forbid": [
+          {
+            "element": "a",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "button",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "input",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "select",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "textarea",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "dialog",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          },
+          {
+            "element": "table",
+            "message": "apps/web/src/ui의 요소 컴포넌트를 쓴다."
+          }
+        ]
+      }
+    ],
+    "react/forbid-dom-props": [
+      "error",
+      {
+        "forbid": [
+          "style"
+        ]
+      }
+    ],
+    "react/forbid-component-props": [
+      "error",
+      {
+        "forbid": [
+          "style"
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "apps/web/src/ui/**",
+        "apps/web/src/guide/**"
+      ],
+      "rules": {
+        "better-tailwindcss/no-restricted-classes": [
+          "error",
+          {
+            "restrict": [
+              {
+                "pattern": "\\[([^\\[\\]]*?)\\](?!:)",
+                "message": "임의 값은 쓸 수 없다. 값은 apps/web/src/styles/theme.css에 등록한다."
+              },
+              {
+                "pattern": "^!.*$|^.*!$",
+                "message": "!important는 쓸 수 없다."
+              }
+            ]
+          }
+        ],
+        "react/forbid-elements": "off"
+      }
+    }
+  ]
+}
