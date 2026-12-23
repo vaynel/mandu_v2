@@ -60,7 +60,7 @@ const Y = 92;
 const SIZE = { step: [46, 18], gate: [52, 26], end: [30, 16] } as const;
 
 /**
- * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰·승인), 점선은 이전 단계로 되돌아가는 길이다.
+ * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰·승인), 점선은 리뷰에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
  * 그림과 같은 내용을 글로도 읽을 수 있게 단계 목록을 함께 둔다.
  */
 export function Flow({ task }: { task: TaskCard }) {
@@ -100,7 +100,7 @@ export function Flow({ task }: { task: TaskCard }) {
             <path d="M0 0L8 4L0 8Z" fill="#a0a0aa" />
           </marker>
         </defs>
-        {/* 되돌아가는 길: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
+        {/* 수정 요청·반려 시 돌아가는 단계: 판단 단계 위에서 앞 단계 위로 굽은 점선 */}
         {steps.map((step, index) => {
           if (step.shape !== 'gate' || step.backTo === null) return null;
           const from = x(index);

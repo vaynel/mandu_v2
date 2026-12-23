@@ -56,7 +56,21 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
   return changes;
 }
 
-/** 업무 상세: 내용, 담당과 일정, 상태 이동, 하위 업무, 취소와 다시 열기. */
+/** 화면이 두 단으로 나뉠 만큼 넓은지. 넓으면 세부 정보 칸을 늘 펼쳐 둔다. */
+function useWide(): boolean {
+  const query = '(min-width: 1081px)';
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setWide(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return wide;
+}
+
+/** 업무 상세: 내용, 세부 정보, 상태 이동, 하위 업무, 취소와 다시 열기. */
 export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
   const { t, date, errorText } = useI18n();
   const toast = useToast();
@@ -69,6 +83,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const { ask, dialog } = useConfirm();
   const noteId = useId();
   const formId = useId();
+  const wide = useWide();
+  const [sideOpen, setSideOpen] = useState(false);
   const tabId = useId();
   // 고르지 않았으면 기본 탭을 쓴다. 다른 업무로 넘어가면 다시 기본으로 돌아간다.
   const [tab, setTab] = useState<TabKey | null>(null);
@@ -213,43 +229,27 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           </>
         )}
       </p>
-      {/* 사람이 먼저 찾는 것: 누가 맡았고 언제까지인지, 무엇 때문에 멈춰 있는지. 멈춘 이유를 누르면 그 탭이 열린다. */}
-      <dl className="taskfacts">
-        <div>
-          <dt>{t('task.field.owner')}</dt>
-          <dd>{task.owner?.displayName ?? t('task.owner.none')}</dd>
-        </div>
-        <div>
-          <dt>{t('task.field.due')}</dt>
-          <dd className={open && daysLate(task.due, today) > 0 ? 'is-late' : undefined}>{task.due === null ? t('history.none') : date(task.due)}</dd>
-        </div>
-        <div>
-          <dt>{t('task.field.priority')}</dt>
-          <dd>{t(`priority.${task.priority}` as MessageKey)}</dd>
-        </div>
-        {openRequests + waitingOn + task.subtasks.open === 0 ? null : (
-          <div className="taskfacts__wait">
-            <dt>{t('task.facts.waiting')}</dt>
-            <dd>
-              {openRequests === 0 ? null : (
-                <button className="tag tag--turn" type="button" onClick={() => setTab('requests')}>
-                  {t('requests.open', { count: openRequests })}
-                </button>
-              )}
-              {waitingOn === 0 ? null : (
-                <button className="tag" type="button" onClick={() => setTab('links')}>
-                  {t('task.links.waiting', { count: waitingOn })}
-                </button>
-              )}
-              {task.subtasks.open === 0 ? null : (
-                <button className="tag" type="button" onClick={() => setTab('sub')}>
-                  {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
-                </button>
-              )}
-            </dd>
-          </div>
-        )}
-      </dl>
+      {/* 무엇 때문에 멈춰 있는지. 누르면 그 탭이 열린다. 책임자·마감·우선순위는 세부 정보 칸 한 곳에만 둔다. */}
+      {openRequests + waitingOn + task.subtasks.open === 0 ? null : (
+        <p className="taskwait">
+          <span className="taskwait__label">{t('task.facts.waiting')}</span>
+          {openRequests === 0 ? null : (
+            <button className="tag tag--turn" type="button" onClick={() => setTab('requests')}>
+              {t('requests.open', { count: openRequests })}
+            </button>
+          )}
+          {waitingOn === 0 ? null : (
+            <button className="tag" type="button" onClick={() => setTab('links')}>
+              {t('task.links.waiting', { count: waitingOn })}
+            </button>
+          )}
+          {task.subtasks.open === 0 ? null : (
+            <button className="tag" type="button" onClick={() => setTab('sub')}>
+              {t('task.subtasks.count', { done: task.subtasks.total - task.subtasks.open, total: task.subtasks.total })}
+            </button>
+          )}
+        </p>
+      )}
       {task.statusReason === null || open ? null : (
         <p className="infonote" role="note">
           {t('task.statusReason', { reason: task.statusReason })}
@@ -438,6 +438,16 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         </div>
 
         <aside className="tasklayout__side" aria-label={t('task.side.label')}>
+        {/* 넓은 화면에서는 늘 펼쳐 두고, 좁은 화면에서는 값 한 줄만 보여 주다가 누르면 입력란을 펼친다. 같은 값을 두 번 보여 주지 않는다. */}
+        <details className="sidefold" open={wide || sideOpen} onToggle={(event) => (wide ? undefined : setSideOpen(event.currentTarget.open))}>
+          <summary className="sidefold__summary">
+            <span className="sidefold__title">{t('task.section.plan')}</span>
+            <span className="sidefold__facts">
+              <span>{task.owner?.displayName ?? t('task.owner.none')}</span>
+              <span className={open && daysLate(task.due, today) > 0 ? 'is-late' : undefined}>{task.due === null ? t('task.due.none') : t('task.due.on', { date: date(task.due) })}</span>
+              <span>{t(`priority.${task.priority}` as MessageKey)}</span>
+            </span>
+          </summary>
         <fieldset className="plain" disabled={!(editable || requesting) || busy}>
           <section className="panel formpanel" aria-labelledby="task-plan-title">
             <header className="panel__head">
@@ -552,6 +562,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         </p>
       ) : null}
 
+        </details>
         </aside>
       </div>
 
