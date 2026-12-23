@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from '@mandu/db';
 
 /* 시험 자료를 넣는 도우미. 테이블을 소유한 마이그레이션 계정의 연결(owner)로만 쓴다. */
@@ -43,4 +43,35 @@ export async function addProject(owner: Pool, name: string, ownerId: string, mem
 
 export async function removeMember(owner: Pool, projectId: string, userId: string): Promise<void> {
   await owner.query("update mandu.memberships set state = 'removed', updated_at = now() where project_id = $1 and user_id = $2", [projectId, userId]);
+}
+
+export interface SeededUser {
+  /** DB 내부 번호. */
+  id: string;
+  /** 화면과 API에서 쓰는 계정 코드. */
+  publicId: string;
+  displayName: string;
+  /** 이 계정으로 로그인한 세션 쿠키의 값. */
+  sessionToken: string;
+}
+
+/** API가 쓰는 세션 쿠키의 이름. 시험 환경은 http라 __Host- 접두어가 없다. */
+export const SESSION_COOKIE = 'mandu_session';
+
+/**
+ * 이 시험만 쓰는 계정을 만들고 로그인한 세션까지 넣는다. 로그인 서버를 거치지 않는다.
+ * 미리 넣어 둔 계정(alice 등)은 동시에 도는 다른 시험과 함께 쓰므로, 한 사람이 가진 것의 전체 개수를 확인하는 시험은 이 계정을 쓴다.
+ * 쿠키 값의 지문은 서버와 같은 방법(서버 비밀값의 HMAC-SHA-256)으로 만든다.
+ */
+export async function addSignedInUser(owner: Pool, label: string, sessionSecret: string): Promise<SeededUser> {
+  const displayName = `${label} ${randomUUID().slice(0, 8)}`;
+  const { rows } = await owner.query<{ id: string; public_id: string }>(
+    'insert into mandu.users (issuer, subject, display_name) values ($1, $2, $3) returning id, public_id',
+    ['https://login.test/realms/mandu', randomUUID(), displayName],
+  );
+  const user = rows[0]!;
+  const sessionToken = randomBytes(32).toString('base64url');
+  const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
+  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, user.id]);
+  return { id: user.id, publicId: user.public_id, displayName, sessionToken };
 }

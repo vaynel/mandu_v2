@@ -1,10 +1,11 @@
 import { Bell, BookOpen, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { api, type Me } from './lib/api.js';
+import { useDecisionCount } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
-import { type NavItem, onLinkClick } from './lib/router.js';
+import { type NavItem, onLinkClick, usePath } from './lib/router.js';
 import { AppFrame, FrameLink, FrameSearch } from './ui/AppFrame.js';
 import { Avatar } from './ui/Avatar.js';
 import { Brand } from './ui/Brand.js';
@@ -44,6 +45,8 @@ export function AppShell({
   // 새로 만들거나 초대받은 프로젝트로 들어오면 목록을 다시 읽는다.
   const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
   const projects = result.state === 'ready' ? result.data : [];
+  // 내가 처리할 리뷰와 수정 요청의 수. 화면을 옮길 때와 결정을 처리한 뒤에 다시 읽는다.
+  const waiting = useDecisionCount(usePath());
 
   return (
     <AppFrame
@@ -53,7 +56,7 @@ export function AppShell({
       mineLabel={t('shell.mine')}
       mine={
         <>
-          <FrameLink href="/decisions" onClick={onLinkClick} current={top === 'decisions'} label={t('nav.decisions')} icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
+          <FrameLink href="/decisions" onClick={onLinkClick} current={top === 'decisions'} label={t('nav.decisions')} count={waiting} countLabel={t('nav.decisions.count', { count: waiting })} icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
           <Popover label={t('shell.alerts')} icon={<Bell className="size-4" aria-hidden="true" />}>
             <p className="px-4 py-5">{t('shell.alerts.empty')}</p>
           </Popover>

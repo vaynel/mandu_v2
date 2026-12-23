@@ -5,6 +5,7 @@ import { I18nProvider, useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
 import { matchRoute, navItemOf, onLinkClick, usePath } from './lib/router.js';
+import { Decisions } from './Decisions.js';
 import { Guide } from './guide/Guide.js';
 import { Login } from './Login.js';
 import { ProjectScope } from './projects/ProjectLayout.js';
@@ -51,7 +52,7 @@ function Screens() {
       ) : route.page === 'settings' ? (
         <Settings me={me} />
       ) : route.page === 'decisions' ? (
-        <Soon title="nav.decisions" body="soon.decisions" />
+        <Decisions />
       ) : route.page === 'search' ? (
         <Soon title="soon.search.title" body="soon.search" />
       ) : route.page === 'task' ? (

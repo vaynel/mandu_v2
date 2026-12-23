@@ -309,14 +309,17 @@ export function Elements() {
         )}
       </Specimen>
 
-      <Specimen name="Count" title="개수" note="목록의 개수. 사람이 확인할 것의 개수는 주황이다.">
+      <Specimen name="Count" title="개수" note="목록의 개수. 사람이 확인할 것의 개수는 주황이다. 가라앉은 바탕 위에서는 옅은 바탕을 깐다.">
         {() => (
-          <Line label="보통, 사람 차례">
+          <Line label="보통, 사람 차례, 가라앉은 바탕 위">
             <span className="flex items-center gap-1.5 text-sm text-text">
               할 일 <Count value={12} />
             </span>
             <span className="flex items-center gap-1.5 text-sm text-text">
               내 결정함 <Count value={3} turn />
+            </span>
+            <span className="flex items-center gap-1.5 text-sm text-text">
+              위쪽 줄 <Count value={3} pill />
             </span>
           </Line>
         )}
@@ -593,7 +596,7 @@ export function Elements() {
               mineLabel={`내 것 ${mode}`}
               mine={
                 <>
-                  <FrameLink href="/guide" onClick={(event) => event.preventDefault()} current label="내 결정함" icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
+                  <FrameLink href="/guide" onClick={(event) => event.preventDefault()} current label="내 결정함" count={3} countLabel="내 결정함, 3건" icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
                   <FrameLink href="/guide" onClick={(event) => event.preventDefault()} current={false} label="JaeHyun Kim" title="내 설정" trailing={<Avatar name="JaeHyun Kim" size="md" me />} />
                 </>
               }

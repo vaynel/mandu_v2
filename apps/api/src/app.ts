@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './auth/routes.js';
 import { requireUser } from './auth/session.js';
 import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
+import { registerDecisionRoutes } from './decisions/routes.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
@@ -208,6 +209,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerProjectRoutes(app, deps);
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
+  registerDecisionRoutes(app, deps);
   return app;
 }
 

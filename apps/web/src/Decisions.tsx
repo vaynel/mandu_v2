@@ -1,0 +1,97 @@
+import { LoadState } from './feedback.js';
+import { api, type DecisionGroup, type DecisionItem } from './lib/api.js';
+import { useI18n } from './lib/i18n.js';
+import { useLoad } from './lib/load.js';
+import { onLinkClick } from './lib/router.js';
+import { useStepName } from './tasks/steps.js';
+import { EmptyNote } from './ui/Note.js';
+import { Page } from './ui/Page.js';
+import { PageHead } from './ui/PageHead.js';
+import { Panel } from './ui/Panel.js';
+import { Glyph, Row, Rows } from './ui/Rows.js';
+import { Tag } from './ui/Tag.js';
+
+type Kind = 'review' | 'request' | 'sent';
+
+/**
+ * 내 결정함: 내 리뷰를 기다리는 업무, 내 승인을 기다리는 수정 요청, 내가 올려 답을 기다리는 요청을
+ * 참여 중인 모든 프로젝트에서 모아 보인다. 줄을 누르면 그 업무로 간다.
+ * 업무 상세는 내가 처리할 수정 요청이 있으면 그 탭을, 리뷰 단계이면 작업 결과 탭을 먼저 연다.
+ */
+export function Decisions() {
+  const { t } = useI18n();
+  const { result, reload } = useLoad(() => api.decisions(), 'decisions');
+
+  if (result.state !== 'ready') {
+    return (
+      <Page form>
+        <PageHead title={t('nav.decisions')} />
+        <LoadState result={result} retry={() => void reload()} />
+      </Page>
+    );
+  }
+  const { review, request, sent } = result.data;
+  // 처리할 것의 개수. 위쪽 줄의 숫자와 같은 뜻이다. 내가 올린 요청은 세지 않는다.
+  const waiting = review.total + request.total;
+
+  return (
+    <Page form>
+      <PageHead title={t('nav.decisions')}>{waiting > 0 ? <Tag tone="turn">{t('decisions.count', { count: waiting })}</Tag> : null}</PageHead>
+      {waiting === 0 ? (
+        <EmptyNote>
+          {t('decisions.none')}. {t('decisions.about')}
+        </EmptyNote>
+      ) : null}
+      <Group kind="review" group={review} />
+      <Group kind="request" group={request} />
+      <Group kind="sent" group={sent} />
+    </Page>
+  );
+}
+
+/** 한 묶음. 오래 기다린 것이 위에 온다. 비어 있으면 그리지 않는다. */
+function Group({ kind, group }: { kind: Kind; group: DecisionGroup }) {
+  const { t } = useI18n();
+  if (group.items.length === 0) return null;
+  const note =
+    group.total > group.items.length
+      ? t('decisions.more', { shown: group.items.length, total: group.total })
+      : // 내가 올린 요청은 위쪽 줄의 개수에 들어가지 않는다는 것을 묶음의 머리에서 알린다.
+        t(kind === 'sent' ? 'decisions.sent.note' : 'decisions.count', { count: group.total });
+  return (
+    <Panel id={`decisions-${kind}`} title={t(`decisions.${kind}.title`)} note={note} flush>
+      <Rows>
+        {group.items.map((item) => (
+          <Line key={item.id} kind={kind} item={item} />
+        ))}
+      </Rows>
+    </Panel>
+  );
+}
+
+function Line({ kind, item }: { kind: Kind; item: DecisionItem }) {
+  const { t, dateTime } = useI18n();
+  const stepName = useStepName();
+  const at = dateTime(item.at);
+  const where = item.task.parentTitle === null ? t('decisions.in', { project: item.project.name }) : t('decisions.in.sub', { project: item.project.name, parent: item.task.parentTitle });
+  const when =
+    kind === 'sent'
+      ? item.owner === null
+        ? t('decisions.sent.at', { at })
+        : t('decisions.sent.owner', { at, name: item.owner.displayName })
+      : item.by === null
+        ? t(`decisions.${kind}.at`, { at })
+        : t(`decisions.${kind}.by`, { at, name: item.by.displayName });
+  return (
+    <Row
+      href={`/projects/${item.project.id}/tasks/${item.task.id}`}
+      onNavigate={onLinkClick}
+      lead={<Glyph name={item.project.name} />}
+      title={item.task.title}
+      sub={`${where}. ${when}`}
+    >
+      {/* 리뷰는 어느 판단 단계인지(코드 리뷰, 문서 리뷰, 최종 승인)를 함께 보인다. */}
+      {kind === 'review' && item.step !== null ? <Tag tone="turn">{stepName(item.step)}</Tag> : null}
+    </Row>
+  );
+}

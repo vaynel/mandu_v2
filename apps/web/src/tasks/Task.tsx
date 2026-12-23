@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
+import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
@@ -194,6 +195,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     } finally {
       setBusy(false);
     }
+    // 단계를 넘기거나 수정 요청을 처리하면 위쪽 줄의 내 결정함 개수가 달라진다.
+    decisionsChanged();
     await reload();
     return ok;
   }

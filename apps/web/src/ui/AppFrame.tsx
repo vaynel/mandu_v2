@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Count } from './Count.js';
 import { cx, focusClass } from './cx.js';
 
 /**
@@ -47,18 +48,23 @@ export function FrameSearch({ icon, label, current, ...rest }: { icon: ReactNode
   );
 }
 
-/** 위쪽 줄의 링크(내 결정함, 내 계정). 좁은 화면에서는 label을 감추고 그림만 남긴다. */
-export function FrameLink({ icon, label, title, current, trailing, ...rest }: { icon?: ReactNode; label: string; title?: string; current: boolean; trailing?: ReactNode; href: string; onClick?: React.MouseEventHandler<HTMLAnchorElement> }) {
+/**
+ * 위쪽 줄의 링크(내 결정함, 내 계정). 좁은 화면에서는 label을 감추고 그림만 남긴다.
+ * count는 내가 처리할 것의 개수다. 0이면 보이지 않고, 좁은 화면에서도 그림 옆에 남는다.
+ * 개수가 있으면 countLabel("내 결정함, 3건")을 이름으로 읽는다.
+ */
+export function FrameLink({ icon, label, title, current, trailing, count = 0, countLabel, ...rest }: { icon?: ReactNode; label: string; title?: string; current: boolean; trailing?: ReactNode; count?: number; countLabel?: string; href: string; onClick?: React.MouseEventHandler<HTMLAnchorElement> }) {
   return (
     <a
       className={cx('flex h-ctl-md flex-none items-center gap-2 rounded-md px-2 text-sm font-medium text-text-2 hover:bg-surface hover:text-text current:bg-surface current:text-text current:shadow-card pointer-coarse:h-touch', focusClass)}
       aria-current={current ? 'page' : undefined}
-      aria-label={title ?? label}
+      aria-label={count > 0 && countLabel !== undefined ? countLabel : (title ?? label)}
       title={title}
       {...rest}
     >
       {icon}
       <span className="hidden md:inline">{label}</span>
+      {count > 0 ? <Count value={count} pill /> : null}
       {trailing}
     </a>
   );
