@@ -1,4 +1,4 @@
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Ellipsis } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
@@ -7,6 +7,7 @@ import { useI18n } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
+import { ActionBar } from '../ui/ActionBar.js';
 import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Checkbox } from '../ui/Checkbox.js';
@@ -14,12 +15,16 @@ import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
 import { FlowLegend } from '../ui/Flow.js';
 import { Fold } from '../ui/Fold.js';
+import { IconButton } from '../ui/IconButton.js';
 import { Input, Select, Textarea } from '../ui/Input.js';
 import { EmptyNote, Note } from '../ui/Note.js';
-import { PageHead } from '../ui/PageHead.js';
+import { PageFacts, PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
 import { Part } from '../ui/Part.js';
+import { PriorityLabel } from '../ui/PriorityDot.js';
 import { Row, Rows } from '../ui/Rows.js';
+import { useNarrow } from '../ui/screen.js';
+import { Sheet } from '../ui/Sheet.js';
 import { type TabItem, Tabs } from '../ui/Tabs.js';
 import { Tag, type TagTone } from '../ui/Tag.js';
 import { Text } from '../ui/Text.js';
@@ -29,15 +34,18 @@ import { Links } from './Links.js';
 import { actionsOf, daysLate, todayIn } from './rules.js';
 import { Prose } from './Prose.js';
 import { Shots } from './Shots.js';
-import { Flow, useActionText } from './steps.js';
+import { Flow, useActionText, useStepName } from './steps.js';
 import { changeOf, Due, QuickAdd } from './Tasks.js';
 
 const PRIORITIES: Priority[] = ['urgent', 'high', 'normal', 'low'];
 /** 상태 칩의 색. 리뷰 중은 사람이 볼 차례, 완료는 통과다. */
 const STATUS_TONE: Partial<Record<TaskDetail['status'], TagTone>> = { review: 'turn', done: 'ok', canceled: 'line' };
-/** 화면의 묶음 사이 간격. 좁은 화면에서는 한 단, 넓은 화면에서는 내용과 세부 정보의 두 단이다. */
-const stackClass = 'flex min-w-0 flex-col gap-4';
+/** 화면의 묶음 사이 간격. 좁은 화면에서는 한 단, 넓은 화면에서는 내용과 세부 정보의 두 단이다. 화면 틀의 높이를 채워, 좁은 화면의 동작 줄이 맨 아래에 놓인다. */
+const stackClass = 'flex min-w-0 flex-1 flex-col gap-4';
 type TabKey = 'detail' | 'result' | 'sub' | 'links' | 'requests' | 'history';
+/** 좁은 화면(모바일)의 탭. 하위 업무와 선행과 후속을 관련 업무로, 수정 요청과 수정 이력을 요청과 이력으로 묶는다. */
+type NarrowKey = 'detail' | 'result' | 'related' | 'log';
+const NARROW_OF: Record<TabKey, NarrowKey> = { detail: 'detail', result: 'result', sub: 'related', links: 'related', requests: 'log', history: 'log' };
 
 interface Draft {
   title: string;
@@ -88,6 +96,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const { t, date, errorText } = useI18n();
   const toast = useToast();
   const actionText = useActionText();
+  const stepName = useStepName();
+  // 좁은 화면(모바일)에서는 같은 내용을 다른 구성으로 그린다. 고른 탭과 고치던 값은 폭이 바뀌어도 그대로다.
+  const narrow = useNarrow();
+  // 좁은 화면에서 세부 정보와 덜 쓰는 동작을 담은 창이 떠 있는지.
+  const [more, setMore] = useState(false);
   const { result, reload } = useLoad(() => api.task(taskId), taskId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,6 +119,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     setTab(null);
     setEditing(false);
     setEditingResult(false);
+    setMore(false);
   }, [taskId]);
   const ids = { title: useId(), goal: useId(), criteria: useId(), result: useId(), owner: useId(), priority: useId(), start: useId(), due: useId() };
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
@@ -119,7 +133,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   }, [loaded]);
 
   const back = (
-    <div>
+    // 좁은 화면에서는 단추의 안쪽 여백만큼 당겨 글자의 시작을 제목과 맞춘다.
+    <div className="-ml-2 sm:ml-0">
       <Button variant="quiet" size="sm" href={`/projects/${project.id}`} onClick={onLinkClick}>
         <ChevronLeft className="size-4" aria-hidden="true" />
         {t('task.back')}
@@ -156,6 +171,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const active = tab !== null && tabs.some((item) => item.key === tab) ? tab : preferred;
 
   async function remove() {
+    setMore(false);
     const ok = await ask({ title: t('task.delete.title'), body: t('task.delete.body'), action: t('task.delete'), danger: true });
     if (!ok) return;
     setBusy(true);
@@ -203,6 +219,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    // 좁은 화면에서는 저장 단추가 세부 정보 창 안에 있다. 결과를 알리는 글이 창에 가리지 않게 창을 닫는다.
+    setMore(false);
     const changes = changesOf(task!, draft!);
     if (Object.keys(changes).length === 0) {
       toast(t('task.unchanged'));
@@ -236,38 +254,347 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const late = open && daysLate(task.due, today) > 0;
   const subtasksDone = task.subtasks.total - task.subtasks.open;
 
+  // 좁은 화면의 탭 넷. 넓은 화면에서 고른 탭은 그것을 담은 탭으로 옮겨 보인다.
+  const narrowTabs: Array<TabItem<NarrowKey>> = [
+    { key: 'detail', label: t('task.section.detail') },
+    { key: 'result', label: t('task.field.result') },
+    { key: 'related', label: t('task.tabs.related'), count: (task.parentId === null ? task.subtasks.total : 0) + task.predecessors.length + task.successors.length },
+    { key: 'log', label: t('task.tabs.log'), count: openRequests, alert: true },
+  ];
+  const narrowActive = NARROW_OF[active];
+  const pickNarrow = (key: NarrowKey) => setTab(key === 'related' ? (task.parentId === null ? 'sub' : 'links') : key === 'log' ? 'requests' : key);
+
+  // 상태를 옮기는 단추. 넓은 화면에서는 제목 줄 오른쪽에, 좁은 화면에서는 화면 아래에 붙은 줄에 둔다.
+  const actionButtons = actions.map((action, index) => (
+    <Button
+      key={action.kind}
+      // 판단 단계를 통과시키는 것은 사람의 결정이다.
+      variant={index === 0 && action.kind !== 'unstart' ? (action.pass ? 'turn' : 'primary') : 'default'}
+      disabled={busy}
+      // 좁은 화면의 되돌리기는 짧게 적고, 어디로 돌아가는지는 이름으로 읽힌다.
+      aria-label={narrow && action.kind === 'back' ? actionText.label(action) : undefined}
+      onClick={() =>
+        void send(
+          // 시작할 때는 저장하지 않은 입력도 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
+          () => api.updateTask(task, action.kind === 'start' ? { ...changesOf(task, draft), ...changeOf(action) } : changeOf(action)),
+          actionText.done(action, task.title),
+        )
+      }
+    >
+      {narrow && action.kind === 'back' ? t('act.back.short') : actionText.label(action)}
+    </Button>
+  ));
+  const statusTag = <Tag tone={STATUS_TONE[task.status] ?? 'neutral'}>{t(`status.${task.status}` as MessageKey)}</Tag>;
+  const currentStep = open && task.stepPosition !== null ? (task.steps[task.stepPosition - 1] ?? null) : null;
+
+  const detailPanel = (
+    <form id={formId} onSubmit={(event) => void save(event)} noValidate>
+      <Panel
+        id="task-detail-title"
+        title={t('task.section.detail')}
+        // 평소에는 읽는 화면이다. 고칠 때만 입력란으로 바꾼다.
+        action={
+          editing || !(editable || requesting) ? null : (
+            <Button size="xs" disabled={busy} onClick={() => setEditing(true)}>
+              {t(requesting ? 'requests.start' : 'task.edit')}
+            </Button>
+          )
+        }
+      >
+        {editing ? (
+          <div className="flex flex-col gap-5">
+            <Field label={t('task.field.title')} htmlFor={ids.title}>
+              <Input id={ids.title} value={draft.title} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => set('title', event.target.value)} />
+            </Field>
+            {(['goal', 'criteria'] as const).map((field) => (
+              <Field key={field} label={t(`task.field.${field}`)} htmlFor={ids[field]} hint={t(`task.field.${field}.hint`)}>
+                {/* 입력란은 글 길이에 맞춰 늘어난다. 안에서 따로 스크롤하지 않는다. */}
+                <Textarea id={ids[field]} rows={Math.min(40, Math.max(4, draft[field].split('\n').length + 1))} value={draft[field]} maxLength={10000} disabled={busy} onChange={(event) => set(field, event.target.value)} />
+              </Field>
+            ))}
+            {requesting ? requestNoteField : null}
+            <div className="flex gap-2">
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setDraft(draftOf(task));
+                  setEditing(false);
+                }}
+              >
+                {t('confirm.cancel')}
+              </Button>
+              {requesting ? (
+                requestSendButton
+              ) : (
+                <Button type="submit" disabled={busy}>
+                  {t('task.save')}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {(['goal', 'criteria'] as const).map((field) => (
+              <Part key={field} id={`${ids[field]}-read`} title={t(`task.field.${field}`)}>
+                <Prose text={task[field]} empty={t(`task.field.${field}.empty`)} />
+              </Part>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </form>
+  );
+
+  const subPanel =
+    task.parentId === null ? (
+      <Panel
+        id="task-sub-title"
+        title={t('task.subtasks.title')}
+        note={task.children.length === 0 ? null : `${subtasksDone}/${task.subtasks.total}`}
+        footer={editable ? <QuickAdd projectId={project.id} parentId={task.id} onAdded={() => void reload()} /> : null}
+        flush
+      >
+        {task.children.length === 0 ? (
+          <EmptyNote>{t('task.subtasks.empty')}</EmptyNote>
+        ) : (
+          <Rows>
+            {task.children.map((child) => (
+              <Row key={child.id} href={`/projects/${project.id}/tasks/${child.id}`} onNavigate={onLinkClick} title={child.title} sub={t(`status.${child.status}` as MessageKey)}>
+                <Who name={child.owner?.displayName ?? null} none={t('task.owner.none')} />
+                <Text tone="faint" size="xs">
+                  <Due task={child} today={today} />
+                </Text>
+              </Row>
+            ))}
+          </Rows>
+        )}
+      </Panel>
+    ) : null;
+
+  const linksPanel = (
+    <Links
+      task={task}
+      editable={editable}
+      busy={busy}
+      onLink={(predecessorId) => void send(() => api.linkTask(task, predecessorId), t('task.links.added'))}
+      onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
+    />
+  );
+
+  const requestsPanel = (
+    <ChangeRequests
+      task={task}
+      busy={busy}
+      onDecide={(request, approve, note) => {
+        // 처리한 결과를 그 자리에서 볼 수 있게 이 탭에 머문다.
+        setTab('requests');
+        void send(() => api.decideChange(request.id, approve, note), t(approve ? 'requests.approved' : 'requests.rejected'));
+      }}
+      onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
+    />
+  );
+
+  const resultPanel = (
+    <Panel
+      id="task-result-title"
+      title={t('task.field.result')}
+      action={
+        editingResult || !editable ? null : (
+          <Button size="xs" disabled={busy} onClick={() => setEditingResult(true)}>
+            {t(task.result.trim() === '' ? 'task.result.write' : 'task.edit')}
+          </Button>
+        )
+      }
+      footer={
+        task.files.length === 0 && !task.canAttach ? null : (
+          <Shots
+            task={task}
+            busy={busy}
+            onAdd={(files) =>
+              void send(async () => {
+                // 한 장씩 차례로 올린다. 하나가 거절되면 거기서 멈추고 이유를 알린다.
+                for (const file of files) await api.addFile(task.id, file);
+              }, t('shots.added', { count: files.length }))
+            }
+            onRemove={(file) => void send(() => api.removeFile(file.id), t('shots.removed', { name: file.name }))}
+            onReject={(reason) => toast(t(reason === 'type' ? 'reason.file.type_not_allowed' : 'reason.file.too_large'))}
+          />
+        )
+      }
+    >
+      {editingResult ? (
+        <form
+          className="flex flex-col gap-3"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (draft.result === task.result) {
+              setEditingResult(false);
+              return;
+            }
+            void send(() => api.updateTask(task, { result: draft.result }), t('task.saved')).then((ok) => (ok ? setEditingResult(false) : undefined));
+          }}
+        >
+          {/* 입력란은 글 길이에 맞춰 늘어난다. 줄과 칸을 맞춰 적기 쉽게 글자 폭이 같은 글꼴을 쓴다. */}
+          <Textarea id={ids.result} code aria-label={t('task.field.result')} rows={Math.min(40, Math.max(8, draft.result.split('\n').length + 1))} value={draft.result} maxLength={20000} disabled={busy} onChange={(event) => set('result', event.target.value)} />
+          <Text tone="faint" size="xs" block>
+            {t('task.field.result.hint')}
+          </Text>
+          <div className="flex gap-2">
+            <Button
+              onClick={() => {
+                set('result', task.result);
+                setEditingResult(false);
+              }}
+            >
+              {t('confirm.cancel')}
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {t('task.save')}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Prose text={task.result} empty={t('task.field.result.empty')} heading="h3" />
+      )}
+    </Panel>
+  );
+
+  const historyPanel = <History history={task.history} />;
+
+  // 세부 정보의 입력란. 넓은 화면에서는 오른쪽 칸에, 좁은 화면에서는 아래에서 올라오는 창에 둔다.
+  const planFields = (
+    <div className="flex flex-col gap-4">
+      <Field label={t('task.field.owner')} htmlFor={ids.owner}>
+        <Select id={ids.owner} value={draft.ownerId} disabled={locked} onChange={(event) => set('ownerId', event.target.value)}>
+          <option value="">{t('task.owner.none')}</option>
+          {owners.map((member) => (
+            <option key={member.id} value={member.id}>
+              {member.displayName}
+            </option>
+          ))}
+          {/* 프로젝트를 떠난 사람이 책임자로 남아 있으면 그 이름도 보여 준다. */}
+          {task.owner !== null && !owners.some((member) => member.id === task.owner!.id) ? <option value={task.owner.id}>{task.owner.displayName}</option> : null}
+        </Select>
+      </Field>
+      <Field label={t('task.field.priority')} htmlFor={ids.priority}>
+        <Select id={ids.priority} value={draft.priority} disabled={locked} onChange={(event) => set('priority', event.target.value as Priority)}>
+          {PRIORITIES.map((priority) => (
+            <option key={priority} value={priority}>
+              {t(`priority.${priority}` as MessageKey)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t('task.field.start')} htmlFor={ids.start}>
+        <Input id={ids.start} type="date" value={draft.start} max={draft.due === '' ? undefined : draft.due} disabled={locked} onChange={(event) => set('start', event.target.value)} />
+      </Field>
+      <Field label={t('task.field.due')} htmlFor={ids.due}>
+        <Input id={ids.due} type="date" value={draft.due} min={draft.start === '' ? undefined : draft.start} disabled={locked} onChange={(event) => set('due', event.target.value)} />
+      </Field>
+      <Checkbox checked={draft.reviewRequired} disabled={locked || requesting} hint={t('task.field.review.hint')} onChange={(event) => set('reviewRequired', event.target.checked)}>
+        {t('task.field.review')}
+      </Checkbox>
+      <Checkbox checked={draft.docsRequired} disabled={locked || requesting} hint={t('task.field.docs.hint')} onChange={(event) => set('docsRequired', event.target.checked)}>
+        {t('task.field.docs')}
+      </Checkbox>
+      {editable ? (
+        <Button type="submit" form={formId} disabled={busy}>
+          {t('task.save')}
+        </Button>
+      ) : null}
+      {/* 내용을 고치는 중에는 이유와 보내기 단추를 내용 쪽에 둔다. 좁은 화면에서는 이 칸이 접혀 있다. */}
+      {requesting && !editing ? (
+        <>
+          {requestNoteField}
+          {requestSendButton}
+        </>
+      ) : null}
+    </div>
+  );
+  // 덜 쓰는 동작: 보류, 삭제, 취소와 다시 열기. 좁은 화면에서는 창을 닫고 나서 사유나 확인을 묻는다.
+  const planActions = task.canManage ? (
+    <div className="flex flex-wrap gap-2">
+      {open && task.hold === null ? (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setMore(false);
+            setReasonFor('hold');
+          }}
+        >
+          {t('task.hold')}
+        </Button>
+      ) : null}
+      {open && task.hold !== null ? (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setMore(false);
+            void send(() => api.unholdTask(task), t('task.unheld'));
+          }}
+        >
+          {t('task.unhold')}
+        </Button>
+      ) : null}
+      <Button variant="quietDanger" disabled={busy} onClick={() => void remove()}>
+        {t('task.delete')}
+      </Button>
+      {open ? (
+        <Button
+          variant="quietDanger"
+          disabled={busy}
+          onClick={() => {
+            setMore(false);
+            setReasonFor('cancel');
+          }}
+        >
+          {t('task.cancel')}
+        </Button>
+      ) : (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setMore(false);
+            setReasonFor('reopen');
+          }}
+        >
+          {t('task.reopen')}
+        </Button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className={stackClass}>
       <div className="flex flex-col gap-2">
         {back}
-        <PageHead
-          title={task.title}
-          actions={
-            actions.length > 0 ? (
-              <div className="flex flex-wrap justify-end gap-2" role="group" aria-label={t('task.status.label')}>
-                {actions.map((action, index) => (
-                  <Button
-                    key={action.kind}
-                    // 판단 단계를 통과시키는 것은 사람의 결정이다.
-                    variant={index === 0 && action.kind !== 'unstart' ? (action.pass ? 'turn' : 'primary') : 'default'}
-                    disabled={busy}
-                    onClick={() =>
-                      void send(
-                        // 시작할 때는 저장하지 않은 입력도 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
-                        () => api.updateTask(task, action.kind === 'start' ? { ...changesOf(task, draft), ...changeOf(action) } : changeOf(action)),
-                        actionText.done(action, task.title),
-                      )
-                    }
-                  >
-                    {actionText.label(action)}
-                  </Button>
-                ))}
-              </div>
-            ) : null
-          }
-        >
-          <Tag tone={STATUS_TONE[task.status] ?? 'neutral'}>{t(`status.${task.status}` as MessageKey)}</Tag>
-        </PageHead>
+        {narrow ? (
+          <>
+            {/* 좁은 화면: 읽는 글이 먼저 오도록 제목 아래 한 줄에 상태, 지금 단계, 책임자, 마감, 우선순위만 둔다. 고치는 입력은 아래 줄의 창에 있다. */}
+            <PageHead title={task.title} />
+            <PageFacts>
+              {statusTag}
+              {currentStep === null ? null : <span>{t('task.step.at', { step: stepName(currentStep), at: task.stepPosition!, total: task.steps.length })}</span>}
+              <Who name={task.owner?.displayName ?? null} none={t('task.owner.none')} />
+              <Due task={task} today={today} />
+              <PriorityLabel priority={task.priority}>{t(`priority.${task.priority}` as MessageKey)}</PriorityLabel>
+            </PageFacts>
+          </>
+        ) : (
+          <PageHead
+            title={task.title}
+            actions={
+              actions.length > 0 ? (
+                <div className="flex flex-wrap justify-end gap-2" role="group" aria-label={t('task.status.label')}>
+                  {actionButtons}
+                </div>
+              ) : null
+            }
+          >
+            {statusTag}
+          </PageHead>
+        )}
         {task.createdBy === null && task.parent === null ? null : (
           <Text tone="faint" size="xs" block>
             {task.createdBy === null ? null : t('task.meta', { name: task.createdBy.displayName, date: date(task.createdAt) })}
@@ -315,307 +642,112 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       )}
       {waitsForSubtasks ? <Note>{t('reason.task.subtasks_open')}</Note> : null}
 
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-        <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
-          <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
-            {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
-            <Flow key={task.id} task={task} />
-          </Panel>
+      {narrow ? (
+        <>
+          {/* 옆으로 밀지 않는 한 줄의 흐름. 다른 업무로 넘어가면 고른 단계를 잊는다. */}
+          <Flow key={task.id} task={task} line />
 
-          <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />
+          <Tabs<NarrowKey> id={tabId} label={t('task.tabs.label')} items={narrowTabs} active={narrowActive} onChange={pickNarrow} />
 
-          <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
-            <form id={formId} onSubmit={(event) => void save(event)} noValidate>
-              <Panel
-                id="task-detail-title"
-                title={t('task.section.detail')}
-                // 평소에는 읽는 화면이다. 고칠 때만 입력란으로 바꾼다.
-                action={
-                  editing || !(editable || requesting) ? null : (
-                    <Button size="xs" disabled={busy} onClick={() => setEditing(true)}>
-                      {t(requesting ? 'requests.start' : 'task.edit')}
-                    </Button>
-                  )
-                }
-              >
-                {editing ? (
-                  <div className="flex flex-col gap-5">
-                    <Field label={t('task.field.title')} htmlFor={ids.title}>
-                      <Input id={ids.title} value={draft.title} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => set('title', event.target.value)} />
-                    </Field>
-                    {(['goal', 'criteria'] as const).map((field) => (
-                      <Field key={field} label={t(`task.field.${field}`)} htmlFor={ids[field]} hint={t(`task.field.${field}.hint`)}>
-                        {/* 입력란은 글 길이에 맞춰 늘어난다. 안에서 따로 스크롤하지 않는다. */}
-                        <Textarea
-                          id={ids[field]}
-                          rows={Math.min(40, Math.max(4, draft[field].split('\n').length + 1))}
-                          value={draft[field]}
-                          maxLength={10000}
-                          disabled={busy}
-                          onChange={(event) => set(field, event.target.value)}
-                        />
-                      </Field>
-                    ))}
-                    {requesting ? requestNoteField : null}
-                    <div className="flex gap-2">
-                      <Button
-                        disabled={busy}
-                        onClick={() => {
-                          setDraft(draftOf(task));
-                          setEditing(false);
-                        }}
-                      >
-                        {t('confirm.cancel')}
-                      </Button>
-                      {requesting ? (
-                        requestSendButton
-                      ) : (
-                        <Button type="submit" disabled={busy}>
-                          {t('task.save')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-6">
-                    {(['goal', 'criteria'] as const).map((field) => (
-                      <Part key={field} id={`${ids[field]}-read`} title={t(`task.field.${field}`)}>
-                        <Prose text={task[field]} empty={t(`task.field.${field}.empty`)} />
-                      </Part>
-                    ))}
-                  </div>
-                )}
-              </Panel>
-            </form>
+          <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
+            {detailPanel}
+          </div>
+          <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
+            {resultPanel}
+          </div>
+          <div id={`${tabId}-related-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-related`} hidden={narrowActive !== 'related'}>
+            {subPanel}
+            {linksPanel}
+          </div>
+          <div id={`${tabId}-log-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-log`} hidden={narrowActive !== 'log'}>
+            {requestsPanel}
+            {historyPanel}
           </div>
 
-          <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>
-            {task.parentId === null ? (
-              <Panel
-                id="task-sub-title"
-                title={t('task.subtasks.title')}
-                note={task.children.length === 0 ? null : `${subtasksDone}/${task.subtasks.total}`}
-                footer={editable ? <QuickAdd projectId={project.id} parentId={task.id} onAdded={() => void reload()} /> : null}
-                flush
-              >
-                {task.children.length === 0 ? (
-                  <EmptyNote>{t('task.subtasks.empty')}</EmptyNote>
-                ) : (
-                  <Rows>
-                    {task.children.map((child) => (
-                      <Row key={child.id} href={`/projects/${project.id}/tasks/${child.id}`} onNavigate={onLinkClick} title={child.title} sub={t(`status.${child.status}` as MessageKey)}>
-                        <Who name={child.owner?.displayName ?? null} none={t('task.owner.none')} />
-                        <Text tone="faint" size="xs">
-                          <Due task={child} today={today} />
-                        </Text>
-                      </Row>
-                    ))}
-                  </Rows>
-                )}
-              </Panel>
-            ) : null}
-          </div>
-
-          <div id={`${tabId}-links-panel`} role="tabpanel" aria-labelledby={`${tabId}-links`} hidden={active !== 'links'}>
-            <Links
-              task={task}
-              editable={editable}
-              busy={busy}
-              onLink={(predecessorId) => void send(() => api.linkTask(task, predecessorId), t('task.links.added'))}
-              onUnlink={(predecessor) => void send(() => api.unlinkTask(task, predecessor.id), t('task.links.removed', { title: predecessor.title }))}
-            />
-          </div>
-
-          <div id={`${tabId}-requests-panel`} role="tabpanel" aria-labelledby={`${tabId}-requests`} hidden={active !== 'requests'}>
-            <ChangeRequests
-              task={task}
-              busy={busy}
-              onDecide={(request, approve, note) => {
-                // 처리한 결과를 그 자리에서 볼 수 있게 이 탭에 머문다.
-                setTab('requests');
-                void send(() => api.decideChange(request.id, approve, note), t(approve ? 'requests.approved' : 'requests.rejected'));
-              }}
-              onCancel={(request) => void send(() => api.cancelChange(request.id), t('requests.canceled'))}
-            />
-          </div>
-
-          <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
-            <Panel
-              id="task-result-title"
-              title={t('task.field.result')}
-              action={
-                editingResult || !editable ? null : (
-                  <Button size="xs" disabled={busy} onClick={() => setEditingResult(true)}>
-                    {t(task.result.trim() === '' ? 'task.result.write' : 'task.edit')}
-                  </Button>
-                )
-              }
-              footer={
-                task.files.length === 0 && !task.canAttach ? null : (
-                  <Shots
-                    task={task}
-                    busy={busy}
-                    onAdd={(files) =>
-                      void send(async () => {
-                        // 한 장씩 차례로 올린다. 하나가 거절되면 거기서 멈추고 이유를 알린다.
-                        for (const file of files) await api.addFile(task.id, file);
-                      }, t('shots.added', { count: files.length }))
-                    }
-                    onRemove={(file) => void send(() => api.removeFile(file.id), t('shots.removed', { name: file.name }))}
-                    onReject={(reason) => toast(t(reason === 'type' ? 'reason.file.type_not_allowed' : 'reason.file.too_large'))}
-                  />
-                )
-              }
-            >
-              {editingResult ? (
-                <form
-                  className="flex flex-col gap-3"
-                  noValidate
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (draft.result === task.result) {
-                      setEditingResult(false);
-                      return;
-                    }
-                    void send(() => api.updateTask(task, { result: draft.result }), t('task.saved')).then((ok) => (ok ? setEditingResult(false) : undefined));
-                  }}
-                >
-                  {/* 입력란은 글 길이에 맞춰 늘어난다. 줄과 칸을 맞춰 적기 쉽게 글자 폭이 같은 글꼴을 쓴다. */}
-                  <Textarea
-                    id={ids.result}
-                    code
-                    aria-label={t('task.field.result')}
-                    rows={Math.min(40, Math.max(8, draft.result.split('\n').length + 1))}
-                    value={draft.result}
-                    maxLength={20000}
-                    disabled={busy}
-                    onChange={(event) => set('result', event.target.value)}
-                  />
-                  <Text tone="faint" size="xs" block>
-                    {t('task.field.result.hint')}
-                  </Text>
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={() => {
-                        set('result', task.result);
-                        setEditingResult(false);
-                      }}
-                    >
-                      {t('confirm.cancel')}
-                    </Button>
-                    <Button type="submit" disabled={busy}>
-                      {t('task.save')}
-                    </Button>
-                  </div>
-                </form>
-              ) : (
-                <Prose text={task.result} empty={t('task.field.result.empty')} heading="h3" />
-              )}
-            </Panel>
-          </div>
-
-          <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
-            <History history={task.history} />
-          </div>
-        </div>
-
-        {/* 좁은 화면에서는 값 한 줄만 흐름도 위에 보여 주다가 누르면 입력란을 펼친다. 넓은 화면에서는 오른쪽에 늘 펼쳐 둔다. */}
-        <aside className="order-first min-w-0 lg:sticky lg:top-4 lg:order-none lg:w-aside lg:flex-none" aria-label={t('task.side.label')}>
-          <Fold
-            id="task-plan-title"
-            title={t('task.section.plan')}
-            facts={
-              <>
-                <span>{task.owner?.displayName ?? t('task.owner.none')}</span>
-                {late ? (
-                  <Text tone="stop" strong>
-                    {t('task.due.on', { date: date(task.due!) })}
-                  </Text>
-                ) : (
-                  <span>{task.due === null ? t('task.due.none') : t('task.due.on', { date: date(task.due) })}</span>
-                )}
-                <span>{t(`priority.${task.priority}` as MessageKey)}</span>
-              </>
-            }
-            footer={
-              task.canManage ? (
-                <div className="flex flex-wrap gap-2">
-                  {open && task.hold === null ? (
-                    <Button disabled={busy} onClick={() => setReasonFor('hold')}>
-                      {t('task.hold')}
-                    </Button>
-                  ) : null}
-                  {open && task.hold !== null ? (
-                    <Button disabled={busy} onClick={() => void send(() => api.unholdTask(task), t('task.unheld'))}>
-                      {t('task.unhold')}
-                    </Button>
-                  ) : null}
-                  <Button variant="quietDanger" disabled={busy} onClick={() => void remove()}>
-                    {t('task.delete')}
-                  </Button>
-                  {open ? (
-                    <Button variant="quietDanger" disabled={busy} onClick={() => setReasonFor('cancel')}>
-                      {t('task.cancel')}
-                    </Button>
-                  ) : (
-                    <Button disabled={busy} onClick={() => setReasonFor('reopen')}>
-                      {t('task.reopen')}
-                    </Button>
-                  )}
-                </div>
-              ) : null
+          {/* 지금 할 일은 화면 아래에 붙어 있다. 세부 정보와 덜 쓰는 동작은 … 단추로 여는 창에 있다. */}
+          <ActionBar
+            label={t('task.bar.label')}
+            lead={
+              actions.length === 0 ? undefined : (
+                <IconButton label={t('task.more')} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}>
+                  <Ellipsis className="size-4" aria-hidden="true" />
+                </IconButton>
+              )
             }
           >
-            <div className="flex flex-col gap-4">
-              <Field label={t('task.field.owner')} htmlFor={ids.owner}>
-                <Select id={ids.owner} value={draft.ownerId} disabled={locked} onChange={(event) => set('ownerId', event.target.value)}>
-                  <option value="">{t('task.owner.none')}</option>
-                  {owners.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.displayName}
-                    </option>
-                  ))}
-                  {/* 프로젝트를 떠난 사람이 책임자로 남아 있으면 그 이름도 보여 준다. */}
-                  {task.owner !== null && !owners.some((member) => member.id === task.owner!.id) ? <option value={task.owner.id}>{task.owner.displayName}</option> : null}
-                </Select>
-              </Field>
-              <Field label={t('task.field.priority')} htmlFor={ids.priority}>
-                <Select id={ids.priority} value={draft.priority} disabled={locked} onChange={(event) => set('priority', event.target.value as Priority)}>
-                  {PRIORITIES.map((priority) => (
-                    <option key={priority} value={priority}>
-                      {t(`priority.${priority}` as MessageKey)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={t('task.field.start')} htmlFor={ids.start}>
-                <Input id={ids.start} type="date" value={draft.start} max={draft.due === '' ? undefined : draft.due} disabled={locked} onChange={(event) => set('start', event.target.value)} />
-              </Field>
-              <Field label={t('task.field.due')} htmlFor={ids.due}>
-                <Input id={ids.due} type="date" value={draft.due} min={draft.start === '' ? undefined : draft.start} disabled={locked} onChange={(event) => set('due', event.target.value)} />
-              </Field>
-              <Checkbox checked={draft.reviewRequired} disabled={locked || requesting} hint={t('task.field.review.hint')} onChange={(event) => set('reviewRequired', event.target.checked)}>
-                {t('task.field.review')}
-              </Checkbox>
-              <Checkbox checked={draft.docsRequired} disabled={locked || requesting} hint={t('task.field.docs.hint')} onChange={(event) => set('docsRequired', event.target.checked)}>
-                {t('task.field.docs')}
-              </Checkbox>
-              {editable ? (
-                <Button type="submit" form={formId} disabled={busy}>
-                  {t('task.save')}
-                </Button>
-              ) : null}
-              {/* 내용을 고치는 중에는 이유와 보내기 단추를 내용 쪽에 둔다. 좁은 화면에서는 이 칸이 접혀 있다. */}
-              {requesting && !editing ? (
-                <>
-                  {requestNoteField}
-                  {requestSendButton}
-                </>
-              ) : null}
+            {actions.length === 0 ? (
+              <Button aria-label={t('task.more')} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}>
+                <Ellipsis className="size-4 flex-none" aria-hidden="true" />
+                {t('task.section.plan')}
+              </Button>
+            ) : (
+              actionButtons
+            )}
+          </ActionBar>
+          <Sheet open={more} title={t('task.section.plan')} close={t('sheet.close')} footer={planActions} onClose={() => setMore(false)}>
+            {planFields}
+          </Sheet>
+        </>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+          <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
+            <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
+              {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
+              <Flow key={task.id} task={task} />
+            </Panel>
+
+            <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />
+
+            <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
+              {detailPanel}
             </div>
-          </Fold>
-        </aside>
-      </div>
+
+            <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>
+              {subPanel}
+            </div>
+
+            <div id={`${tabId}-links-panel`} role="tabpanel" aria-labelledby={`${tabId}-links`} hidden={active !== 'links'}>
+              {linksPanel}
+            </div>
+
+            <div id={`${tabId}-requests-panel`} role="tabpanel" aria-labelledby={`${tabId}-requests`} hidden={active !== 'requests'}>
+              {requestsPanel}
+            </div>
+
+            <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
+              {resultPanel}
+            </div>
+
+            <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
+              {historyPanel}
+            </div>
+          </div>
+
+          {/* 넓은 화면에서는 오른쪽에 늘 펼쳐 둔다. 중간 폭에서는 값 한 줄만 흐름도 위에 보여 주다가 누르면 입력란을 펼친다. */}
+          <aside className="order-first min-w-0 lg:sticky lg:top-4 lg:order-none lg:w-aside lg:flex-none" aria-label={t('task.side.label')}>
+            <Fold
+              id="task-plan-title"
+              title={t('task.section.plan')}
+              facts={
+                <>
+                  <span>{task.owner?.displayName ?? t('task.owner.none')}</span>
+                  {late ? (
+                    <Text tone="stop" strong>
+                      {t('task.due.on', { date: date(task.due!) })}
+                    </Text>
+                  ) : (
+                    <span>{task.due === null ? t('task.due.none') : t('task.due.on', { date: date(task.due) })}</span>
+                  )}
+                  <span>{t(`priority.${task.priority}` as MessageKey)}</span>
+                </>
+              }
+              footer={planActions}
+            >
+              {planFields}
+            </Fold>
+          </aside>
+        </div>
+      )}
 
       {reasonFor === null ? null : (
         <ReasonDialog

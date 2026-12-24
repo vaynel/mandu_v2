@@ -1,5 +1,6 @@
-import { Bell, BookOpen, Calendar, Clock, Columns3, Inbox, List, MoreHorizontal, Plus, Search, SquareKanban } from 'lucide-react';
+import { Bell, BookOpen, Calendar, Clock, Columns3, Ellipsis, Inbox, List, MoreHorizontal, Plus, Search, SquareKanban } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { ActionBar } from '../ui/ActionBar.js';
 import { AppFrame, FrameLink, FrameSearch } from '../ui/AppFrame.js';
 import { Avatar, Who } from '../ui/Avatar.js';
 import { Brand, BrandMark } from '../ui/Brand.js';
@@ -10,19 +11,20 @@ import { Code } from '../ui/Code.js';
 import { Count } from '../ui/Count.js';
 import { Dialog } from '../ui/Dialog.js';
 import { Field } from '../ui/Field.js';
-import { FilterBar, FilterSelect, FilterToggle } from '../ui/Filter.js';
+import { FilterBar, FilterButton, FilterChoices, FilterSelect, FilterToggle } from '../ui/Filter.js';
 import { IconButton } from '../ui/IconButton.js';
 import { Input, Select, Textarea } from '../ui/Input.js';
 import { Menu, MenuItem } from '../ui/Menu.js';
 import { NavTree } from '../ui/NavTree.js';
 import { EmptyNote, Note } from '../ui/Note.js';
 import { CenterPage, Page } from '../ui/Page.js';
-import { PageHead } from '../ui/PageHead.js';
+import { PageFacts, PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
 import { Popover } from '../ui/Popover.js';
-import { PriorityDot } from '../ui/PriorityDot.js';
+import { PriorityDot, PriorityLabel } from '../ui/PriorityDot.js';
 import { Glyph, Row, Rows } from '../ui/Rows.js';
 import { Segmented } from '../ui/Segmented.js';
+import { Sheet } from '../ui/Sheet.js';
 import { type Status, StatusDot } from '../ui/StatusDot.js';
 import { Table, TableCell, TableRow } from '../ui/Table.js';
 import { Tabs } from '../ui/Tabs.js';
@@ -91,20 +93,81 @@ function TabsDemo({ id }: { id: string }) {
 function FilterDemo() {
   const [on, setOn] = useState<Status[]>(['active']);
   const [owner, setOwner] = useState('');
+  const [priority, setPriority] = useState('');
+  const picked = (owner === '' ? 0 : 1) + (priority === '' ? 0 : 1) + (on.length === 0 ? 0 : 1);
   return (
-    <FilterBar label="업무 필터">
-      <FilterSelect label="담당자" shown={owner === 'me' ? '나' : owner === 'none' ? '없음' : '전체'} active={owner !== ''} value={owner} onChange={(event) => setOwner(event.target.value)}>
-        <option value="">전체</option>
-        <option value="me">나</option>
-        <option value="none">없음</option>
-      </FilterSelect>
-      {STATUS_NAMES.slice(0, 4).map(([status, label]) => (
-        <FilterToggle key={status} pressed={on.includes(status)} onClick={() => setOn((now) => (now.includes(status) ? now.filter((item) => item !== status) : [...now, status]))}>
-          <StatusDot status={status} />
-          {label}
-        </FilterToggle>
-      ))}
-    </FilterBar>
+    <>
+      <FilterBar label="업무 필터">
+        <FilterSelect label="담당자" shown={owner === 'me' ? '나' : owner === 'none' ? '없음' : '전체'} active={owner !== ''} value={owner} onChange={(event) => setOwner(event.target.value)}>
+          <option value="">전체</option>
+          <option value="me">나</option>
+          <option value="none">없음</option>
+        </FilterSelect>
+        {STATUS_NAMES.slice(0, 4).map(([status, label]) => (
+          <FilterToggle key={status} pressed={on.includes(status)} onClick={() => setOn((now) => (now.includes(status) ? now.filter((item) => item !== status) : [...now, status]))}>
+            <StatusDot status={status} />
+            {label}
+          </FilterToggle>
+        ))}
+      </FilterBar>
+      <Line label="좁은 화면: 필터 창을 여는 단추. 켜진 필터의 수를 보인다">
+        <FilterButton label="필터" name="필터" count={0} />
+        <FilterButton label="필터" name={`필터, ${picked}개 켜짐`} count={picked} />
+      </Line>
+      <FilterChoices label="필터 창 안의 묶음: 우선순위">
+        {[
+          ['', '전체'],
+          ['urgent', '긴급'],
+          ['high', '높음'],
+        ].map(([value, label]) => (
+          <FilterToggle key={value} pressed={priority === value} onClick={() => setPriority(value!)}>
+            {label}
+          </FilterToggle>
+        ))}
+      </FilterChoices>
+    </>
+  );
+}
+
+function SheetDemo() {
+  const [open, setOpen] = useState(false);
+  const [due, setDue] = useState('');
+  return (
+    <>
+      <Button aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        창 열기
+      </Button>
+      <Sheet
+        open={open}
+        title="필터"
+        close="닫기"
+        status={due === '' ? '12건 중 12건' : '12건 중 2건'}
+        spread
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <Button variant="quiet" size="lg" onClick={() => setDue('')}>
+              모두 지우기
+            </Button>
+            <Button variant="primary" size="lg" onClick={() => setOpen(false)}>
+              {due === '' ? 12 : 2}건 보기
+            </Button>
+          </>
+        }
+      >
+        <FilterChoices label="마감">
+          {[
+            ['', '전체'],
+            ['late', '지연'],
+            ['today', '오늘'],
+          ].map(([value, label]) => (
+            <FilterToggle key={value} pressed={due === value} onClick={() => setDue(value!)}>
+              {label}
+            </FilterToggle>
+          ))}
+        </FilterChoices>
+      </Sheet>
+    </>
   );
 }
 
@@ -273,7 +336,7 @@ export function Elements() {
         )}
       </Specimen>
 
-      <Specimen name="Filter" title="필터" note="필터 줄의 요소는 모두 같은 모양이다. 켜진 것은 색을 뒤집어 보인다. 좁은 화면에서는 줄을 바꾸지 않고 옆으로 민다.">
+      <Specimen name="Filter" title="필터" note="필터 줄의 요소는 모두 같은 모양이다. 켜진 것은 색을 뒤집어 보인다. 업무 화면은 좁은 화면에서 필터 줄 대신 단추 하나를 두고, 아래에서 올라오는 창에서 고른다.">
         {() => <FilterDemo />}
       </Specimen>
 
@@ -309,9 +372,9 @@ export function Elements() {
         )}
       </Specimen>
 
-      <Specimen name="Count" title="개수" note="목록의 개수. 사람이 확인할 것의 개수는 주황이다. 가라앉은 바탕 위에서는 옅은 바탕을 깐다.">
+      <Specimen name="Count" title="개수" note="목록의 개수. 사람이 확인할 것의 개수는 주황이다. 가라앉은 바탕 위에서는 옅은 바탕을 깐다. 켜진 것의 수는 색을 뒤집은 원에 적는다.">
         {() => (
-          <Line label="보통, 사람 차례, 가라앉은 바탕 위">
+          <Line label="보통, 사람 차례, 가라앉은 바탕 위, 켜진 것의 수">
             <span className="flex items-center gap-1.5 text-sm text-text">
               할 일 <Count value={12} />
             </span>
@@ -320,6 +383,9 @@ export function Elements() {
             </span>
             <span className="flex items-center gap-1.5 text-sm text-text">
               위쪽 줄 <Count value={3} pill />
+            </span>
+            <span className="flex items-center gap-1.5 text-sm text-text">
+              켜진 필터 <Count value={2} on />
             </span>
           </Line>
         )}
@@ -432,6 +498,14 @@ export function Elements() {
         )}
       </Specimen>
 
+      <Specimen name="Sheet" title="아래에서 올라오는 창" note="좁은 화면에서 고를 것과 단추를 엄지가 닿는 아래쪽에 둔다. Esc, 닫기 단추, 창 바깥을 누르면 닫히고 연 단추로 포커스가 돌아간다.">
+        {() => (
+          <Line label="눌러서 열기">
+            <SheetDemo />
+          </Line>
+        )}
+      </Specimen>
+
       <Specimen name="Menu" title="메뉴" note="단추 아래에 뜨는 목록. 고른 것에는 표시가 붙는다.">
         {(mode) => (
           <Line label="눌러서 열기">
@@ -450,9 +524,56 @@ export function Elements() {
 
       <Specimen name="PageHead" title="화면 제목 줄" note="모든 화면이 같은 자리에 두는 줄: 큰 제목, 보기 전환, 오른쪽 끝의 주요 동작.">
         {() => (
-          <PageHead title="업무" actions={<Button variant="primary">업무 등록</Button>}>
-            <Tag>48건</Tag>
-          </PageHead>
+          <>
+            <PageHead title="업무" actions={<Button variant="primary">업무 등록</Button>}>
+              <Tag>48건</Tag>
+            </PageHead>
+            <Line label="좁은 화면의 업무 상세: 제목 아래의 값 한 줄">
+              <div className="flex w-full flex-col gap-2">
+                <PageHead title="결제 화면의 오류 문구 고치기" />
+                <PageFacts>
+                  <Tag tone="turn">리뷰 중</Tag>
+                  <span>코드 리뷰 4/7</span>
+                  <Who name="앨리스" none="미배정" />
+                  <span>오늘 마감</span>
+                  <PriorityLabel priority="high">높음</PriorityLabel>
+                </PageFacts>
+              </div>
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="ActionBar" title="아래에 붙는 동작 줄" note="좁은 화면에서 지금 할 일을 화면 아래에 붙여 둔다. 주 동작이 오른쪽 끝에 오고, 덜 쓰는 것은 왼쪽 끝의 단추로 연다.">
+        {() => (
+          <>
+            <Line label="판단 단계: 통과와 되돌리기">
+              <div className="w-full">
+                <ActionBar
+                  embedded
+                  label="이 단계에서 할 일"
+                  lead={
+                    <IconButton label="세부 정보와 다른 동작">
+                      <Ellipsis className="size-4" aria-hidden="true" />
+                    </IconButton>
+                  }
+                >
+                  <Button variant="turn">통과: 문서화</Button>
+                  <Button>수정 요청</Button>
+                </ActionBar>
+              </div>
+            </Line>
+            <Line label="할 수 있는 동작이 없을 때">
+              <div className="w-full">
+                <ActionBar embedded label="이 단계에서 할 일">
+                  <Button>
+                    <Ellipsis className="size-4 flex-none" aria-hidden="true" />
+                    세부 정보
+                  </Button>
+                </ActionBar>
+              </div>
+            </Line>
+          </>
         )}
       </Specimen>
 

@@ -1,5 +1,7 @@
-import { ChevronDown, Search } from 'lucide-react';
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { ChevronDown, Search, SlidersHorizontal } from 'lucide-react';
+import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useId } from 'react';
+import { Button } from './Button.js';
+import { Count } from './Count.js';
 import { cx, focusClass, touchAreaClass } from './cx.js';
 
 const chipClass = 'inline-flex h-ctl-sm flex-none items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap shadow-line-strong transition-colors duration-150 ease-out';
@@ -66,6 +68,35 @@ export function FilterBar({ label, children }: { label?: string; children: React
   return (
     <div className="flex items-center gap-2 overflow-x-auto p-1 pointer-coarse:py-2 sm:flex-wrap sm:overflow-visible" role={label === undefined ? undefined : 'group'} aria-label={label}>
       {children}
+    </div>
+  );
+}
+
+/**
+ * 필터를 고르는 창을 여는 단추. 좁은 화면에서 필터 줄 대신 검색 옆에 하나만 둔다. count는 켜진 필터의 수이며 0이면 보이지 않는다.
+ * name은 화면 읽기 프로그램이 읽는 이름이다("필터, 2개 켜짐"). 창이 떠 있는지는 aria-expanded로 알린다.
+ */
+export function FilterButton({ label, name, count, ...rest }: { label: string; name: string; count: number } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'style' | 'aria-label' | 'aria-haspopup' | 'children'>) {
+  return (
+    <Button size="sm" aria-label={name} aria-haspopup="dialog" {...rest}>
+      <SlidersHorizontal className="size-4 flex-none" aria-hidden="true" />
+      {label}
+      {count === 0 ? null : <Count value={count} on />}
+    </Button>
+  );
+}
+
+/** 필터 창 안의 한 묶음: 이름과 그 아래에 줄을 바꿔 가며 늘어놓은 고를 것들(FilterToggle). 누르는 영역이 겹치지 않게 줄 사이를 띄운다. */
+export function FilterChoices({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <span id={id} className="text-sm font-semibold text-text">
+        {label}
+      </span>
+      <div className="flex flex-wrap gap-x-2 gap-y-4 py-2" role="group" aria-labelledby={id}>
+        {children}
+      </div>
     </div>
   );
 }

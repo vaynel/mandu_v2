@@ -986,8 +986,10 @@ test('확인 창과 사유 창을 Esc나 취소로 닫으면 창을 연 단추�
   await expect(remove).toBeFocused();
   // 창은 화면 가장자리와 여백을 둔다.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('heading', { name: '세부 정보' }).click();
+  // 좁은 화면에서는 삭제 단추가 … 단추로 여는 창 안에 있다. 누르면 그 창이 닫히고 확인 창이 뜬다.
+  await page.getByRole('button', { name: '세부 정보와 다른 동작' }).click();
   await remove.click();
+  await expect(page.getByRole('dialog', { name: '세부 정보' })).toBeHidden();
   const narrow = (await confirm.boundingBox())!;
   expect(narrow.x).toBeGreaterThanOrEqual(16);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(390 - 16);
@@ -1041,9 +1043,11 @@ test('390px 손가락 기기에서 수정 요청하기를 누르면 보내기 �
   await expect(alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' })).toBeVisible();
 
   await bob.reload();
-  await bob.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' }).tap();
+  // 좁은 화면의 칸반은 고른 상태의 카드만 보인다. 진행 중에 업무가 없으면 할 일이 먼저 보인다.
+  await expect(bob.getByRole('tab', { name: '할 일, 1건' })).toHaveAttribute('aria-selected', 'true');
+  await bob.getByRole('tabpanel').getByRole('link', { name: '모바일에서 고칠 업무' }).tap();
   await bob.getByRole('button', { name: '수정 요청하기' }).tap();
-  // 세부 정보는 접혀 있어도, 이유를 적는 칸과 보내기 단추가 내용 아래에 보인다.
+  // 세부 정보는 창 안에 있어도, 이유를 적는 칸과 보내기 단추가 내용 아래에 보인다.
   const send = bob.getByRole('button', { name: '수정 요청 보내기' });
   await expect(send).toBeVisible();
   await bob.getByLabel('제목', { exact: true }).fill('모바일에서 고친 제목');
@@ -1051,14 +1055,15 @@ test('390px 손가락 기기에서 수정 요청하기를 누르면 보내기 �
   await send.tap();
   await expect(bob.getByRole('status')).toContainText('수정을 요청했습니다');
   await expect(bob.getByRole('region', { name: '수정 요청' })).toContainText('승인 대기');
-  // 보낸 뒤 열린 수정 요청 탭은 옆으로 미는 탭 줄 안에서 화면 안으로 들어와 있다.
-  await expect(bob.getByRole('tab', { name: /수정 요청/ })).toBeInViewport({ ratio: 0.95 });
+  // 보낸 뒤 열린 요청과 이력 탭(수정 요청을 담은 탭)은 화면 안에 있다.
+  await expect(bob.getByRole('tab', { name: /요청과 이력/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(bob.getByRole('tab', { name: /요청과 이력/ })).toBeInViewport({ ratio: 0.95 });
 
-  // 책임자 쪽: 처리할 요청이 있어 처음부터 열리는 수정 요청 탭도 모바일 폭에서 화면 안에 있다.
+  // 책임자 쪽: 처리할 요청이 있어 처음부터 열리는 요청과 이력 탭도 모바일 폭에서 화면 안에 있다.
   await alice.page.setViewportSize({ width: 390, height: 844 });
   await alice.page.reload();
-  await alice.page.getByRole('region', { name: '할 일' }).getByRole('link', { name: '모바일에서 고칠 업무' }).click();
-  const tab = alice.page.getByRole('tab', { name: /수정 요청/ });
+  await alice.page.getByRole('tabpanel').getByRole('link', { name: '모바일에서 고칠 업무' }).click();
+  const tab = alice.page.getByRole('tab', { name: /요청과 이력/ });
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   // 탭 줄의 아래 선과 겹치는 1px을 빼고 모두 보인다.
   await expect(tab).toBeInViewport({ ratio: 0.95 });
@@ -1169,9 +1174,9 @@ test('끝난 지 오래된 업무는 접어 두고, 상태를 골라 볼 수 있
   const bottom = await page.getByRole('region', { name: '할 일' }).evaluate((node) => Math.round(node.getBoundingClientRect().bottom));
   expect(bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
   await expect(page.getByRole('region', { name: '할 일' }).getByTestId('column-cards')).toHaveCSS('overflow-y', 'auto');
-  // 좁은 화면에서는 열 안 스크롤을 두지 않고 화면 전체를 민다.
+  // 좁은 화면에서는 고른 상태의 카드만 쌓고, 그 안에서 스크롤하지 않고 화면 전체를 민다.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('region', { name: '할 일' }).getByTestId('column-cards')).toHaveCSS('overflow-y', 'visible');
+  await expect(page.getByRole('tabpanel').and(page.getByTestId('column-cards'))).toHaveCSS('overflow-y', 'visible');
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(errors).toEqual([]);
 });
@@ -1500,7 +1505,8 @@ test('390px 손가락 기기에서 내 결정함의 줄을 눌러 리뷰를 통�
   await expect(requests.getByRole('link')).toHaveCount(1);
   await expect(reviews).toHaveCount(0);
   await requests.getByRole('link', { name: /세션 만료 개편/ }).tap();
-  await expect(page.getByRole('tab', { name: /수정 요청/ })).toHaveAttribute('aria-selected', 'true');
+  // 좁은 화면에서는 수정 요청이 요청과 이력 탭에 있다.
+  await expect(page.getByRole('tab', { name: /요청과 이력/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: '승인하고 반영' }).tap();
   await expect(page.getByRole('status')).toContainText('요청을 승인해 업무에 반영했습니다');
   // 처리할 것이 없으면 숫자가 없다.
@@ -1542,4 +1548,272 @@ test('내가 올린 수정 요청은 내 결정함의 답을 기다리는 묶음
   expect(desk.errors).toEqual([]);
   await desk.context.close();
   await Promise.all([lead, dave].map((who) => who.api.dispose()));
+});
+
+/* 모바일(390px 손가락 기기)의 업무 화면과 업무 상세. 넓은 화면과 같은 자료, 같은 기능을 다른 구성으로 보인다. */
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+/** 업무를 시작해 진행 중으로 둔다. */
+async function seedStarted(who: InboxPerson, task: SeededTask): Promise<void> {
+  const response = await who.api.patch(`/api/v1/tasks/${task.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params: { status: 'active' } } });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+test('390px 손가락 기기의 칸반은 상태를 골라 그 카드만 보고, 필터는 아래에서 올라오는 창에서 고르며, 카드 메뉴로 상태를 옮긴다', async ({ browser }) => {
+  const [lead, carol] = await Promise.all([inboxPerson('팀장'), inboxPerson('캐럴')]);
+  const project = await addProject(owner, unique('모바일 칸반'), lead.user.id, { [carol.user.id]: 'member' });
+  await seedTask(lead, project.publicId, { title: '할 일 가', ownerId: lead.user.publicId, priority: 'high' });
+  await seedTask(lead, project.publicId, { title: '할 일 나', ownerId: carol.user.publicId });
+  await seedStarted(carol, await seedTask(lead, project.publicId, { title: '진행 중 다', ownerId: carol.user.publicId }));
+  await seedReview(carol, await seedTask(lead, project.publicId, { title: '리뷰 중 라', ownerId: carol.user.publicId, reviewRequired: true }));
+
+  const phone = await inboxPage(browser, lead, PHONE);
+  const { page } = phone;
+  await page.goto(`/projects/${project.publicId}`);
+  const tabs = page.getByRole('tablist', { name: '볼 상태' });
+  const cards = page.getByRole('tabpanel').getByRole('link');
+  // 상태를 고르는 줄: 네 상태가 개수와 함께 있고 이름으로도 개수를 읽는다. 고르지 않았으면 업무가 있는 진행 중이 먼저 보인다.
+  await expect(tabs.getByRole('tab')).toHaveText(['할 일2', '진행 중1', '리뷰 중1', '완료0']);
+  await expect(tabs.getByRole('tab', { name: '진행 중, 1건' })).toHaveAttribute('aria-selected', 'true');
+  await expect(cards).toHaveText(['진행 중 다']);
+  for (const tab of await tabs.getByRole('tab').all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // 열을 옆으로 미는 칸반과 필터 줄은 없다.
+  await expect(page.getByRole('region', { name: '할 일' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: '담당자' })).toHaveCount(0);
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(await page.evaluate("document.querySelector('main').scrollWidth")).toBeLessThanOrEqual(390);
+
+  // 상태를 고르면 그 상태의 카드만 보이고, 주소에 남아 새로 고쳐도 유지된다.
+  await tabs.getByRole('tab', { name: '할 일, 2건' }).tap();
+  await expect(cards).toHaveText(['할 일 가', '할 일 나']);
+  await expect(page).toHaveURL(/[?&]col=todo/);
+  await page.reload();
+  await expect(tabs.getByRole('tab', { name: '할 일, 2건' })).toHaveAttribute('aria-selected', 'true');
+  await expect(cards).toHaveText(['할 일 가', '할 일 나']);
+  // 카드가 없는 상태에는 없다고 알린다.
+  await tabs.getByRole('tab', { name: '완료, 0건' }).tap();
+  await expect(page.getByRole('tabpanel')).toHaveText('완료 업무가 없습니다');
+  await tabs.getByRole('tab', { name: '할 일, 2건' }).tap();
+
+  // 필터 창: 누르는 즉시 적용되고, 창의 단추와 화면 읽기 프로그램에 결과의 수가 보인다.
+  const filter = page.getByRole('button', { name: /^필터/ });
+  await expect(filter).toHaveAccessibleName('필터');
+  await filter.tap();
+  const sheet = page.getByRole('dialog', { name: '필터' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('group', { name: '담당자' }).getByRole('button', { name: lead.user.displayName }).tap();
+  await expect(sheet.getByRole('button', { name: '1건 보기' })).toBeVisible();
+  await expect(sheet.getByRole('status')).toHaveText('4건 중 1건');
+  await expect(page.locator('[data-testid=column-cards] a')).toHaveText(['할 일 가']);
+  // 창 아래의 단추는 화면 안에 있다.
+  await expect(sheet.getByRole('button', { name: '1건 보기' })).toBeInViewport({ ratio: 1 });
+  await sheet.getByRole('button', { name: '1건 보기' }).tap();
+  await expect(sheet).toBeHidden();
+  // 닫으면 포커스가 필터 단추로 돌아가고, 단추에 켜진 필터의 수가 보인다.
+  await expect(filter).toBeFocused();
+  await expect(filter).toHaveAccessibleName('필터, 1개 켜짐');
+  await expect(filter).toContainText('1');
+  await expect(tabs.getByRole('tab')).toHaveText(['할 일1', '진행 중0', '리뷰 중0', '완료0']);
+  await expect(page).toHaveURL(/col=todo/);
+  // 모두 지우고 Esc로 닫아도 포커스가 돌아간다.
+  await filter.tap();
+  await sheet.getByRole('button', { name: '모두 지우기' }).tap();
+  await expect(sheet.getByRole('button', { name: '4건 보기' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(filter).toBeFocused();
+  await expect(filter).toHaveAccessibleName('필터');
+
+  // 목록 보기도 같은 필터 단추와 창을 쓴다. 상태는 창에서 고른다.
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '목록' }).tap();
+  await expect(page.getByRole('table')).toBeVisible();
+  await filter.tap();
+  await sheet.getByRole('group', { name: '상태' }).getByRole('button', { name: '리뷰 중' }).tap();
+  await sheet.getByRole('button', { name: '1건 보기' }).tap();
+  await expect(page.getByRole('table').getByRole('link')).toHaveText(['리뷰 중 라']);
+  await expect(page.getByRole('main').getByRole('status').filter({ hasText: '4건 중 1건' })).toBeVisible();
+  await filter.tap();
+  await sheet.getByRole('button', { name: '모두 지우기' }).tap();
+  await sheet.getByRole('button', { name: '닫기' }).tap();
+  await page.getByRole('navigation', { name: '보기 전환' }).getByRole('link', { name: '칸반' }).tap();
+
+  // 열이 하나만 보이므로 카드의 메뉴로 상태를 옮긴다. 옮긴 카드는 옮겨 간 상태에 있다.
+  await expect(tabs.getByRole('tab', { name: '할 일, 2건' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: '할 일 가 상태 바꾸기' }).tap();
+  await page.getByRole('menuitem', { name: '시작' }).tap();
+  await expect(page.getByRole('status').filter({ hasText: '할 일 가: 시작했습니다' })).toBeVisible();
+  await expect(cards).toHaveText(['할 일 나']);
+  await tabs.getByRole('tab', { name: '진행 중, 2건' }).tap();
+  await expect(cards.filter({ hasText: '할 일 가' })).toHaveCount(1);
+  // 좌우 화살표로 상태를 옮긴다.
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: '리뷰 중, 1건' })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab', { name: '리뷰 중, 1건' })).toBeFocused();
+  await expect(cards).toHaveText(['리뷰 중 라']);
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+  await Promise.all([lead, carol].map((who) => who.api.dispose()));
+});
+
+test('390px 손가락 기기의 업무 상세는 화면 아래에 붙은 단추로 단계를 넘기고, 리뷰어가 되돌리고 통과시킨다', async ({ browser }) => {
+  const [lead, carol] = await Promise.all([inboxPerson('팀장'), inboxPerson('캐럴')]);
+  const project = await addProject(owner, unique('모바일 상세'), lead.user.id, { [carol.user.id]: 'member' });
+  const task = await seedTask(lead, project.publicId, { title: '아래 줄로 넘길 업무', ownerId: carol.user.publicId, reviewRequired: true });
+  const path = `/projects/${project.publicId}/tasks/${task.id}`;
+
+  const mine = await inboxPage(browser, carol, PHONE);
+  const page = mine.page;
+  await page.goto(path);
+  await expect(page.getByRole('heading', { name: '아래 줄로 넘길 업무', level: 1 })).toBeVisible();
+  const bar = page.getByRole('group', { name: '이 단계에서 할 일' });
+  const main = page.getByRole('main');
+  // 동작 단추는 제목 줄이 아니라 화면 아래에 붙은 줄에 있다. 내용이 짧아도 화면 맨 아래에 놓인다.
+  await expect(page.getByRole('group', { name: '상태' })).toHaveCount(0);
+  const box = (await bar.boundingBox())!;
+  expect(Math.round(box.y + box.height)).toBe(844);
+  expect(box.width).toBe(390);
+  await bar.getByRole('button', { name: '시작' }).tap();
+  await expect(page.getByRole('status')).toContainText('시작했습니다');
+  // 제목 아래 한 줄에 상태와 지금 단계가 보인다.
+  await expect(main.getByText('진행 중', { exact: true }).first()).toBeVisible();
+  await expect(main.getByText(/^요건 확정 1\/\d$/)).toBeVisible();
+  // 판단 단계에 닿을 때까지 다음 단계로 넘긴다.
+  for (let position = 2; position < 8; position += 1) {
+    const next = bar.getByRole('button', { name: /^다음 단계: / });
+    await next.tap();
+    await expect(main.getByText(new RegExp(` ${position}/\\d$`))).toBeVisible();
+    if ((await main.getByText('리뷰 중', { exact: true }).count()) > 0) break;
+  }
+  await expect(main.getByText('리뷰 중', { exact: true }).first()).toBeVisible();
+  // 책임자는 자기 업무를 통과시킬 수 없다. 할 수 있는 동작이 없으면 세부 정보 단추만 남는다.
+  await expect(bar.getByRole('button')).toHaveText(['세부 정보']);
+
+  // 리뷰어: 되돌리기는 짧게 적혀 있고 어디로 돌아가는지는 이름으로 읽힌다.
+  const theirs = await inboxPage(browser, lead, PHONE);
+  const review = theirs.page;
+  await review.goto(path);
+  const reviewBar = review.getByRole('group', { name: '이 단계에서 할 일' });
+  const back = reviewBar.getByRole('button', { name: /^수정 요청: .+ 되돌리기$/ });
+  await expect(back).toHaveText('수정 요청');
+  await expect(reviewBar.getByRole('button', { name: /^통과/ })).toBeVisible();
+  for (const button of await reviewBar.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // 긴 글을 내려 읽어도 줄은 화면 아래에 붙어 있다.
+  await review.getByRole('tab', { name: '작업 결과' }).tap();
+  await expect(reviewBar).toBeInViewport({ ratio: 1 });
+  await back.tap();
+  await expect(review.getByRole('status')).toContainText('단계로 되돌렸습니다');
+  await expect(review.getByRole('main').getByText('진행 중', { exact: true }).first()).toBeVisible();
+
+  // 책임자가 다시 넘기면 리뷰어가 통과시킨다.
+  await page.reload();
+  await bar.getByRole('button', { name: /^다음 단계: / }).tap();
+  await expect(main.getByText('리뷰 중', { exact: true }).first()).toBeVisible();
+  await review.reload();
+  await reviewBar.getByRole('button', { name: /^통과/ }).tap();
+  await expect(review.getByRole('status')).toContainText('아래 줄로 넘길 업무');
+  await expect(reviewBar.getByRole('button', { name: /^통과/ })).toHaveCount(0);
+
+  // 한 줄 흐름: 옆으로 밀리지 않고, 단계를 누르면 정보가 아래에 펼쳐진다. 돌아가는 길은 글로 적혀 있다.
+  const flow = review.getByRole('region', { name: '업무 흐름' });
+  const gate = flow.getByRole('button', { name: /\(판단 단계\): 끝남$/ }).first();
+  expect((await gate.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await gate.tap();
+  await expect(gate).toHaveAttribute('aria-expanded', 'true');
+  const detail = flow.getByRole('region', { name: /단계 정보$/ });
+  await expect(detail).toContainText(/수정 요청이 나오면 .+ 단계로 돌아갑니다/);
+  await expect(detail.getByRole('listitem')).toHaveCount(2);
+  expect(await flow.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await gate.tap();
+  await expect(detail).toHaveCount(0);
+  expect(await review.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(await review.evaluate("document.querySelector('main').scrollWidth")).toBeLessThanOrEqual(390);
+  expect(mine.errors).toEqual([]);
+  expect(theirs.errors).toEqual([]);
+  await mine.context.close();
+  await theirs.context.close();
+  await Promise.all([lead, carol].map((who) => who.api.dispose()));
+});
+
+test('390px 손가락 기기의 업무 상세는 탭 넷으로 묶이고, 세부 정보는 … 단추로 여는 창에서 고쳐 저장한다', async ({ browser }) => {
+  const [lead, carol, dave] = await Promise.all([inboxPerson('팀장'), inboxPerson('캐럴'), inboxPerson('데이브')]);
+  const project = await addProject(owner, unique('모바일 탭'), lead.user.id, { [carol.user.id]: 'member', [dave.user.id]: 'member' });
+  const task = await seedTask(lead, project.publicId, { title: '탭으로 나눠 볼 업무', ownerId: carol.user.publicId });
+  await seedTask(lead, project.publicId, { title: '딸린 하위 업무', parentId: task.id });
+  const after = await seedTask(lead, project.publicId, { title: '기다리는 후속 업무' });
+  expect((await write(lead.api, `/api/v1/tasks/${after.id}/predecessors`, { taskId: task.id }, { expectedVersion: after.version })).status()).toBe(200);
+  await seedRequest(dave, task, { title: '탭으로 나눠 보는 업무' });
+
+  const phone = await inboxPage(browser, lead, PHONE);
+  const { page } = phone;
+  await page.goto(`/projects/${project.publicId}/tasks/${task.id}`);
+  // 탭은 넷이다. 관련 업무에는 하위 업무와 선행과 후속의 수를, 요청과 이력에는 열린 수정 요청의 수를 적는다.
+  const tabs = page.getByRole('tablist', { name: '업무 내용 나눠 보기' }).getByRole('tab');
+  await expect(tabs).toHaveText(['내용', '작업 결과', '관련 업무2', '요청과 이력1']);
+  // 내가 처리할 수정 요청이 있으면 요청과 이력을 먼저 보인다. 수정 요청과 수정 이력이 함께 있다.
+  await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
+  const log = page.getByRole('tabpanel', { name: /요청과 이력/ });
+  await expect(log.getByRole('region', { name: '수정 요청' })).toContainText('탭으로 나눠 보는 업무');
+  await expect(log.getByRole('region', { name: '수정 이력' })).toBeVisible();
+  await expect(log.getByRole('button', { name: '승인하고 반영' })).toBeVisible();
+  // 관련 업무: 하위 업무와 선행과 후속이 함께 있다. 하위 업무는 여기서 한 줄로 등록한다.
+  await tabs.nth(2).tap();
+  const related = page.getByRole('tabpanel', { name: /관련 업무/ });
+  await expect(related.getByRole('region', { name: '하위 업무' }).getByRole('link', { name: /딸린 하위 업무/ })).toBeVisible();
+  await expect(related.getByRole('region', { name: '선행과 후속 업무' }).getByRole('link', { name: '기다리는 후속 업무' })).toBeVisible();
+  await expect(related.getByLabel('새 하위 업무 제목')).toBeVisible();
+  // 기다리는 것의 단추를 누르면 그것을 담은 탭이 열린다.
+  await tabs.nth(0).tap();
+  await expect(page.getByRole('tabpanel', { name: '내용' }).getByRole('region', { name: '내용' })).toBeVisible();
+  await page.getByRole('button', { name: '수정 요청 1건' }).tap();
+  await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
+  await tabs.nth(1).tap();
+  await expect(page.getByRole('tabpanel', { name: '작업 결과' }).getByRole('region', { name: '작업 결과' })).toBeVisible();
+
+  // 세부 정보의 입력은 화면에 펼쳐 두지 않고 … 단추로 여는 창에 있다.
+  await expect(page.getByRole('combobox', { name: '책임자' })).toHaveCount(0);
+  const bar = page.getByRole('group', { name: '이 단계에서 할 일' });
+  const more = bar.getByRole('button', { name: '세부 정보와 다른 동작' });
+  await more.tap();
+  const sheet = page.getByRole('dialog', { name: '세부 정보' });
+  await expect(sheet).toBeVisible();
+  // 덜 쓰는 동작도 창 안에 있다.
+  await expect(sheet.getByRole('button', { name: '보류' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '업무 삭제' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '업무 취소' })).toBeVisible();
+  // Esc로 닫으면 연 단추로 포커스가 돌아간다.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(more).toBeFocused();
+  // 책임자와 마감을 고쳐 저장하면 창이 닫히고 제목 아래의 한 줄에 바로 보인다.
+  await more.tap();
+  await sheet.getByRole('combobox', { name: '책임자' }).selectOption({ label: dave.user.displayName });
+  await sheet.getByLabel('마감일', { exact: true }).fill('2027-01-15');
+  await sheet.getByRole('button', { name: '저장' }).tap();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  const head = page.getByRole('main');
+  await expect(head.getByText(dave.user.displayName, { exact: true }).first()).toBeVisible();
+  await expect(head.getByText('1월 15일', { exact: true }).first()).toBeVisible();
+  // 창 안의 보류는 창을 닫고 사유를 묻는다. 취소하면 포커스가 … 단추로 돌아간다.
+  await more.tap();
+  await sheet.getByRole('button', { name: '보류' }).tap();
+  await expect(sheet).toBeHidden();
+  const reason = page.getByRole('dialog', { name: /보류/ });
+  await expect(reason).toBeVisible();
+  await reason.getByRole('button', { name: '취소' }).tap();
+  await expect(more).toBeFocused();
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(await page.evaluate("document.querySelector('main').scrollWidth")).toBeLessThanOrEqual(390);
+
+  // 폭을 넓히면 같은 화면이 넓은 구성으로 바뀐다: 탭 여섯, 펼쳐 둔 세부 정보. 고른 탭은 그대로다.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole('tablist', { name: '업무 내용 나눠 보기' }).getByRole('tab')).toHaveCount(6);
+  await expect(page.getByRole('tab', { name: '작업 결과' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('combobox', { name: '책임자' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+  await Promise.all([lead, carol, dave].map((who) => who.api.dispose()));
 });

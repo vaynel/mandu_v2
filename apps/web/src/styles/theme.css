@@ -14,6 +14,9 @@
     -webkit-tap-highlight-color: transparent;
   }
   body {
+    /* 화면이 기기의 가장자리까지 닿을 때(viewport-fit=cover) 옆으로 눕힌 기기의 둥근 모서리와 카메라 자리를 피한다. */
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
     word-break: keep-all;
@@ -34,6 +37,10 @@
 @utility no-marker {
   list-style: none;
   &::-webkit-details-marker { display: none; }
+}
+/* 화면 아래에 붙는 줄과 아래에서 올라오는 창의 아래쪽 여백. 기기의 아래쪽 안전 영역(홈 표시줄)만큼 띄운다 */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @theme {

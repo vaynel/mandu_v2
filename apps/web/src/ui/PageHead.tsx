@@ -10,3 +10,8 @@ export function PageHead({ title, children, actions }: { title: string; children
     </div>
   );
 }
+
+/** 제목 바로 아래의 값 한 줄: 상태, 지금 단계, 책임자, 마감, 우선순위. 좁은 화면에서 세부 정보 칸을 펼치지 않아도 보이게 한다. 넘치면 줄을 바꾼다. */
+export function PageFacts({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-2">{children}</div>;
+}

@@ -5,7 +5,7 @@ import type { MessageKey } from '../lib/messages.js';
 import { en } from '../lib/messages.js';
 import { Who } from '../ui/Avatar.js';
 import { Entries, Entry } from '../ui/Changes.js';
-import { Flow as FlowChart, FlowDetail, FlowFact, FlowFacts, FlowHint } from '../ui/Flow.js';
+import { Flow as FlowChart, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLine, type FlowStep } from '../ui/Flow.js';
 import { Tag, type TagTone } from '../ui/Tag.js';
 import { Track as TrackLine } from '../ui/Track.js';
 import { type Action, type StepMove, type StepRecord, type StepState, stepRecords, stepStates, trackOf } from './rules.js';
@@ -64,8 +64,9 @@ export function Track({ task }: { task: TaskCard }) {
 /**
  * 업무 흐름도. 사각형은 작업, 마름모는 판단(리뷰, 승인), 점선은 리뷰에서 수정 요청이나 반려가 나왔을 때 돌아가는 단계다.
  * 단계를 고르면 그 단계를 누가 맡고 있는지, 누가 언제 넘겼는지를 그림 아래에 펼친다. 같은 단계를 다시 고르면 닫힌다.
+ * line은 좁은 화면에서 옆으로 밀지 않는 한 줄의 표식으로 그릴 때다. 돌아가는 길을 그리지 않으므로 고른 단계의 정보에 글로 적는다.
  */
-export function Flow({ task }: { task: TaskDetail }) {
+export function Flow({ task, line = false }: { task: TaskDetail; line?: boolean }) {
   const { t } = useI18n();
   const name = useStepName();
   const detailId = useId();
@@ -83,35 +84,54 @@ export function Flow({ task }: { task: TaskDetail }) {
   const index = steps.findIndex((step) => step.key === picked);
   const step = steps[index];
 
+  const end = { name: t('step.done'), done: task.status === 'done' };
+  const selected = step === undefined ? null : step.key;
+  const onSelect = (key: string) => setPicked((now) => (now === key ? null : key));
+  const items: FlowStep[] = steps.map((item, at) => ({
+    key: item.key,
+    name: name(item),
+    shape: item.shape,
+    state: states[at] ?? 'next',
+    backTo: item.backTo,
+    backLabel: t(item.key === 'approve' ? 'flow.back.approve' : 'flow.back.review'),
+    text: `${name(item)}${item.shape === 'gate' ? ` (${t('step.gate')})` : ''}: ${t(`step.state.${states[at] ?? 'next'}` as MessageKey)}`,
+  }));
+  const detail =
+    step === undefined ? null : (
+      <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner?.displayName ?? null} backTo={line && step.backTo !== null ? (steps[step.backTo - 1] ?? null) : null} />
+    );
+
+  if (line) {
+    return (
+      <FlowLine label={t('flow.title')} alt={alt} end={end} selected={selected} onSelect={onSelect} detailId={detailId} steps={items}>
+        {detail}
+      </FlowLine>
+    );
+  }
   return (
     <FlowChart
       label={t('flow.title')}
       alt={alt}
       // 좁은 화면에서는 그림이 옆으로 넘친다. 지금 단계가 가운데 오도록 옮겨 두어, 열자마자 어디까지 왔는지 보이게 한다.
       focus={task.status === 'done' ? steps.length : Math.max(0, (task.stepPosition ?? 1) - 1)}
-      end={{ name: t('step.done'), done: task.status === 'done' }}
-      selected={step === undefined ? null : step.key}
-      onSelect={(key) => setPicked((now) => (now === key ? null : key))}
+      end={end}
+      selected={selected}
+      onSelect={onSelect}
       detailId={detailId}
-      steps={steps.map((item, at) => ({
-        key: item.key,
-        name: name(item),
-        shape: item.shape,
-        state: states[at] ?? 'next',
-        backTo: item.backTo,
-        backLabel: t(item.key === 'approve' ? 'flow.back.approve' : 'flow.back.review'),
-        text: `${name(item)}${item.shape === 'gate' ? ` (${t('step.gate')})` : ''}: ${t(`step.state.${states[at] ?? 'next'}` as MessageKey)}`,
-      }))}
+      steps={items}
     >
-      {step === undefined ? null : <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner?.displayName ?? null} />}
+      {detail}
     </FlowChart>
   );
 }
 
 const STATE_TONE: Record<StepState, TagTone> = { done: 'ok', now: 'neutral', next: 'line' };
 
-/** 고른 단계의 정보: 종류와 상태, 지금 단계의 책임자, 이 단계를 넘기거나 돌려보낸 기록(최근 것부터). */
-function StepDetail({ id, step, state, record, owner }: { id: string; step: Step; state: StepState; record: StepRecord; owner: string | null }) {
+/**
+ * 고른 단계의 정보: 종류와 상태, 지금 단계의 책임자, 이 단계를 넘기거나 돌려보낸 기록(최근 것부터).
+ * backTo는 돌아가는 길을 그림으로 그리지 않았을 때, 이 판단 단계가 돌려보내는 단계다. 글로 적는다.
+ */
+function StepDetail({ id, step, state, record, owner, backTo }: { id: string; step: Step; state: StepState; record: StepRecord; owner: string | null; backTo: Step | null }) {
   const { t, dateTime } = useI18n();
   const name = useStepName();
   const gate = step.shape === 'gate';
@@ -152,6 +172,7 @@ function StepDetail({ id, step, state, record, owner }: { id: string; step: Step
           )}
         </FlowFacts>
       ) : null}
+      {backTo === null ? null : <FlowHint>{t('flow.back.hint', { label: backLabel, step: name(backTo) })}</FlowHint>}
       {record.moves.length > 0 ? null : state === 'now' ? null : <FlowHint>{t(state === 'done' ? 'flow.detail.norecord' : 'flow.detail.next')}</FlowHint>}
       {record.moves.length === 0 ? null : (
         <Entries ordered>

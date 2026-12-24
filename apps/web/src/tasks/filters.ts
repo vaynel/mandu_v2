@@ -41,15 +41,41 @@ export function parseFilters(search: string): Filters {
   };
 }
 
-export function toSearch(filters: Filters): string {
+/**
+ * 좁은 화면의 칸반에서 고른 상태(?col=review). 필터가 아니라 어느 열을 보고 있는지이므로 따로 둔다.
+ * 주소에 없거나 모르는 값이면 ''이고, 그때는 화면이 기본 상태를 고른다.
+ */
+export function parseColumn(search: string): StatusFilter | '' {
+  const column = new URLSearchParams(search).get('col') ?? '';
+  return STATUSES.find((status) => status === column) ?? '';
+}
+
+/**
+ * 좁은 화면의 칸반에서 보여 줄 상태. 주소에서 고른 것이 지금 보이는 열이면 그것이고,
+ * 고르지 않았으면 진행 중에 업무가 있을 때 진행 중, 없으면 첫 열(할 일)이다.
+ */
+export function shownColumn(picked: StatusFilter | '', columns: StatusFilter[], count: (status: StatusFilter) => number): StatusFilter {
+  if (picked !== '' && columns.includes(picked)) return picked;
+  if (columns.includes('active') && count('active') > 0) return 'active';
+  return columns[0] ?? 'todo';
+}
+
+/** 필터를 주소의 ?뒤로 바꾼다. column은 좁은 화면의 칸반에서 고른 상태이며 필터를 바꿔도 따라간다. */
+export function toSearch(filters: Filters, column: StatusFilter | '' = ''): string {
   const params = new URLSearchParams();
   if (filters.q.trim() !== '') params.set('q', filters.q.trim());
   if (filters.owner !== '') params.set('owner', filters.owner);
   if (filters.priority !== '') params.set('priority', filters.priority);
   if (filters.due !== '') params.set('due', filters.due);
   if (filters.status.length > 0) params.set('status', STATUSES.filter((status) => filters.status.includes(status)).join(','));
+  if (column !== '') params.set('col', column);
   const text = params.toString();
   return text === '' ? '' : `?${text}`;
+}
+
+/** 필터 창에서 켠 필터의 수. 검색어는 창 밖의 입력란에 따로 보이므로 세지 않는다. */
+export function pickedCount(filters: Filters): number {
+  return activeCount({ ...filters, q: '' });
 }
 
 export function activeCount(filters: Filters): number {

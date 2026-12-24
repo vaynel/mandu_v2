@@ -4,7 +4,7 @@ import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
 import { Count } from '../ui/Count.js';
-import { Flow, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLegend, type FlowStep } from '../ui/Flow.js';
+import { Flow, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLegend, FlowLine, type FlowStep } from '../ui/Flow.js';
 import { Fold } from '../ui/Fold.js';
 import { Panel } from '../ui/Panel.js';
 import { Part } from '../ui/Part.js';
@@ -85,6 +85,32 @@ function FlowDemo({ id, at, open = null }: { id: string; at: number; open?: stri
         </FlowDetail>
       )}
     </Flow>
+  );
+}
+
+/** 좁은 화면에서 쓰는 한 줄의 흐름. 단계를 고르면 정보가 아래에 펼쳐지고, 돌아가는 단계는 글로 적는다. */
+function FlowLineDemo({ id, at, open = null }: { id: string; at: number; open?: string | null }) {
+  const [picked, setPicked] = useState<string | null>(open);
+  const steps = flowAt(at);
+  const step = steps.find((item) => item.key === picked);
+  return (
+    <FlowLine label="업무 흐름" alt={at < NAMES.length ? `3단계 가운데 ${NAMES[at]}` : '3단계를 모두 마침'} steps={steps} end={{ name: '완료', done: at >= NAMES.length }} selected={picked} onSelect={(key) => setPicked((now) => (now === key ? null : key))} detailId={`${id}-detail`}>
+      {step === undefined ? null : (
+        <FlowDetail
+          id={`${id}-detail`}
+          label={`${step.name} 단계 정보`}
+          title={step.name}
+          tags={
+            <>
+              <Tag>{step.shape === 'gate' ? '판단' : '작업'}</Tag>
+              <Tag tone={step.state === 'now' && step.shape === 'gate' ? 'turn' : step.state === 'done' ? 'ok' : step.state === 'next' ? 'line' : 'neutral'}>{STATE_TEXT[step.state]}</Tag>
+            </>
+          }
+        >
+          {step.shape === 'gate' ? <FlowHint>수정 요청이 나오면 작업 단계로 돌아갑니다</FlowHint> : <FlowHint>이 단계를 넘긴 기록이 남아 있지 않습니다</FlowHint>}
+        </FlowDetail>
+      )}
+    </FlowLine>
   );
 }
 
@@ -189,7 +215,7 @@ export function ElementsTask() {
         )}
       </Specimen>
 
-      <Specimen name="Flow" title="흐름도" note="업무가 거치는 단계. 사각형은 작업, 마름모는 판단이며 점선은 돌아가는 길이다. 단계를 누르면 그 단계의 정보가 아래에 펼쳐진다. 좁으면 옆으로 민다.">
+      <Specimen name="Flow" title="흐름도" note="업무가 거치는 단계. 사각형은 작업, 마름모는 판단이며 점선은 돌아가는 길이다. 단계를 누르면 그 단계의 정보가 아래에 펼쳐진다. 좁은 화면의 업무 상세는 옆으로 밀지 않는 한 줄의 표식으로 보인다.">
         {(mode) => (
           <>
             <Panel id={`flow-now-${mode}`} title="작업 중" note={<FlowLegend step="작업" gate="판단(리뷰, 승인)" back="돌아가는 단계" />} flush>
@@ -201,6 +227,13 @@ export function ElementsTask() {
             <Panel id={`flow-done-${mode}`} title="모두 끝남, 지난 단계를 고름" flush>
               <FlowDemo id={`flow-done-${mode}`} at={3} open="작업" />
             </Panel>
+            <Line label="좁은 화면의 한 줄 흐름: 작업 중, 판단 단계를 고름, 모두 끝남">
+              <div className="flex w-full flex-col gap-3">
+                <FlowLineDemo id={`line-now-${mode}`} at={1} />
+                <FlowLineDemo id={`line-gate-${mode}`} at={2} open="리뷰" />
+                <FlowLineDemo id={`line-done-${mode}`} at={3} />
+              </div>
+            </Line>
           </>
         )}
       </Specimen>

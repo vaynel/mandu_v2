@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { cx } from './cx.js';
+import { useModal } from './modal.js';
 
 /**
  * 화면 위에 뜨는 창. open이 true인 동안 떠 있고, Esc나 바깥의 닫기 동작은 onClose로 알린다.
@@ -13,18 +14,7 @@ export function Dialog({ open, title, wide = false, dismiss = false, actions, on
   const titleId = useId();
   const bodyId = useId();
 
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog === null || !open) return;
-    // 창 안의 autoFocus 단추는 창이 뜨기 전에는 포커스를 받지 못하므로, 이때의 포커스가 창을 연 요소다.
-    const opener = document.activeElement instanceof HTMLElement && !dialog.contains(document.activeElement) ? document.activeElement : null;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      if (opener !== null && opener.isConnected && opener !== document.body) opener.focus();
-      else document.querySelector<HTMLElement>('main')?.focus();
-    };
-  }, [open]);
+  useModal(ref, open);
 
   return (
     <dialog
