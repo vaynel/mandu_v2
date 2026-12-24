@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type DragEvent, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
 import { decisionsChanged } from '../lib/decisions.js';
@@ -8,25 +8,27 @@ import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Who } from '../ui/Avatar.js';
-import { Board, BoardColumn, BoardLegend } from '../ui/Board.js';
+import { Board, BoardColumn, BoardLegend, BoardStack, BoardSwitch } from '../ui/Board.js';
 import { Button } from '../ui/Button.js';
 import { Count } from '../ui/Count.js';
 import { DueDate } from '../ui/DueDate.js';
-import { FilterBar, FilterGroup, FilterNote, FilterSearch, FilterSelect, FilterToggle } from '../ui/Filter.js';
+import { FilterBar, FilterButton, FilterChoices, FilterGroup, FilterNote, FilterSearch, FilterSelect, FilterToggle } from '../ui/Filter.js';
 import { IconButton } from '../ui/IconButton.js';
 import { Input } from '../ui/Input.js';
 import { Menu, MenuItem } from '../ui/Menu.js';
 import { EmptyNote } from '../ui/Note.js';
 import { PageHead } from '../ui/PageHead.js';
 import { PriorityDot, PriorityLabel } from '../ui/PriorityDot.js';
+import { useNarrow } from '../ui/screen.js';
 import { Segmented } from '../ui/Segmented.js';
+import { Sheet } from '../ui/Sheet.js';
 import { StatusDot } from '../ui/StatusDot.js';
 import { Table, TableCell, TableGroup, TableRow } from '../ui/Table.js';
 import { Tag } from '../ui/Tag.js';
 import { TaskCard as BoardCard, TaskCardChip, TaskCardInfo, TaskCardSub, TaskCardSubs } from '../ui/TaskCard.js';
 import { TextLink } from '../ui/TextLink.js';
 import { Calendar } from './Calendar.js';
-import { activeCount, type DueFilter, EMPTY, type Filters, isOldDone, matchTask, parseFilters, RECENT_DONE_DAYS, STATUSES, toSearch } from './filters.js';
+import { activeCount, type DueFilter, EMPTY, type Filters, isOldDone, matchTask, parseColumn, parseFilters, pickedCount, RECENT_DONE_DAYS, shownColumn, STATUSES, toSearch } from './filters.js';
 import { type Action, actionsOf, COLUMNS, daysLate, type Movable, TASK_DRAG, todayIn } from './rules.js';
 import { Track, useActionText } from './steps.js';
 
@@ -73,6 +75,10 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const [allDone, setAllDone] = useState(false);
   const search = useSearch();
   const filters = useMemo(() => parseFilters(search), [search]);
+  // 좁은 화면(모바일)에서는 칸반의 열을 옆으로 밀지 않고 상태 하나를 골라 본다. 고른 상태도 주소에 남긴다.
+  const narrow = useNarrow();
+  const column = parseColumn(search);
+  const boardId = useId();
   const canWrite = project.state === 'active';
   const today = useMemo(() => todayIn(project.timeZone), [project.timeZone]);
   const base = `/projects/${project.id}`;
@@ -146,7 +152,40 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
         {allDone ? t('tasks.done.recent', { days: RECENT_DONE_DAYS }) : t('tasks.done.more', { count: hidden })}
       </Button>
     ) : null;
-  const setFilters = (next: Filters) => navigate(`${window.location.pathname}${toSearch(next)}`);
+  // 필터를 바꿔도 좁은 화면에서 고른 상태는 그대로 둔다.
+  const setFilters = (next: Filters) => navigate(`${window.location.pathname}${toSearch(next, column)}`);
+  /** 열(좁은 화면에서는 고른 상태의 카드 자리)에 카드를 끌어다 놓는 동작. */
+  const dragOn = (target: Movable) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!canWrite || busy) return;
+      event.preventDefault();
+      setOver(target);
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === target ? null : current));
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      setOver(null);
+      // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
+      const before = (event.target as HTMLElement).closest('[data-task]');
+      void drop(event.dataTransfer.getData(TASK_DRAG), target, before?.getAttribute('data-task') ?? null);
+    },
+  });
+  const cardOf = (task: TaskCard) => <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />;
+  // 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다.
+  const legend = (
+    <BoardLegend label={t('card.legend')}>
+      {(['urgent', 'high', 'low'] as const).map((priority) => (
+        <PriorityLabel key={priority} priority={priority}>
+          {t(`priority.${priority}` as MessageKey)}
+        </PriorityLabel>
+      ))}
+    </BoardLegend>
+  );
+  // 좁은 화면의 칸반에서 지금 보여 줄 상태와 그 카드.
+  const shown = shownColumn(column, columns, (status) => shownIn(status).total);
+  const stack = shownIn(shown);
 
   return (
     <div className="flex flex-col gap-4">
@@ -154,10 +193,17 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
         title={t('nav.tasks')}
         actions={
           canWrite && !adding ? (
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              <Plus className="size-4 flex-none" aria-hidden="true" />
-              {t('tasks.add')}
-            </Button>
+            narrow ? (
+              // 좁은 화면에서는 제목, 보기 전환과 한 줄에 들어오도록 그림만 둔다.
+              <Button variant="primary" size="lg" aria-label={t('tasks.add')} onClick={() => setAdding(true)}>
+                <Plus className="size-4 flex-none" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                <Plus className="size-4 flex-none" aria-hidden="true" />
+                {t('tasks.add')}
+              </Button>
+            )
           ) : null
         }
       >
@@ -174,7 +220,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
         />
       </PageHead>
 
-      <TaskFilters filters={filters} project={project} onChange={setFilters} shown={tasks.length} total={top.length} />
+      <TaskFilters filters={filters} project={project} onChange={setFilters} shown={tasks.length} total={top.length} narrow={narrow} note={view !== 'board'} />
 
       {adding ? <QuickAdd projectId={project.id} onAdded={() => void reload()} onClose={() => setAdding(false)} /> : null}
 
@@ -199,48 +245,34 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
               });
           }}
         />
+      ) : view === 'board' && narrow ? (
+        <>
+          <BoardSwitch
+            id={boardId}
+            label={t('tasks.switch.label')}
+            pinned
+            active={shown}
+            onChange={(next) => navigate(`${window.location.pathname}${toSearch(filters, next)}`)}
+            items={columns.map((status) => {
+              const title = t(`status.${status}` as MessageKey);
+              const count = shownIn(status).total;
+              return { status, title, count, name: t('tasks.switch.item', { status: title, count }) };
+            })}
+          />
+          <BoardStack id={boardId} status={shown} count={stack.total} over={over === shown} empty={t('tasks.status.empty', { status: t(`status.${shown}` as MessageKey) })} footer={shown === 'done' ? doneToggle(stack.hidden) : null} {...dragOn(shown)}>
+            {stack.items.map(cardOf)}
+          </BoardStack>
+          {legend}
+        </>
       ) : view === 'board' ? (
         <div className="flex flex-col gap-2">
-          {/* 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다. */}
-          <BoardLegend label={t('card.legend')}>
-            {(['urgent', 'high', 'low'] as const).map((priority) => (
-              <PriorityLabel key={priority} priority={priority}>
-                {t(`priority.${priority}` as MessageKey)}
-              </PriorityLabel>
-            ))}
-          </BoardLegend>
+          {legend}
           <Board>
             {columns.map((column) => {
               const { items, total, hidden } = shownIn(column);
               return (
-                <BoardColumn
-                  key={column}
-                  id={`col-${column}`}
-                  status={column}
-                  title={t(`status.${column}` as MessageKey)}
-                  count={total}
-                  over={over === column}
-                  empty={t('tasks.col.empty')}
-                  footer={column === 'done' ? doneToggle(hidden) : null}
-                  onDragOver={(event) => {
-                    if (!canWrite || busy) return;
-                    event.preventDefault();
-                    setOver(column);
-                  }}
-                  onDragLeave={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === column ? null : current));
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setOver(null);
-                    // 카드 위에 놓으면 그 카드 앞으로, 열의 빈 곳에 놓으면 맨 끝으로 보낸다.
-                    const target = (event.target as HTMLElement).closest('[data-task]');
-                    void drop(event.dataTransfer.getData(TASK_DRAG), column, target?.getAttribute('data-task') ?? null);
-                  }}
-                >
-                  {items.map((task) => (
-                    <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />
-                  ))}
+                <BoardColumn key={column} id={`col-${column}`} status={column} title={t(`status.${column}` as MessageKey)} count={total} over={over === column} empty={t('tasks.col.empty')} footer={column === 'done' ? doneToggle(hidden) : null} {...dragOn(column)}>
+                  {items.map(cardOf)}
                 </BoardColumn>
               );
             })}
@@ -528,85 +560,135 @@ export function QuickAdd({ projectId, parentId, onAdded, onClose }: { projectId:
   );
 }
 
-/** 검색과 필터. 모든 보기에서 같은 자리에 같은 모양으로 둔다. 좁은 화면에서는 검색을 윗줄에 두고 필터는 옆으로 민다. */
-function TaskFilters({ filters, project, onChange, shown, total }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number }) {
+/**
+ * 검색과 필터. 모든 보기에서 같은 자리에 같은 모양으로 둔다.
+ * 좁은 화면(narrow)에서는 검색 옆에 필터 단추 하나만 두고, 필터는 아래에서 올라오는 창에서 고른다. 누르는 즉시 적용된다.
+ * note는 좁은 화면에서 거른 결과의 수를 검색 아래에 적을지다. 칸반은 상태를 고르는 줄에 개수가 보이므로 적지 않는다.
+ */
+function TaskFilters({ filters, project, onChange, shown, total, narrow, note }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number; narrow: boolean; note: boolean }) {
   const { t } = useI18n();
   const active = activeCount(filters);
+  const [sheet, setSheet] = useState(false);
   // 글자를 칠 때마다 주소를 바꾸면 한글 조합이 끊길 수 있어, 입력란은 따로 값을 들고 있다가 주소와 맞춘다.
   const [text, setText] = useState(filters.q);
   useEffect(() => {
     setText((current) => (current.trim() === filters.q ? current : filters.q));
   }, [filters.q]);
   const owners = project.members;
-  const ownerName = filters.owner === '' ? t('filter.all') : filters.owner === 'me' ? t('filter.owner.me') : filters.owner === 'none' ? t('filter.owner.none') : (owners.find((member) => member.id === filters.owner)?.displayName ?? t('filter.all'));
+  // 넓은 화면의 고르는 칸과 좁은 화면의 창이 같은 선택지를 쓴다.
+  const ownerChoices = [{ value: '', label: t('filter.all') }, { value: 'me', label: t('filter.owner.me') }, { value: 'none', label: t('filter.owner.none') }, ...owners.map((member) => ({ value: member.id, label: member.displayName }))];
+  const priorityChoices: Array<{ value: Priority | ''; label: string }> = [{ value: '', label: t('filter.all') }, ...(['urgent', 'high', 'normal', 'low'] as const).map((priority) => ({ value: priority, label: t(`priority.${priority}` as MessageKey) }))];
+  const dueChoices: Array<{ value: DueFilter; label: string }> = [{ value: '', label: t('filter.all') }, ...(['late', 'today', 'week', 'none'] as const).map((due) => ({ value: due, label: t(`filter.due.${due}` as MessageKey) }))];
+  const ownerName = ownerChoices.find((choice) => choice.value === filters.owner)?.label ?? t('filter.all');
+  const searchInput = (
+    <FilterSearch
+      label={t('filter.search')}
+      value={text}
+      autoComplete="off"
+      placeholder={t('filter.search.placeholder')}
+      onChange={(event) => {
+        setText(event.target.value);
+        // 한글을 조합하는 중에는 주소를 바꾸지 않고, 글자가 확정되면 반영한다.
+        if (!(event.nativeEvent as InputEvent).isComposing) onChange({ ...filters, q: event.target.value });
+      }}
+      onCompositionEnd={(event) => onChange({ ...filters, q: event.currentTarget.value })}
+    />
+  );
+  // 상태는 여러 개를 고를 수 있다. 아무것도 고르지 않으면 전체다.
+  const statusToggles = STATUSES.map((status) => {
+    const on = filters.status.includes(status);
+    return (
+      <FilterToggle key={status} pressed={on} onClick={() => onChange({ ...filters, status: on ? filters.status.filter((item) => item !== status) : [...filters.status, status] })}>
+        <StatusDot status={status} />
+        {t(`status.${status}` as MessageKey)}
+      </FilterToggle>
+    );
+  });
+
+  if (narrow) {
+    const picked = pickedCount(filters);
+    return (
+      <div className="flex flex-col gap-1" role="search">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">{searchInput}</div>
+          <FilterButton label={t('filter.open')} name={picked === 0 ? t('filter.open') : t('filter.open.on', { count: picked })} count={picked} aria-expanded={sheet} onClick={() => setSheet(true)} />
+        </div>
+        {note && active > 0 ? <FilterNote>{t('filter.result', { shown, total })}</FilterNote> : null}
+        <Sheet
+          open={sheet}
+          title={t('filter.open')}
+          close={t('sheet.close')}
+          // 고를 때마다 바로 적용되므로, 화면 읽기 프로그램에도 결과의 수를 알린다.
+          status={t('filter.result', { shown, total })}
+          spread
+          onClose={() => setSheet(false)}
+          footer={
+            <>
+              {/* 검색어는 창 밖의 입력란에 있으므로 그대로 둔다. */}
+              <Button variant="quiet" size="lg" onClick={() => onChange({ ...EMPTY, q: filters.q })}>
+                {t('filter.clear.all')}
+              </Button>
+              <Button variant="primary" size="lg" onClick={() => setSheet(false)}>
+                {t('filter.show', { count: shown })}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            <FilterChoices label={t('filter.owner')}>
+              {ownerChoices.map((choice) => (
+                <FilterToggle key={choice.value} pressed={filters.owner === choice.value} onClick={() => onChange({ ...filters, owner: choice.value })}>
+                  {choice.label}
+                </FilterToggle>
+              ))}
+            </FilterChoices>
+            <FilterChoices label={t('filter.priority')}>
+              {priorityChoices.map((choice) => (
+                <FilterToggle key={choice.value} pressed={filters.priority === choice.value} onClick={() => onChange({ ...filters, priority: choice.value })}>
+                  {choice.label}
+                </FilterToggle>
+              ))}
+            </FilterChoices>
+            <FilterChoices label={t('filter.due')}>
+              {dueChoices.map((choice) => (
+                <FilterToggle key={choice.value} pressed={filters.due === choice.value} onClick={() => onChange({ ...filters, due: choice.value })}>
+                  {choice.label}
+                </FilterToggle>
+              ))}
+            </FilterChoices>
+            <FilterChoices label={t('filter.status')}>{statusToggles}</FilterChoices>
+          </div>
+        </Sheet>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2" role="search">
-      <div className="w-full flex-none sm:max-w-search">
-        <FilterSearch
-          label={t('filter.search')}
-          value={text}
-          autoComplete="off"
-          placeholder={t('filter.search.placeholder')}
-          onChange={(event) => {
-            setText(event.target.value);
-            // 한글을 조합하는 중에는 주소를 바꾸지 않고, 글자가 확정되면 반영한다.
-            if (!(event.nativeEvent as InputEvent).isComposing) onChange({ ...filters, q: event.target.value });
-          }}
-          onCompositionEnd={(event) => onChange({ ...filters, q: event.currentTarget.value })}
-        />
-      </div>
+      <div className="w-full flex-none sm:max-w-search">{searchInput}</div>
       <FilterBar>
         <FilterSelect label={t('filter.owner')} shown={ownerName} active={filters.owner !== ''} value={filters.owner} onChange={(event) => onChange({ ...filters, owner: event.target.value })}>
-          <option value="">{t('filter.all')}</option>
-          <option value="me">{t('filter.owner.me')}</option>
-          <option value="none">{t('filter.owner.none')}</option>
-          {owners.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.displayName}
+          {ownerChoices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </FilterSelect>
-        <FilterSelect
-          label={t('filter.priority')}
-          shown={filters.priority === '' ? t('filter.all') : t(`priority.${filters.priority}` as MessageKey)}
-          active={filters.priority !== ''}
-          value={filters.priority}
-          onChange={(event) => onChange({ ...filters, priority: event.target.value as Priority | '' })}
-        >
-          <option value="">{t('filter.all')}</option>
-          {(['urgent', 'high', 'normal', 'low'] as const).map((priority) => (
-            <option key={priority} value={priority}>
-              {t(`priority.${priority}` as MessageKey)}
+        <FilterSelect label={t('filter.priority')} shown={priorityChoices.find((choice) => choice.value === filters.priority)!.label} active={filters.priority !== ''} value={filters.priority} onChange={(event) => onChange({ ...filters, priority: event.target.value as Priority | '' })}>
+          {priorityChoices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </FilterSelect>
-        <FilterSelect
-          label={t('filter.due')}
-          shown={filters.due === '' ? t('filter.all') : t(`filter.due.${filters.due}` as MessageKey)}
-          active={filters.due !== ''}
-          value={filters.due}
-          onChange={(event) => onChange({ ...filters, due: event.target.value as DueFilter })}
-        >
-          <option value="">{t('filter.all')}</option>
-          {(['late', 'today', 'week', 'none'] as const).map((due) => (
-            <option key={due} value={due}>
-              {t(`filter.due.${due}` as MessageKey)}
+        <FilterSelect label={t('filter.due')} shown={dueChoices.find((choice) => choice.value === filters.due)!.label} active={filters.due !== ''} value={filters.due} onChange={(event) => onChange({ ...filters, due: event.target.value as DueFilter })}>
+          {dueChoices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </FilterSelect>
-        {/* 상태는 여러 개를 고를 수 있다. 아무것도 고르지 않으면 전체다. */}
-        <FilterGroup label={t('filter.status')}>
-          {STATUSES.map((status) => {
-            const on = filters.status.includes(status);
-            return (
-              <FilterToggle key={status} pressed={on} onClick={() => onChange({ ...filters, status: on ? filters.status.filter((item) => item !== status) : [...filters.status, status] })}>
-                <StatusDot status={status} />
-                {t(`status.${status}` as MessageKey)}
-              </FilterToggle>
-            );
-          })}
-        </FilterGroup>
+        <FilterGroup label={t('filter.status')}>{statusToggles}</FilterGroup>
       </FilterBar>
       {active > 0 ? (
         <div className="flex items-center gap-2">

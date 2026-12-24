@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskCard } from '../src/lib/api.js';
-import { activeCount, EMPTY, isOldDone, matchTask, parseFilters, toSearch } from '../src/tasks/filters.js';
+import { activeCount, EMPTY, isOldDone, matchTask, parseColumn, parseFilters, pickedCount, shownColumn, STATUSES, toSearch } from '../src/tasks/filters.js';
 
 const ME = 'me-id';
 const task = (over: Partial<TaskCard> = {}): TaskCard => ({
@@ -125,5 +125,37 @@ describe('상태 필터와 완료 접기', () => {
     // 끝나지 않은 업무와 끝난 시각이 없는 업무는 접지 않는다.
     expect(isOldDone(task({ status: 'todo', closedAt: null }), '2026-12-23')).toBe(false);
     expect(isOldDone(done(null), '2026-12-23')).toBe(false);
+  });
+});
+
+describe('좁은 화면의 칸반에서 고른 상태', () => {
+  it('주소의 col에서 읽고, 모르는 값은 버린다', () => {
+    expect(parseColumn('?col=review')).toBe('review');
+    expect(parseColumn('?col=canceled')).toBe('');
+    expect(parseColumn('?q=a')).toBe('');
+  });
+
+  it('필터를 바꿔도 고른 상태는 주소에 남고, 필터로 읽히지 않는다', () => {
+    expect(toSearch({ ...EMPTY, owner: 'me' }, 'done')).toBe('?owner=me&col=done');
+    expect(toSearch(EMPTY, 'todo')).toBe('?col=todo');
+    expect(parseFilters('?owner=me&col=done')).toEqual({ ...EMPTY, owner: 'me' });
+  });
+
+  it('고르지 않았으면 진행 중에 업무가 있을 때 진행 중, 없으면 할 일이다', () => {
+    const counts = (active: number) => (status: string) => (status === 'active' ? active : 1);
+    expect(shownColumn('', STATUSES, counts(2))).toBe('active');
+    expect(shownColumn('', STATUSES, counts(0))).toBe('todo');
+    expect(shownColumn('done', STATUSES, counts(2))).toBe('done');
+  });
+
+  it('고른 상태가 상태 필터로 가려졌으면 보이는 열 가운데서 고른다', () => {
+    expect(shownColumn('todo', ['review', 'done'], () => 1)).toBe('review');
+    expect(shownColumn('', ['todo', 'active'], () => 1)).toBe('active');
+  });
+
+  it('필터 단추의 수는 검색어를 세지 않는다', () => {
+    const filters = parseFilters('?q=a&owner=me&status=todo,done');
+    expect(activeCount(filters)).toBe(3);
+    expect(pickedCount(filters)).toBe(2);
   });
 });

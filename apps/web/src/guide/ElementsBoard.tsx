@@ -1,7 +1,7 @@
 import { ChevronDown, Ellipsis, Hourglass, ListTree, MessageSquare, Pause, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { Who } from '../ui/Avatar.js';
-import { Board, BoardColumn, BoardLegend } from '../ui/Board.js';
+import { Board, BoardColumn, BoardLegend, BoardStack, BoardSwitch } from '../ui/Board.js';
 import { Button } from '../ui/Button.js';
 import { Count } from '../ui/Count.js';
 import { DueDate } from '../ui/DueDate.js';
@@ -11,7 +11,7 @@ import { Menu, MenuItem } from '../ui/Menu.js';
 import { MonthDay, MonthGrid, MonthItem, MonthNav } from '../ui/MonthGrid.js';
 import { PriorityDot, PriorityLabel } from '../ui/PriorityDot.js';
 import { Row, Rows } from '../ui/Rows.js';
-import { StatusDot } from '../ui/StatusDot.js';
+import { type Status, StatusDot } from '../ui/StatusDot.js';
 import { Table, TableCell, TableGroup, TableRow } from '../ui/Table.js';
 import { Tag } from '../ui/Tag.js';
 import { TaskCard, TaskCardChip, TaskCardInfo, TaskCardSub, TaskCardSubs } from '../ui/TaskCard.js';
@@ -112,10 +112,33 @@ function SearchDemo() {
   );
 }
 
+const SWITCH: Array<{ status: Status; title: string; count: number }> = [
+  { status: 'todo', title: '할 일', count: 9 },
+  { status: 'active', title: '진행 중', count: 1 },
+  { status: 'review', title: '리뷰 중', count: 0 },
+  { status: 'done', title: '완료', count: 4 },
+];
+
+/** 좁은 화면의 칸반: 상태를 고르면 그 상태의 카드만 아래에 쌓인다. */
+function SwitchDemo({ id }: { id: string }) {
+  const [active, setActive] = useState<Status>('active');
+  const count = SWITCH.find((item) => item.status === active)!.count;
+  return (
+    <div className="flex w-full flex-col gap-3">
+      <BoardSwitch id={id} label="볼 상태" active={active} onChange={setActive} items={SWITCH.map((item) => ({ ...item, name: `${item.title}, ${item.count}건` }))} />
+      <BoardStack id={id} status={active} count={active === 'active' ? 1 : 0} empty={count === 0 ? '리뷰 중 업무가 없습니다' : '견본에는 진행 중의 카드만 있습니다'}>
+        <TaskCard taskId={`${id}-a`} title="상태를 고르는 줄 만들기" href="#">
+          <TaskCardInfo period={<DueDate icon>기간 없음</DueDate>} owner="앨리스" ownerLabel="앨리스" />
+        </TaskCard>
+      </BoardStack>
+    </div>
+  );
+}
+
 export function ElementsBoard() {
   return (
     <>
-      <Specimen name="Board" title="칸반" note="상태마다 열 하나. 좁은 화면에서는 한 열씩 옆으로 밀고, 넓은 화면에서는 열이 화면 높이를 넘지 않는다. 위에는 검색과 필터, 카드의 표식을 알리는 범례를 둔다.">
+      <Specimen name="Board" title="칸반" note="상태마다 열 하나. 넓은 화면에서는 열이 화면 높이를 넘지 않는다. 좁은 화면의 업무 화면은 열을 옆으로 미는 대신 상태를 고르는 줄에서 하나를 골라 그 카드만 세로로 본다. 위에는 검색과 필터, 카드의 표식을 알리는 범례를 둔다.">
         {(mode) => (
           <>
             <Line label="검색과 필터, 거른 결과">
@@ -138,6 +161,9 @@ export function ElementsBoard() {
                 {null}
               </BoardColumn>
             </Board>
+            <Line label="좁은 화면: 상태를 고르는 줄과 고른 상태의 카드">
+              <SwitchDemo id={`switch-${mode}`} />
+            </Line>
           </>
         )}
       </Specimen>

@@ -177,6 +177,63 @@ export function Flow({
   );
 }
 
+const MARK_CLASS = { done: 'bg-mark', now: 'bg-text ring-2 ring-text/15', turn: 'bg-turn ring-2 ring-turn/20', next: 'border border-mark bg-surface' } as const;
+const lineClass = (solid: boolean) => cx('min-w-0 flex-1', solid ? 'h-px bg-mark' : 'border-t border-dashed border-mark');
+
+/**
+ * 한 줄에 다 들어오는 흐름. 좁은 화면에서 흐름도 대신 쓴다. 옆으로 밀지 않아도 모든 단계와 완료가 보인다.
+ * 단계 줄(Track)과 같은 말을 쓴다: 원은 작업, 마름모는 판단, 채움은 끝남과 현재, 빈 것은 예정. 지금인 판단 단계는 사람 차례의 색이다.
+ * 단계를 누르면 onSelect를 부르고 고른 단계의 정보(FlowDetail)를 children으로 받아 바로 아래에 펼친다.
+ * 돌아가는 길(점선)은 그리지 않으므로 고른 단계의 정보에 글로 적는다. alt는 줄 전체를 읽는 한 줄이다.
+ */
+export function FlowLine({ label, alt, steps, end, selected, onSelect, detailId, children }: { label: string; alt: string; steps: FlowStep[]; end: { name: string; done: boolean }; selected: string | null; onSelect(key: string): void; detailId: string; children?: ReactNode }) {
+  return (
+    <section className="min-w-0 rounded-xl bg-surface shadow-card" aria-label={label}>
+      <ol className="flex" aria-label={alt}>
+        {[...steps, null].map((step, index) => {
+          const state = step === null ? (end.done ? 'done' : 'next') : step.state;
+          const gate = step?.shape === 'gate';
+          const turn = gate && state === 'now';
+          const mark = turn ? ('turn' as const) : state;
+          const inner = (
+            <>
+              <span className="flex h-4 w-full items-center" aria-hidden="true">
+                <span className={cx(lineClass(state !== 'next'), index === 0 && 'invisible')} />
+                {step === null ? (
+                  <span className={cx('size-3 flex-none rounded-full', end.done ? 'bg-ok' : 'border border-dashed border-mark bg-surface')} />
+                ) : (
+                  <span className={cx('size-3 flex-none', gate ? 'rotate-45 rounded-xs' : 'rounded-full', MARK_CLASS[mark])} />
+                )}
+                <span className={cx(lineClass(state === 'done'), step === null && 'invisible')} />
+              </span>
+              <span className={cx('px-0.5 text-center text-2xs leading-tight', step === null && end.done ? 'font-semibold text-ok' : state === 'now' ? (turn ? 'font-semibold text-turn' : 'font-semibold text-text') : 'text-text-3')}>{step?.name ?? end.name}</span>
+            </>
+          );
+          return (
+            <li key={step?.key ?? 'end'} className="flex min-w-0 flex-1 basis-0">
+              {step === null ? (
+                <span className="flex w-full flex-col items-center gap-1 py-2">{inner}</span>
+              ) : (
+                <button
+                  type="button"
+                  className={cx('flex min-h-touch w-full cursor-pointer touch-manipulation flex-col items-center gap-1 rounded-xl py-2 hover:bg-sunken aria-expanded:bg-sunken', focusClass)}
+                  aria-label={step.text}
+                  aria-expanded={step.key === selected}
+                  aria-controls={step.key === selected ? detailId : undefined}
+                  onClick={() => onSelect(step.key)}
+                >
+                  {inner}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {children}
+    </section>
+  );
+}
+
 /** 고른 단계에 두르는 선과, 아래의 단계 정보로 잇는 선. */
 function Pick({ shape, x }: { shape: FlowStep['shape']; x: number }) {
   const w = SIZE[shape][0] + PICK[shape][0];

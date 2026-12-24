@@ -3,9 +3,10 @@ import { cx } from './cx.js';
 
 /**
  * 화면의 내용을 담는 틀. 폭과 바깥 여백, 묶음 사이의 간격을 정한다. form은 입력 위주의 좁은 화면이다.
+ * 내용이 짧아도 화면 높이를 채운다. 화면 아래에 붙는 동작 줄(ActionBar)이 맨 아래에 놓이게 하기 위해서다.
  */
 export function Page({ form = false, children }: { form?: boolean; children: ReactNode }) {
-  return <div className={cx('flex flex-col gap-4 px-4 pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-12 lg:px-8', form ? 'max-w-form' : 'max-w-page')}>{children}</div>;
+  return <div className={cx('flex min-h-full flex-col gap-4 px-4 pt-4 pb-10 sm:px-6 sm:pt-6 sm:pb-12 lg:px-8', form ? 'max-w-form' : 'max-w-page')}>{children}</div>;
 }
 
 /** 앱 틀 없이 가운데에 하나만 두는 화면(로그인): 로고, 큰 제목, 설명, 동작(children), 작은 안내. */
