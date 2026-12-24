@@ -1743,6 +1743,9 @@ test('390px 손가락 기기의 업무 상세는 화면 아래에 붙은 단추�
   expect(box.width).toBe(390);
   await bar.getByRole('button', { name: '시작' }).tap();
   await expect(page.getByRole('status')).toContainText('시작했습니다');
+  // 잠깐 뜨는 알림은 좁은 화면에서 위에 떠서 아래에 붙은 동작 줄을 가리지 않는다.
+  const toast = (await page.getByRole('status').filter({ hasText: '시작했습니다' }).locator('p').boundingBox())!;
+  expect(toast.y + toast.height).toBeLessThan((await bar.boundingBox())!.y);
   // 제목 아래 한 줄에 상태와 지금 단계가 보인다.
   await expect(main.getByText('진행 중', { exact: true }).first()).toBeVisible();
   await expect(main.getByText(/^요건 확정 1\/\d$/)).toBeVisible();
