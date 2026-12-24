@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useConfirm, useToast } from '../feedback.js';
 import { api, type Me, type ProjectDetail } from '../lib/api.js';
+import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
@@ -59,6 +60,8 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
     } finally {
       setBusy(false);
     }
+    // 보관하면 이 프로젝트의 것이 내 결정함에서 빠지고 복구하면 돌아온다. 위쪽 줄의 개수를 다시 읽는다.
+    decisionsChanged();
     await onChanged();
   }
 
