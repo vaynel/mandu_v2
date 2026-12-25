@@ -67,7 +67,7 @@ describe('loadConfig', () => {
 
   it('요청 수 제한은 환경 변수로 조정하고 범위를 벗어나면 거절한다', () => {
     const config = loadConfig({ ...base, MANDU_RATE_LIMIT_PER_MINUTE: '1200', MANDU_AUTH_RATE_LIMIT_PER_MINUTE: '10' });
-    expect(config.rateLimit).toEqual({ perMinute: 1200, authPerMinute: 10, workerPerMinute: 300, workerWritePerMinute: 60 });
+    expect(config.rateLimit).toEqual({ perMinute: 1200, authPerMinute: 10, workerPerMinute: 300, workerWritePerMinute: 60, enrollPerMinute: 10 });
     // 워커 주소의 계정 기준 한도. 쓰기는 따로 더 낮게 둔다.
     expect(loadConfig({ ...base, MANDU_WORKER_RATE_LIMIT_PER_MINUTE: '120', MANDU_WORKER_WRITE_RATE_LIMIT_PER_MINUTE: '20' }).rateLimit).toMatchObject({ workerPerMinute: 120, workerWritePerMinute: 20 });
     expect(() => loadConfig({ ...base, MANDU_WORKER_RATE_LIMIT_PER_MINUTE: '0' })).toThrow(/MANDU_WORKER_RATE_LIMIT_PER_MINUTE/);

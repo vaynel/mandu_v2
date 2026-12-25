@@ -4,8 +4,10 @@ import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { type Pool, ScopeError } from '@mandu/db';
+import { readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { registerAgentRoutes } from './agents/routes.js';
 import type { Oidc } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { requireUser } from './auth/session.js';
@@ -16,11 +18,16 @@ import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
 import { registerTaskRoutes } from './tasks/routes.js';
-import { registerWorkerRoutes } from './worker/routes.js';
+import { registerEnrollmentRoute, registerWorkerRoutes } from './worker/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // API와 로그인, 정적 파일 자리에는 화면 파일을 대신 주지 않는다.
-const RESERVED = /^\/(api|auth|assets|healthz|worker)(\/|$)/;
+const RESERVED = /^\/(api|auth|assets|healthz|worker|cli)(\/|$)/;
+// 묶은 `mandu` 명령을 내려 주는 두 파일. 이름은 코드에 적은 이 둘뿐이고 요청에서 온 값으로 경로를 만들지 않는다.
+const CLI_FILES = [
+  ['mandu.mjs', 'text/javascript; charset=utf-8'],
+  ['mandu.mjs.sha256', 'text/plain; charset=utf-8'],
+] as const;
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data:",
@@ -51,6 +58,7 @@ const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/api\/v1\/(tasks|change-requests)|\/tasks(\/|$)/, '업무'],
   [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
+  [/^\/api\/v1\/(agents|enrollments|devices)/, 'AI 팀원의 서버'],
 ];
 DOC_TAGS.unshift([/^\/worker\//, 'AI 팀원(워커 주소)']);
 
@@ -113,6 +121,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (SAFE_METHODS.has(request.method)) return;
     // 요청이 보낸 주소가 아니라, 토큰 인증의 범위 안에 등록한 경로에 붙는 표시로 판단한다(worker/routes.ts).
     if (request.routeOptions.config.tokenAuth === true) return;
+    // 등록 경로는 쿠키도 토큰도 읽지 않고 일회용 등록 코드로만 인증한다. 브라우저가 부를 경로가 아니므로 Origin이 실려 오면 거절한다.
+    // 다른 사이트의 화면이 사용자가 가진 코드를 대신 보내게 하는 길을 닫는다. Mandu 화면의 출처라도 받지 않는다.
+    if (request.routeOptions.config.codeAuth === true) {
+      if (request.headers.origin !== undefined) throw forbidden();
+      return;
+    }
     if (request.headers.origin !== config.publicUrl.origin) throw forbidden();
   });
 
@@ -151,10 +165,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         info: {
           title: 'Mandu API',
           description:
-            '/api/v1의 쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다. /worker/v1은 AI 팀원이 쓰는 주소이고 Authorization 헤더의 AI 팀원 토큰으로만 인증한다.',
+            '/api/v1의 쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다. /worker/v1은 AI 팀원이 쓰는 주소이고 Authorization 헤더의 AI 팀원 토큰으로만 인증한다. 새 서버를 붙이는 POST /worker/v1/enrollments만 일회용 등록 코드로 인증한다.',
           version: '1',
         },
-        tags: ['로그인', '프로젝트', '초대', '업무', 'AI 팀원(워커 주소)'].map((name) => ({ name })),
+        tags: ['로그인', '프로젝트', '초대', '업무', 'AI 팀원의 서버', 'AI 팀원(워커 주소)'].map((name) => ({ name })),
       },
       transform: ({ schema, url }) => {
         const tag = DOC_TAGS.find(([pattern]) => pattern.test(url))?.[1];
@@ -222,7 +236,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);
+  registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
+  await registerEnrollmentRoute(app, deps);
+
+  // 묶은 `mandu` 명령. 둘째 서버가 저장소 없이 받아 쓴다. 비밀이 없는 파일이라 로그인 없이 준다. 전역 요청 수 제한은 그대로 걸린다.
+  // 받은 쪽은 SHA-256 파일과 견줘 제 파일이 서버의 것과 같은지 확인한다(mandu status).
+  const { cliDir } = config;
+  if (cliDir !== undefined) {
+    for (const [name, type] of CLI_FILES) {
+      app.get(`/cli/${name}`, { schema: { hide: true } }, async (_request, reply) => reply.header('content-type', type).send(await readFile(join(cliDir, name))));
+    }
+  }
   return app;
 }
 
