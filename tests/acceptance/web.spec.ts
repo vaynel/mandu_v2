@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type Browser, type BrowserContext, expect, type Page, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb, testUserPassword } from './env.js';
-import { addProject, addSignedInAgent, addSignedInUser, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addProject, addSignedInAgent, addSignedInUser, bearer, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { write } from './http.js';
 
 /* 브라우저로 확인하는 화면 동작. 시험용 Keycloak의 로그인 화면을 실제로 거친다.
@@ -1416,7 +1416,11 @@ test('기기가 어두운 화면이면 고르지 않아도 어둡게 열린다',
 interface InboxPerson {
   user: SeededUser;
   api: APIRequestContext;
+  /** api가 부르는 주소의 앞부분. 사람은 /api/v1(생략), AI 팀원은 토큰으로 쓰는 /worker/v1. */
+  base?: string;
 }
+
+const baseOf = (who: InboxPerson) => who.base ?? '/api/v1';
 
 async function inboxPerson(label: string): Promise<InboxPerson> {
   const user = await addSignedInUser(owner, label, apiServerEnv.MANDU_SESSION_SECRET!);
@@ -1439,7 +1443,7 @@ interface SeededTask {
 }
 
 async function seedTask(who: InboxPerson, projectId: string, params: Record<string, unknown>): Promise<SeededTask> {
-  const response = await write(who.api, `/api/v1/projects/${projectId}/tasks`, { result: '바뀐 화면: 로그인. 만료된 세션으로 들어가 다시 로그인하는지 확인함', ...params });
+  const response = await write(who.api, `${baseOf(who)}/projects/${projectId}/tasks`, { result: '바뀐 화면: 로그인. 만료된 세션으로 들어가 다시 로그인하는지 확인함', ...params });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()).task as SeededTask;
 }
@@ -1449,7 +1453,7 @@ async function seedReview(who: InboxPerson, task: SeededTask): Promise<void> {
   let current = task;
   for (const params of [{ status: 'active' }, ...Array.from({ length: 10 }, () => ({ step: 'next' }))]) {
     if (current.stepPosition !== null && current.steps[current.stepPosition - 1]!.shape === 'gate') return;
-    const response = await who.api.patch(`/api/v1/tasks/${current.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params } });
+    const response = await who.api.patch(`${baseOf(who)}/tasks/${current.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params } });
     expect(response.status(), await response.text()).toBe(200);
     current = (await response.json()).task as SeededTask;
   }
@@ -1457,7 +1461,7 @@ async function seedReview(who: InboxPerson, task: SeededTask): Promise<void> {
 }
 
 async function seedRequest(who: InboxPerson, task: SeededTask, changes: Record<string, unknown>): Promise<void> {
-  const response = await write(who.api, `/api/v1/tasks/${task.id}/change-requests`, { changes, note: '일정에 맞춰 바꾸면 좋겠습니다' });
+  const response = await write(who.api, `${baseOf(who)}/tasks/${task.id}/change-requests`, { changes, note: '일정에 맞춰 바꾸면 좋겠습니다' });
   expect(response.status(), await response.text()).toBe(201);
 }
 
@@ -1890,15 +1894,15 @@ test('390px 손가락 기기의 업무 상세는 탭 넷으로 묶이고, 세부
 
 /* AI 팀원. 사람과 한 목록에 보이되 아바타의 모양과 AI 표시로 구분되고, AI가 통과시키거나 승인한 것은 AI가 한 것으로 보인다. */
 
-/** AI 팀원 계정과 그 계정의 API 연결. manager는 그 계정을 책임지는 사람이다. */
+/** AI 팀원 계정과 그 계정의 API 연결. manager는 그 계정을 책임지는 사람이다. AI 팀원은 토큰으로 워커 주소를 쓴다(브라우저 세션은 읽기만 된다). */
 async function inboxAgent(label: string, manager: InboxPerson): Promise<InboxPerson> {
   const user = await addSignedInAgent(owner, label, apiServerEnv.MANDU_SESSION_SECRET!, manager.user.id);
-  return { user, api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } }) };
+  return { user, api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: bearer(user.agentToken!) }), base: '/worker/v1' };
 }
 
 async function seedStep(who: InboxPerson, taskId: string, step: 'next' | 'back'): Promise<void> {
-  const current = (await (await who.api.get(`/api/v1/tasks/${taskId}`)).json()).task as SeededTask;
-  const response = await who.api.patch(`/api/v1/tasks/${taskId}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params: { step } } });
+  const current = (await (await who.api.get(`${baseOf(who)}/tasks/${taskId}`)).json()).task as SeededTask;
+  const response = await who.api.patch(`${baseOf(who)}/tasks/${taskId}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params: { step } } });
   expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -1936,6 +1940,18 @@ test('구성원 표에서 AI 팀원은 둥근 사각형 아바타와 AI 표시, 
 
   expect(desk.errors).toEqual([]);
 
+  // 프로젝트 나가기 단추는 서버가 나갈 수 있다고 알린 사람에게만 보인다. 팀원에게는 보이고, 나갈 수 없는 AI 팀원과 소유자에게는 보이지 않는다.
+  await expect(page.getByRole('region', { name: '구성원' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '프로젝트 나가기' })).toHaveCount(0);
+  for (const [who, shown] of [[carol, 1], [ai, 0]] as const) {
+    const view = await inboxPage(browser, who);
+    await view.page.goto(`/projects/${project.publicId}/settings/members`);
+    await expect(view.page.getByRole('region', { name: '구성원' })).toBeVisible();
+    await expect(view.page.getByRole('button', { name: '프로젝트 나가기' })).toHaveCount(shown);
+    expect(view.errors).toEqual([]);
+    await view.context.close();
+  }
+
   // 계정 코드를 아는 소유자가 AI 팀원을 팀장으로 초대하면 서버가 거절하고 그 이유를 보여 준다.
   const outside = await inboxAgent('밖의 AI', lead);
   await page.getByLabel('계정 코드').fill(outside.user.publicId);
@@ -1967,10 +1983,10 @@ test('AI 팀원이 통과시킨 리뷰와 승인한 수정 요청은 이력, 흐
   // AI 팀원이 맡은 업무에 사람이 수정을 요청하고 AI 팀원이 승인한다.
   const owned = await seedTask(ai, project.publicId, { title: 'AI가 맡은 업무', ownerId: ai.user.publicId });
   await seedRequest(carol, owned, { priority: 'high' });
-  const requestId = ((await (await ai.api.get(`/api/v1/tasks/${owned.id}`)).json()).task as { changeRequests: Array<{ id: string }> }).changeRequests[0]!.id;
-  expect((await write(ai.api, `/api/v1/change-requests/${requestId}/approve`)).status()).toBe(200);
+  const requestId = ((await (await ai.api.get(`/worker/v1/tasks/${owned.id}`)).json()).task as { changeRequests: Array<{ id: string }> }).changeRequests[0]!.id;
+  expect((await write(ai.api, `/worker/v1/change-requests/${requestId}/approve`)).status()).toBe(200);
   // AI 팀원이 리뷰로 넘긴 업무는 사람의 결정함에 AI가 넘긴 것으로 나온다.
-  await seedReview(ai, (await (await ai.api.get(`/api/v1/tasks/${owned.id}`)).json()).task as SeededTask);
+  await seedReview(ai, (await (await ai.api.get(`/worker/v1/tasks/${owned.id}`)).json()).task as SeededTask);
 
   const desk = await inboxPage(browser, lead);
   const { page } = desk;
