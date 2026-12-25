@@ -57,6 +57,8 @@ const detail = z.object({
       byKind: z.string().nullable(),
       requestedBy: z.string().nullable(),
       requestedByKind: z.string().nullable(),
+      // AI 팀원이 워커 주소로 한 변경이면 그 요청을 보낸 서버의 이름. 서버가 이 칸을 모르던 때의 응답도 읽을 수 있게 없어도 받는다.
+      device: z.string().nullable().optional(),
       changes: z.record(z.string(), z.unknown()),
     }),
   ),
@@ -354,6 +356,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
       by: h.by === null ? null : quote(h.by, SNIPPET_LIMIT),
       by_kind: h.byKind,
       requested_by: h.requestedBy === null ? null : quote(h.requestedBy, SNIPPET_LIMIT),
+      // 그 변경을 보낸 서버의 이름. 책임지는 사람이 정한 글이라 자료로 싼다. 사람이 브라우저로 한 변경은 null이다.
+      device: h.device === null || h.device === undefined ? null : quote(h.device, SNIPPET_LIMIT),
       changes: { untrusted: true, value: clip(h.changes) },
     }));
   }
@@ -391,7 +395,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     lines.push(`최근 이력 ${history.length}건(새 것부터).${history.length < task.history.length ? ` 결과가 길어 ${task.history.length - history.length}건을 싣지 않았습니다.` : ''}`);
     for (const h of history) {
       const requested = h.requestedBy === null ? '' : `, 요청 ${fence.wrap(quote(h.requestedBy, SNIPPET_LIMIT))}`;
-      lines.push(`- 버전 ${h.version} | ${h.at} | ${namedText(fence, h.by, h.byKind)}${requested} | ${fence.wrap(JSON.stringify(clip(h.changes)))}`);
+      const device = h.device === null || h.device === undefined ? '' : `, 서버 ${fence.wrap(quote(h.device, SNIPPET_LIMIT))}`;
+      lines.push(`- 버전 ${h.version} | ${h.at} | ${namedText(fence, h.by, h.byKind)}${device}${requested} | ${fence.wrap(JSON.stringify(clip(h.changes)))}`);
     }
   }
   if (focused) lines.push(`full=${options.full}로 그 칸만 전부 실었습니다. 다른 긴 칸은 줄였고 이력, 수정 요청, 연결은 싣지 않았습니다.`);
