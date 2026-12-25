@@ -643,6 +643,23 @@ test('동시에 온 교체 두 건은 다음 토큰을 하나만 남기고, 끊�
   expect([await statusOf(t.ai.token), await statusOf(issued.token)]).toEqual([401, 401]);
   expect(await liveOn(hostId)).toBe(1);
 
+  // 교체로 잇는 수명에는 끝이 있다: 사람이 마지막으로 이 서버에 토큰을 놓은 때에서 180일.
+  // 그 끝이 가까우면 다음 토큰의 만료가 30일이 아니라 끝에 맞춰지고, 끝에 닿으면 교체가 거절된다. 교체로 만든 토큰은 시작을 미루지 못한다.
+  const age = (days: number) => owner.query("update mandu.agent_tokens set created_at = now() - make_interval(days => $2) where device_id = $1 and not via_rotation", [hostId, days]);
+  expect(await count('mandu.agent_tokens where device_id = $1 and via_rotation', [hostId])).toBe(1);
+  await age(170);
+  const capped = await rotate(hostNext, newAgentToken());
+  expect(capped.status(), await capped.text()).toBe(201);
+  const left = (Date.parse((await capped.json()).token.expiresAt) - Date.now()) / 86_400_000;
+  expect(left).toBeGreaterThan(9);
+  expect(left).toBeLessThan(10.1);
+  await age(180);
+  const due = await rotate(hostNext, newAgentToken());
+  expect(due.status()).toBe(400);
+  expect((await due.json()).message).toBe('agent.reattach_due');
+  expect(await statusOf(hostNext)).toBe(200);
+  await age(0);
+
   // 끊은 서버: 지금 토큰과 쓰지 않은 다음 토큰이 모두 끝나고 교체도 401이다. 다른 서버는 그대로다.
   expect((await disconnect(t.lead, dev3.device.id)).status()).toBe(200);
   await expectError(await rotate(winner, newAgentToken()), 401, 'unauthenticated');

@@ -7,6 +7,11 @@
 --   - 서버마다 살아 있는 토큰은 둘까지다(지금 것과 다음 것). 쓰지 않은 다른 다음 토큰은 새 교체가 회수한다.
 --   - 훔친 토큰으로 교체하면 진짜 서버가 401을 받고, 진짜 서버가 교체하면 훔친 토큰이 끝난다. 어느 쪽이든 책임지는 사람이 끊고 다시 붙인다.
 -- 운영자가 발급한 토큰(021의 issue_agent_token)도 같은 방식으로 교체된다.
+--   - 교체로 이어지는 토큰의 수명에는 끝이 있다. 사람이 그 서버를 붙였거나 다시 붙였거나 운영자가 발급한 때에서 180일까지다.
+--     끝이 없으면 쓰지 않게 된 서버에서 새어 나간 토큰이 스스로 갱신하며 계속 살 수 있다. 180일이 지나면 책임지는 사람이 다시 붙인다.
+
+-- 교체로 만든 토큰인지. 사람이 끼어 만든 토큰(등록, 다시 붙이기, 운영자 발급)은 false다. 수명의 시작을 찾는 데 쓴다.
+alter table mandu.agent_tokens add column via_rotation boolean not null default false;
 
 -- 지금 토큰의 서버에 다음 토큰의 지문을 넣는다. 워커 주소의 요청(mandu.channel = 'worker')에서만 부른다.
 --   p_current_hash  이 요청을 인증한 토큰의 지문. API가 Authorization 헤더에서 계산한 값이다. 요청 본문에서 온 값이 아니다.
@@ -24,6 +29,7 @@ declare
   v_device_id bigint := nullif(current_setting('mandu.device_id', true), '')::bigint;
   v_current mandu.agent_tokens;
   v_next mandu.agent_tokens;
+  v_since timestamptz;
 begin
   if coalesce(current_setting('mandu.channel', true), '') <> 'worker' or v_device_id is null
      or p_current_hash is null or octet_length(p_current_hash) <> 32
@@ -62,8 +68,14 @@ begin
     perform mandu_private.reject('agent.token_limit');
   end if;
 
-  insert into mandu.agent_tokens (token_hash, user_id, device_id, note, expires_at)
-  values (p_next_hash, v_user, v_device_id, 'rotate', now() + interval '30 days')
+  -- 사람이 마지막으로 이 서버에 토큰을 놓은 때. 거기서 180일이 지나면 교체로는 더 잇지 못하고, 다음 토큰의 만료도 그 끝을 넘지 않는다.
+  select max(t.created_at) into v_since from mandu.agent_tokens t where t.device_id = v_device_id and not t.via_rotation;
+  if v_since is null or now() >= v_since + interval '180 days' - interval '1 day' then
+    perform mandu_private.reject('agent.reattach_due');
+  end if;
+
+  insert into mandu.agent_tokens (token_hash, user_id, device_id, note, via_rotation, expires_at)
+  values (p_next_hash, v_user, v_device_id, 'rotate', true, least(now() + interval '30 days', v_since + interval '180 days'))
   returning * into v_next;
   return jsonb_build_object('expiresAt', v_next.expires_at);
 end $$;

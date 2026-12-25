@@ -108,6 +108,10 @@ export async function rotateIfDue(config: Config, client: ManduClient, options: 
 /** 교체 실패를 표준 오류에 적을 한 줄로 바꾼다. 서버의 글, 경로, 토큰은 싣지 않는다. */
 export function explainRotateFailure(error: unknown): string {
   const kind = error instanceof ManduApiError ? error.code : error instanceof ConfigError ? 'config' : typeof (error as { code?: unknown } | null)?.code === 'string' && /^E[A-Z]+$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'internal';
+  // 사람이 이 서버를 붙인 지 180일이 되면 교체로는 더 잇지 못한다. 끝나기 전에 다시 붙이라고 알린다.
+  if (error instanceof ManduApiError && error.reason === 'agent.reattach_due') {
+    return '이 서버를 붙인 지 180일이 되어 토큰을 더 바꾸지 못합니다. 지금 토큰이 끝나기 전에 책임지는 사람이 Mandu의 내 설정에서 이 서버를 다시 붙여 주세요(mandu enroll --replace).';
+  }
   return `토큰을 미리 바꾸지 못했습니다(${kind}). 지금 토큰은 그대로 씁니다. 다음 확인에서 다시 합니다.`;
 }
 
