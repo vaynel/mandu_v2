@@ -137,6 +137,8 @@ const detailProperties = {
   },
   // AI 팀원의 결정 요청과, AI가 스스로 정한 사항.
   decisions: { type: 'array', items: decisionSchema },
+  // 결정 요청의 전체 건수. decisions에는 30건까지만 싣는다.
+  decisionTotal: { type: 'integer' },
   agentDecisions: { type: 'array', items: agentDecisionSchema },
   canRequest: { type: 'boolean' },
   // 작업 결과에 붙인 화면 그림.

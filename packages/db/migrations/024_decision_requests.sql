@@ -1,7 +1,7 @@
 -- 024. AI 팀원의 결정 요청과 답변, AI가 정한 사항
 --
 -- 1. 결정 요청(mandu.decision_requests). AI 팀원이 스스로 정하기 어려운 것을 질문, 배경, 선택지 2~3개, 권장안으로 올린다.
---    - 자기가 책임자인 진행 중 업무에만 올린다. 답할 사람(그 AI를 책임지는 사람)이 그 프로젝트의 활성 구성원이 아니면 거절한다.
+--    - 자기가 책임자인 업무의 작업 단계에서만 올린다(리뷰 중 열의 문서화도 작업 단계다). 답할 사람(그 AI를 책임지는 사람)이 그 프로젝트의 활성 구성원이 아니면 거절한다.
 --      업무의 내용이 구성원 밖으로 나가지 않게 한다.
 --    - 답변은 책임지는 사람만 한다. 소유자와 팀장도 남의 AI의 요청에는 답하지 못한다. 답한 계정이 사람임은 외래 키도 확인한다.
 --      누가 답할지는 저장하지 않고 그때의 users.managed_by로 판단한다. 책임지는 사람이 바뀌면 열린 요청은 새 책임자의 것이 된다.
@@ -13,7 +13,8 @@
 -- 4. AI가 정한 사항(mandu.agent_decisions). AI가 스스로 정한 내용과 사유다. 답변이 필요 없고 개수에 들어가지 않는다.
 -- 5. 등록, 추가 설명의 요청과 답, 답변, 거둠, 닫힘은 업무 이력(mandu.task_changes)에 남는다. 업무의 버전은 올리지 않는다.
 --
--- 잠금 순서는 다른 쓰기 함수와 같다: 업무 행 다음에 요청 행. 답변할 때만 그 사이에 AI 계정 행을 잠근다(책임지는 사람의 변경과 순서를 가린다).
+-- 잠금 순서는 다른 쓰기 함수와 같다: 업무 행 다음에 요청 행. 답변할 때만 그 뒤에 AI 계정 행을 잠근다(책임지는 사람의 변경과 순서를 가린다).
+-- 계정 행을 잠근 채 업무나 요청을 잠그는 함수는 없으므로 서로 엇갈리지 않는다. 그런 함수를 만들지 않는다.
 
 create table mandu.decision_requests (
   id bigint generated always as identity primary key,
@@ -31,7 +32,8 @@ create table mandu.decision_requests (
   recommend_reason text not null check (length(recommend_reason) between 1 and 1000),
   -- 답이 올 때까지 작업이 멈췄는지.
   blocking boolean not null,
-  -- open: 답변 대기, clarify: 추가 설명 대기, decided: 결정 완료, withdrawn: AI가 거둠, closed: 업무가 끝났거나 책임자가 바뀌어 닫힘
+  -- open: 답변 대기, clarify: 추가 설명 대기, decided: 결정 완료, closed: 업무가 끝났거나 책임자가 바뀌어 닫힘
+  -- withdrawn: 올린 AI가 거둠. 그 AI가 시작을 취소하고 책임자를 비우는 식으로 스스로 닫은 것도 여기에 든다
   state text not null default 'open' check (state in ('open', 'clarify', 'decided', 'withdrawn', 'closed')),
   version bigint not null default 1,
   answer_option int,
@@ -143,7 +145,8 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  update mandu.decision_requests r set state = 'closed', closed_at = now(), version = r.version + 1
+  -- 올린 AI 자신의 행동으로 닫힌 것은 거둔 것과 같다. 이력과 상태에 거둠으로 남긴다.
+  update mandu.decision_requests r set state = case when r.requested_by = mandu.current_user_id() then 'withdrawn' else 'closed' end, closed_at = now(), version = r.version + 1
   where r.task_id = new.id and r.state in ('open', 'clarify');
   return null;
 end $$;
@@ -180,6 +183,25 @@ create trigger decision_requests_log_change
   after insert or update of state on mandu.decision_requests
   for each row execute function mandu_private.log_decision_change();
 
+-- 018의 정의에서 자동으로 닫힌 결정 요청의 기록을 작업에서 뺐다. 리뷰만 한 AI가 완료시키며 닫은 요청 때문에 다시 연 업무를 리뷰하지 못하는 일이 없게 한다.
+-- 요청, 설명과 거두기는 책임자였던 AI만 하므로 전처럼 작업으로 센다.
+create or replace function mandu_private.agent_worked_on(p_task_id bigint, p_user bigint) returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select exists (
+    select 1 from mandu.task_changes c
+    where c.task_id = p_task_id and c.changed_by = p_user
+      -- 자동으로 닫힌 결정 요청의 기록에는 이 칸 하나만 있다. 업무를 옮긴 사람이 적히지만 그 사람이 업무를 고친 것은 아니다.
+      and not c.changes ? 'decisionClosed'
+      and not coalesce(
+        case when c.changes ? 'step' then exists (
+          select 1 from mandu.task_steps s
+          where s.task_id = c.task_id and s.key = c.changes #>> '{step,from,key}' and s.shape = 'gate')
+        else c.changes #>> '{status,to}' = 'done' end, false)
+  )
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 내부 도우미
 -- ---------------------------------------------------------------------------
@@ -207,6 +229,15 @@ begin
   if length(v_text) > p_max then perform mandu_private.reject('decision.text_too_long'); end if;
   return v_text;
 end $$;
+
+-- 두 이름이 사람 눈에 같은지 견줄 때 쓰는 값. 글자의 다른 표기(자모를 풀어 쓴 한글, 전각)를 하나로 모으고, 폭이 없거나 보이지 않는 문자와 대소문자를 없앤다.
+create function mandu_private.visible_name(p_text text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select btrim(regexp_replace(regexp_replace(lower(normalize(p_text, NFKC)),
+    '[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\ufe00-\ufe0f\ufeff\u0001-\u0008\u000e-\u001f]', '', 'g'), '\s+', ' ', 'g'))
+$$;
 
 -- 요청 하나를 업무와 함께 잠그고 돌려준다. 없거나 그 프로젝트의 구성원이 아니면 같은 사유로 거절한다. 업무를 먼저 잠근 뒤 요청을 다시 읽는다.
 create function mandu_private.lock_decision(p_request uuid, p_user bigint) returns mandu.decision_requests
@@ -265,7 +296,11 @@ declare
 begin
   if mandu_private.role_of(v_task.project_id, v_user) is distinct from 'agent' or v_task.owner_id is distinct from v_user then perform mandu_private.deny(); end if;
   perform mandu_private.require_active_project(v_task.project_id);
-  if v_task.status <> 'active' then perform mandu_private.reject('decision.task_not_active'); end if;
+  -- 리뷰 필수 업무의 문서화처럼 리뷰 중 열에 있어도 작업 단계이면 올릴 수 있다. 판단 단계에서는 올리지 못한다.
+  if v_task.status not in ('active', 'review')
+     or not exists (select 1 from mandu.task_steps s where s.task_id = v_task.id and s.position = v_task.step_position and s.shape = 'step') then
+    perform mandu_private.reject('decision.task_not_active');
+  end if;
   if mandu_private.decision_answerer(v_task.project_id, v_user) is null then perform mandu_private.reject('decision.no_answerer'); end if;
 
   if jsonb_typeof(p_fields -> 'options') is distinct from 'array' or jsonb_array_length(p_fields -> 'options') not between 2 and 3 then
@@ -280,8 +315,9 @@ begin
       'impact', mandu_private.decision_text(v_option ->> 'impact', 500),
       'reversible', v_option -> 'reversible'));
   end loop;
-  -- 이름이 같은 선택지는 사람이 구분할 수 없다.
-  if (select count(distinct lower(e.value ->> 'name')) from jsonb_array_elements(v_options) e) <> jsonb_array_length(v_options) then
+  -- 이름이 같아 보이는 선택지는 사람이 구분할 수 없다. 보이지 않는 이름도 받지 않는다.
+  if exists (select 1 from jsonb_array_elements(v_options) e where mandu_private.visible_name(e.value ->> 'name') = '')
+     or (select count(distinct mandu_private.visible_name(e.value ->> 'name')) from jsonb_array_elements(v_options) e) <> jsonb_array_length(v_options) then
     perform mandu_private.reject('decision.options_invalid');
   end if;
   if coalesce(p_fields ->> 'recommended', '') !~ '^[1-3]$' then perform mandu_private.reject('decision.options_invalid'); end if;

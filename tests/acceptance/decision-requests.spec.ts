@@ -421,6 +421,92 @@ test('AI를 책임지는 사람이 바뀌면 열린 요청은 새 책임자에�
   expect((await decisionOf(t.bob, done)).answer).toMatchObject({ byManager: false, by: { id: t.carol.user.publicId } });
 });
 
+test('다른 AI가 이어받은 업무에서 앞 AI의 요청에 온 답변은 이어받은 AI의 요청이 아닌 것으로 읽힌다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  const id = await ask(t.ai, task);
+  expect((await answer(t.carol.context, id, 1, { option: 1 })).status()).toBe(200);
+  const codex = await agent('Codex', t.bob.user.id);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, codex.user.id]);
+  await taskOf(await patchBy(t.lead.context, '/api/v1', task, { ownerId: codex.user.publicId }));
+  const seen = await taskOf(await codex.worker.get(`/worker/v1/tasks/${task.id}`));
+  expect(seen.decisions).toMatchObject([{ id, requestedBy: { id: t.ai.user.publicId }, answer: { by: { id: t.carol.user.publicId } } }]);
+  expect((await waiting(codex)).decided.total).toBe(0);
+});
+
+test('자동으로 닫힌 요청은 리뷰한 AI의 작업으로 세지 않고, 작업한 AI는 여전히 스스로 통과시킬 수 없다', async () => {
+  const t = await team();
+  const codex = await agent('Codex', t.bob.user.id);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, codex.user.id]);
+  let task = await working(t.ai, t.project);
+  await ask(t.ai, task, { blocking: false });
+  task = await taskOf(await patch(t.ai, task, { step: 'next' }));
+  // 리뷰만 한 AI가 통과시켜 완료되면 열린 요청이 닫힌다. 다시 연 업무의 리뷰도 그 AI가 할 수 있다.
+  task = await taskOf(await patch(codex, task, { step: 'next' }));
+  expect([task.status, task.decisions[0]!.state]).toEqual(['done', 'closed']);
+  task = await taskOf(await write(t.lead.context, `/api/v1/tasks/${task.id}/reopen`, { reason: '다시 확인' }, { expectedVersion: task.version }));
+  task = await taskOf(await patch(t.ai, task, { status: 'active' }));
+  for (let step = 0; step < 2; step += 1) task = await taskOf(await patch(t.ai, task, { step: 'next' }));
+  expect((await taskOf(await patch(codex, task, { step: 'next' }))).status).toBe('done');
+
+  // 책임자였던 AI는 결정만 요청했어도 작업한 것이다. 책임자에서 빠진 뒤에도 통과시키지 못한다.
+  let mine = await taskOf(await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/tasks`, { title: '사람이 만든 업무', ownerId: codex.user.publicId, result: '결과' }), 201);
+  mine = await taskOf(await patchBy(t.lead.context, '/api/v1', mine, { status: 'active' }));
+  await ask(codex, mine);
+  mine = await taskOf(await patchBy(t.lead.context, '/api/v1', mine, { ownerId: t.lead.user.publicId }));
+  for (let step = 0; step < 2; step += 1) mine = await taskOf(await patchBy(t.lead.context, '/api/v1', mine, { step: 'next' }));
+  expect(await reasonOf(await patch(codex, mine, { step: 'next' }))).toBe('task.gate_by_other');
+});
+
+test('AI가 책임자를 비워 닫은 자기 요청은 거둔 것으로 남고, 사람이 바꾸면 종료로 남는다', async () => {
+  const t = await team();
+  const started = async () => taskOf(await patch(t.ai, await taskOf(await post(t.ai, `/projects/${t.project.publicId}/tasks`, { title: '첫 단계', ownerId: t.ai.user.publicId }), 201), { status: 'active' }));
+  let task = await started();
+  await ask(t.ai, task);
+  task = await taskOf(await patch(t.ai, task, { status: 'todo' }));
+  task = await taskOf(await patch(t.ai, task, { ownerId: null }));
+  expect(task.decisions).toMatchObject([{ state: 'withdrawn' }]);
+  expect(task.history.find((item) => 'decisionWithdrawn' in item.changes)).toMatchObject({ byKind: 'agent', changes: { decisionWithdrawn: { to: QUESTION.question } } });
+  let other = await started();
+  await ask(t.ai, other);
+  other = await taskOf(await patchBy(t.lead.context, '/api/v1', other, { ownerId: t.lead.user.publicId }));
+  expect(other.decisions).toMatchObject([{ state: 'closed' }]);
+});
+
+test('리뷰 중 열에 있어도 작업 단계(문서화)이면 요청할 수 있고 판단 단계에서는 거절되며, 보이지 않는 문자만 다른 선택지는 같은 이름으로 본다', async () => {
+  const t = await team();
+  let task = await taskOf(await post(t.ai, `/projects/${t.project.publicId}/tasks`, { title: '리뷰 필수', ownerId: t.ai.user.publicId, reviewRequired: true, result: '결과' }), 201);
+  task = await taskOf(await patch(t.ai, task, { status: 'active' }));
+  for (let step = 0; step < 3; step += 1) task = await taskOf(await patch(t.ai, task, { step: 'next' }));
+  const path = `/tasks/${task.id}/decision-requests`;
+  expect(await reasonOf(await post(t.ai, path, QUESTION))).toBe('decision.task_not_active');
+  task = await taskOf(await patchBy(t.lead.context, '/api/v1', task, { step: 'next' }));
+  expect([task.status, task.stepPosition]).toEqual(['review', 5]);
+  const [first, second] = QUESTION.options;
+  for (const name of ['180\u200b일', '180일\ufeff', '180\u2060일', '180일'.normalize('NFD')]) {
+    expect(await reasonOf(await post(t.ai, path, { ...QUESTION, options: [first, { ...second, name }] })), JSON.stringify(name)).toBe('decision.options_invalid');
+  }
+  expect(await reasonOf(await post(t.ai, path, { ...QUESTION, options: [first, { ...second, name: '\u200b\u200b' }] }))).toBe('decision.options_invalid');
+  const id = await ask(t.ai, task);
+  expect(await reasonOf(await patch(t.ai, task, { step: 'next' }))).toBe('task.decision_pending');
+  expect((await answer(t.carol.context, id, 1, { option: 1 })).status()).toBe(200);
+  expect((await taskOf(await patch(t.ai, task, { step: 'next' }))).stepPosition).toBe(6);
+});
+
+test('업무 상세는 결정 요청을 30건까지 싣고 전체 건수를 따로 알리며, AI가 기다리는 것의 답변도 정한 건수만 싣는다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  await owner.query(
+    `insert into mandu.decision_requests (task_id, requested_by, question, background, options, recommended, recommend_reason, blocking, state, answer_option, decided_by, closed_at)
+     select k.id, $2, '질문 ' || n, '배경', $3::jsonb, 1, '사유', false, 'decided', 1, $4, now() - make_interval(mins => n) from generate_series(1, 35) n join mandu.tasks k on k.public_id = $1`,
+    [task.id, t.ai.user.id, JSON.stringify(QUESTION.options), t.carol.user.id],
+  );
+  const seen = (await read(t.carol, task.id)) as Task & { decisionTotal: number };
+  expect([seen.decisions.length, seen.decisionTotal]).toEqual([30, 35]);
+  const mine = (await (await t.ai.worker.get('/worker/v1/waiting?limit=2')).json()).waiting.decided as { total: number; items: Array<{ question: string }> };
+  expect([mine.total, mine.items.map((item) => item.question)]).toEqual([35, ['질문 1', '질문 2']]);
+});
+
 test('AI가 스스로 정한 사항은 업무에 남고 누구의 처리할 것에도 들어가지 않는다', async () => {
   const t = await team();
   const task = await working(t.ai, t.project);

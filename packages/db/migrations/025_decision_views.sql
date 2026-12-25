@@ -2,7 +2,7 @@
 --
 -- 024가 만든 결정 요청을 이미 있는 조회에 싣는다. 아래 여섯 함수는 가장 최근의 정의에서 출발해 결정 요청에 관한 것만 더했다.
 --   mandu_private.task_card      018의 정의 + decisionPending
---   mandu.task_detail            023의 정의 + decisions, agentDecisions
+--   mandu.task_detail            023의 정의 + decisions, decisionTotal, agentDecisions
 --   mandu_private.decisions_of   019의 정의 + decision 묶음
 --   mandu.my_decisions           018의 정의 + decision 묶음(작업이 멈춘 것이 먼저)
 --   mandu.my_decision_count      016의 정의 + decision
@@ -197,6 +197,8 @@ begin
         order by r.state in ('open', 'clarify') desc, r.id desc limit 30
       ) q
     ),
+    -- 싣지 않은 것까지 센 결정 요청의 수.
+    'decisionTotal', (select count(*) from mandu.decision_requests r where r.task_id = v_task.id),
     -- AI가 스스로 정한 내용과 사유. 최근 것부터. 업무마다 50건까지만 남길 수 있다.
     'agentDecisions', (
       select coalesce(jsonb_agg(jsonb_build_object(
@@ -399,7 +401,8 @@ begin
             and exists (select 1 from mandu.task_steps s where s.task_id = k.id and s.position = k.step_position and s.shape = 'gate')))
     ), asked as materialized (
       -- 내가 올린, 끝나지 않은 결정 요청. state가 clarify이면 사람이 설명을 더 청한 것이고 ask에 그 글이 있다.
-      select r.id, r.created_at as since, jsonb_build_object(
+      -- 설명을 덧붙일 차례인 것을 먼저 싣는다.
+      select r.id, r.created_at as since, r.state = 'clarify' as mine, jsonb_build_object(
         'id', r.public_id,
         'project', jsonb_build_object('id', mine.public_id, 'name', mine.name),
         'task', jsonb_build_object('id', k.public_id, 'title', k.title),
@@ -413,11 +416,8 @@ begin
       where r.requested_by = v_user and r.state in ('open', 'clarify')
     ), decided as materialized (
       -- 답이 온 결정 요청. 끝나지 않은 업무의 답은 오래됐어도 준다. 멈췄던 AI가 한참 뒤에 다시 실행돼도 답을 놓치지 않는다.
-      select r.id, r.closed_at as since, jsonb_build_object(
-        'id', r.public_id,
-        'project', jsonb_build_object('id', mine.public_id, 'name', mine.name),
-        'task', jsonb_build_object('id', k.public_id, 'title', k.title),
-        'question', r.question, 'answer', mandu_private.decision_answer(r)) as item
+      -- 계속 쌓이는 묶음이라 번호와 시각만 고르고, 내용은 싣기로 한 것만 아래에서 만든다.
+      select r.id, r.closed_at as since
       from mandu.decision_requests r
       join mandu.tasks k on k.id = r.task_id
       join mine on mine.project_id = k.project_id
@@ -426,9 +426,17 @@ begin
     )
     select jsonb_build_object(
       'asked', jsonb_build_object('total', (select count(*) from asked),
-        'items', (select coalesce(jsonb_agg(q.item order by q.since, q.id), '[]'::jsonb) from (select * from asked order by since, id limit v_limit) q)),
+        'items', (select coalesce(jsonb_agg(q.item order by q.mine desc, q.since, q.id), '[]'::jsonb) from (select * from asked order by mine desc, since, id limit v_limit) q)),
       'decided', jsonb_build_object('total', (select count(*) from decided),
-        'items', (select coalesce(jsonb_agg(q.item order by q.since desc, q.id desc), '[]'::jsonb) from (select * from decided order by since desc, id desc limit v_limit) q)),
+        'items', (select coalesce(jsonb_agg(jsonb_build_object(
+            'id', r.public_id,
+            'project', jsonb_build_object('id', mine.public_id, 'name', mine.name),
+            'task', jsonb_build_object('id', k.public_id, 'title', k.title),
+            'question', r.question, 'answer', mandu_private.decision_answer(r)) order by q.since desc, q.id desc), '[]'::jsonb)
+          from (select * from decided order by since desc, id desc limit v_limit) q
+          join mandu.decision_requests r on r.id = q.id
+          join mandu.tasks k on k.id = r.task_id
+          join mine on mine.project_id = k.project_id)),
       'submitted', jsonb_build_object('total', (select count(*) from submitted),
         'items', (select coalesce(jsonb_agg(q.item order by q.since, q.id), '[]'::jsonb) from (select * from submitted order by since, id limit v_limit) q)),
       'answered', jsonb_build_object('total', (select count(*) from answered),
