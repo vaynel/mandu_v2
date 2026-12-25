@@ -43,7 +43,9 @@
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표와 완료 조건은 업무별 불변 버전으로 보존 |
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
 | task_steps | task_id, position, key, shape, stage, back_to | 사람이 기록하는 업무의 흐름도. 단계의 순서, 작업과 판단 구분, 칸반 열과 되돌아갈 단계를 저장. 실행 상태를 갖는 steps는 Orchestrator와 함께 도입 |
-| decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
+| decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않고 설명이 붙으면 버전만 오름. 답변자는 저장하지 않고 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
+| agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
+| decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 실행 단계와 함께 도입. 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
 | personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
 
 - `tasks`에는 시작일과 마감일, 우선순위, 열 내 정렬 순서, 검수, 문서 의무와 인수 이력 참조를 둠. 책임자는 `users`의 한 행이며 사람과 AI 팀원을 같은 열로 가리킴
@@ -144,8 +146,9 @@
 | GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |
-| GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 세 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
-| POST /api/v1/decisions/{decision}/answers | 대상 결정에 답변 | 저장 결과와 재개 여부 |
+| GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 네 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
+| GET /api/v1/decision-requests/{decision} | (구현) 결정 요청 하나. 그 프로젝트의 구성원이 조회 | 질문, 배경, 선택지, 오간 글, 답변, 버전, 내가 답할 수 있는지 |
+| POST /api/v1/decision-requests/{decision}/answer, POST /api/v1/decision-requests/{decision}/clarify | (구현) 책임지는 사람의 결정(선택지의 순서나 직접 입력한 글 가운데 하나, 의견)과 추가 설명 요청. 읽은 요청의 버전을 대조 | 서버가 확정한 요청의 상태와 답변 |
 | GET /worker/v1/me, GET /worker/v1/projects | (구현) AI 팀원 계정과 책임지는 사람, 토큰이 묶인 서버, 참여한 프로젝트 | 계정 코드, 이름, 종류, 서버의 번호와 이름 |
 | GET /worker/v1/device | (구현) 토큰이 묶인 서버와 토큰의 만료 | 서버의 번호와 이름, 만료 시각 |
 | POST /worker/v1/device/token | (구현) 토큰의 교체 발급. 그 서버가 만든 다음 토큰의 지문만 전송 | 새 토큰의 만료 시각 |
@@ -156,17 +159,19 @@
 | GET /cli/mandu.mjs, GET /cli/mandu.mjs.sha256 | (구현) 묶은 `mandu` 명령과 그 SHA-256. 비밀이 없어 로그인 없이 제공 | 파일 내용, `sha256sum` 형식의 한 줄 |
 | GET /worker/v1/projects/{project}/tasks | (구현) 업무 목록. 내가 맡은 것만 보기가 기본이고 상태와 제목으로 좁힘 | 카드, 전체 건수, 다음 쪽의 시작 |
 | GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락 | 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
-| GET /worker/v1/waiting | (구현) 내 결정함의 세 묶음과 내가 기다리는 것 | 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
+| GET /worker/v1/waiting | (구현) 내 결정함에서 결정 요청을 뺀 세 묶음과 내가 기다리는 것 | 내 결정 요청과 온 답변(마이그레이션 025), 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
 | POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
 | POST /worker/v1/tasks/{task}/files | (구현) 작업 결과에 화면 그림 첨부 | 붙은 그림의 목록 |
 | POST /worker/v1/tasks/{task}/change-requests, POST /worker/v1/change-requests/{request}/cancel, POST /worker/v1/change-requests/{request}/approve | (구현) 수정 요청 올리기, 거두기, 내 업무에 온 요청의 승인 | 요청의 상태와 반영된 업무 |
+| POST /worker/v1/tasks/{task}/decision-requests, POST /worker/v1/decision-requests/{decision}/explain, POST /worker/v1/decision-requests/{decision}/withdraw | (구현) 결정 요청 올리기, 추가 설명, 거두기. 답변하는 경로는 워커 주소에 없음 | 요청의 id와 업무의 맥락 |
+| POST /worker/v1/tasks/{task}/agent-decisions | (구현) AI가 스스로 정한 내용과 사유 기록 | 기록의 id와 업무의 맥락 |
 | POST /worker/v1/hello | 지원 규약과 기능 교환 | 선택 버전, 허용 기능과 세대 |
 | GET /worker/v1/changes, GET /worker/v1/state | 변경 대기 또는 전체 상태 확인 | 상태 버전, 배정, 중지와 맥락 변경 |
 | POST /worker/v1/leases, POST /worker/v1/renewals | 실행권 획득 또는 갱신 | 실행권 참조, 유효 시간, 세대 |
 | POST /worker/v1/events | 순번이 있는 진행과 결과 기록 | 연속 저장한 마지막 순번 |
 | POST /worker/v1/terminations | 중지나 만료 후 종료 증빙 보고 | 독립 접수 여부, 재배정 가능 여부와 감사 참조 |
 | POST /worker/v1/uploads | 자료 등록 후 별도 이진 전송 | 업로드 대상 참조와 크기 제한 |
-| [MCP 업무 도구](08-Mandu-Worker-연동-설계서.md#31-제공할-기능) | (구현) 위의 워커 주소 업무 경로를 도구 열다섯 개로 제공. 업무 연결, 맥락 검증과 검수 제출은 예정 | 도구별 입력은 도구의 스키마로, 응답은 서버의 응답 스키마와 도구의 스키마로 검사 |
+| [MCP 업무 도구](08-Mandu-Worker-연동-설계서.md#31-제공할-기능) | (구현) 위의 워커 주소 업무 경로를 도구 열아홉 개로 제공. 업무 연결, 맥락 검증과 검수 제출은 예정 | 도구별 입력은 도구의 스키마로, 응답은 서버의 응답 스키마와 도구의 스키마로 검사 |
 
 - 변경 대기 만료 시 변경이 없으면 204로 응답. 나머지 성공 응답은 동작과 결과를 묶고 조회 목록은 커서로 분할
 - MCP 어댑터는 연결한 세션에서 대상을 확인하고 전송 전 요청 번호를 보존. 프로토콜 자체 오류와 업무 거부를 구분해 후자는 도구 오류 결과로 전달
@@ -196,7 +201,7 @@
 
 - **구현 결과** — 워커 주소의 업무 경로는 `Authorization: Bearer` 헤더의 AI 팀원 토큰으로만 인증. 쿠키를 읽지 않고, `/api/v1`은 토큰을 받지 않아 두 길이 섞이지 않음
 - 토큰은 `mandu_agt_` 뒤에 256비트 무작위 값이며 서버 하나에 묶임. 그 서버가 만들어 본인만 읽는 파일에 쓰고 DB에는 지문만 저장. 틀렸거나 끝났거나 회수했거나 서버를 끊은 토큰은 구분할 수 없는 같은 401
-- 등록한 경로가 AI가 닿는 전부. 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 없음. 허용 여부는 `/api/v1`과 같은 DB 함수가 판단하고 쓰기는 같은 요청 번호와 예상 버전을 사용
+- 등록한 경로가 AI가 닿는 전부. 결정 요청의 답변, 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 없음. 허용 여부는 `/api/v1`과 같은 DB 함수가 판단하고 쓰기는 같은 요청 번호와 예상 버전을 사용
 - **이전 설계와 다른 점** — 이 경로는 공유 계약의 MCP 메시지(`stepId`, `sessionId`, `contextVersion`) 대신 `/api/v1`과 같은 쓰기 형식을 사용. 실행 단계와 세션이 아직 없어서이며, 실행권을 넣을 때 계약에 맞춤. 그때까지는 업무 버전의 대조가 오래된 맥락의 쓰기를 차단
 - **구현 결과** — `mandu mcp`가 이 경로만 호출. 요청 번호는 도구가 호출마다 만들고 응답을 받지 못하면 같은 번호와 같은 본문으로 한 번만 재전송. 그림 첨부는 요청 번호가 없어 재전송하지 않음
 - 키 소유 증명(2단계)으로 올릴 때 남는 것은 AI 계정과 권한, 서버 표, 이 경로와 처리기. 바뀌는 것은 주체 확인(토큰에서 요청 서명으로)뿐
@@ -278,6 +283,8 @@
 | 한 서버에서 교체 두 건을 동시에 전송한 뒤 다음 토큰을 처음 사용 | 쓰지 않은 다음 토큰은 하나만 남고, 그 토큰을 쓴 순간 옛 토큰은 401 |
 | 서버를 끊거나 다음 토큰으로 넘어간 뒤 옛 토큰으로 교체 요청 | 401. 끝난 토큰의 지문을 DB 함수에 직접 넘겨도 거절 |
 | AI 팀원이 워커 주소로 바꾼 업무의 상세를 구성원과 AI가 각각 조회 | 이력의 그 항목에 서버 이름만 있고 호스트와 서버 번호는 없음. 사람이 바꾼 항목은 null |
+| 책임지는 사람이 결정 요청에 두 번 답하거나, 읽은 뒤 설명이 붙은 요청에 예전 버전으로 답함 | 두 번째는 400과 `decision.closed`, 예전 버전은 409. 처음 답변이 그대로 |
+| 작업이 멈춘 결정 요청이 있는 업무를 AI나 팀장이 리뷰로 넘김 | 400과 `task.decision_pending`. 답변 뒤에는 넘어감 |
 | 021 적용 전에 발급한 토큰으로 021 적용 뒤에 요청 | 같은 토큰이 `dev-host` 서버로 그대로 인증 |
 | 구형 워커에 필수 기능이 없거나 입력이 상한을 초과 | 실행 전에 거부하고 이유와 조치 표시 |
 | 업로드 완료 직전 문서가 수정되거나 저장소 장애 발생 | 기존 본문, 그림과 권한을 유지하고 미완성 묶음을 공개하지 않음 |
