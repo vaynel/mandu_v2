@@ -26,7 +26,12 @@ export default defineConfig({
     command: 'node ../../apps/api/dist/server.js',
     url: `${apiUrl}/healthz`,
     // 빌드한 화면도 같은 서버가 함께 제공한다.
-    env: { ...apiServerEnv, MANDU_WEB_DIR: fileURLToPath(new URL('../../apps/web/dist', import.meta.url)) },
+    // 묶은 mandu 명령(mandu.mjs)도 같은 서버가 내려 준다. 시험이 그 파일을 받아 서버를 붙인다.
+    env: {
+      ...apiServerEnv,
+      MANDU_WEB_DIR: fileURLToPath(new URL('../../apps/web/dist', import.meta.url)),
+      MANDU_CLI_DIR: fileURLToPath(new URL('../../apps/worker/dist', import.meta.url)),
+    },
     reuseExistingServer: false,
     timeout: 30_000,
     stdout: 'pipe',
