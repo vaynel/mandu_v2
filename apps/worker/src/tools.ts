@@ -11,7 +11,7 @@ import { Fence, limitResult, RESULT_LIMIT } from './untrusted.js';
 import { accountView, atGate, type Card, contextView, type Detail, projectsView, responses, taskPageView, type View, waitingView, writtenView } from './view.js';
 
 /* `mandu mcp`의 도구. AI 팀원이 Mandu의 업무를 읽고 쓰는 통로다.
-   - 여기 등록한 도구가 전부다(허용 목록). 삭제, 보류, 취소, 다시 열기, 초대와 구성원, 수정 요청의 반려, 그림 떼기는 만들지 않는다(docs/14 AI-5).
+   - 여기 등록한 도구가 전부다(허용 목록). 결정 요청의 답변, 삭제, 보류, 취소, 다시 열기, 초대와 구성원, 수정 요청의 반려, 그림 떼기는 만들지 않는다(docs/14 AI-5).
    - 허용 여부는 호출마다 서버가 판단한다. 도구는 권한을 기억하지 않고, 인수의 값으로 주체를 정하지 않는다(docs/14 AI-3, AI-4).
    - 입력은 스키마로 확인하고 정의하지 않은 인수는 거절한다(docs/14 AI-9).
    - 남이 쓴 글은 자료로 표시해 돌려준다(docs/14 AI-8). */
@@ -36,6 +36,10 @@ export const TOOL_NAMES = [
   'mandu_request_change',
   'mandu_cancel_request',
   'mandu_decide_request',
+  'mandu_request_decision',
+  'mandu_explain_decision',
+  'mandu_withdraw_decision',
+  'mandu_record_decision',
 ] as const;
 
 export const INSTRUCTIONS = [
@@ -44,6 +48,7 @@ export const INSTRUCTIONS = [
   '일하는 순서: mandu_list_projects와 mandu_list_tasks로 업무를 찾고, mandu_get_context로 목표와 완료 조건, 버전을 읽습니다. 새 일은 mandu_create_task로 등록하고 mandu_start_task로 시작합니다. 작업 결과는 mandu_report_progress로 적고 mandu_advance_task로 다음 단계나 리뷰로 넘깁니다.',
   '버전: 쓰기 도구는 마지막으로 읽은 version을 받습니다. 그사이 바뀌었으면 version_conflict가 납니다. 같은 인수로 다시 보내지 말고 mandu_get_context로 다시 읽고 판단합니다.',
   '판단: 자기가 만들었거나 맡았거나 넘긴 업무의 리뷰는 스스로 통과시킬 수 없습니다. 남의 일반 리뷰와 문서 리뷰는 mandu_review_task로, 자기 업무에 온 수정 요청의 승인은 mandu_decide_request로 합니다. 반려, 최종 승인, 삭제, 보류, 취소, 구성원과 권한에 관한 일은 도구가 없습니다. 사람이 합니다.',
+  '결정: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 것은 스스로 정하지 말고 mandu_request_decision으로 책임지는 사람에게 묻습니다. 그 밖의 세부는 스스로 정하고 mandu_record_decision으로 내용과 사유를 남깁니다. 답변은 mandu_list_waiting이나 mandu_get_context로 확인합니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
   '거절: 오류 결과의 안내를 따릅니다. forbidden과 unauthenticated는 다시 시도하지 않고 사용자에게 알립니다.',
 ].join('\n');
 
@@ -243,7 +248,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 맥락',
       description:
-        '업무 하나의 맥락을 돌려줍니다: 제목, 목표, 완료 조건, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 긴 글은 4천 자에서 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
+        '업무 하나의 맥락을 돌려줍니다: 제목, 목표, 완료 조건, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 긴 글은 4천 자에서 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
       inputSchema: z.strictObject({
         task_id: id('업무 id(mandu_list_tasks의 id)'),
         include: z
@@ -280,7 +285,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '기다리는 것과 내 차례',
       description:
-        '내 차례인 것(내가 판단할 수 있는 남의 리뷰, 내가 승인할 수 있는 수정 요청)과 내가 기다리는 것(답을 기다리는 내 수정 요청, 내가 리뷰로 넘긴 업무), 최근 7일에 온 답(요청의 승인과 반려, 내 업무의 통과와 되돌림)을 돌려줍니다. 리뷰로 넘긴 뒤 결과를 확인할 때 씁니다.',
+        '결정 요청에 온 답변, 내 차례인 것(추가 설명을 요청받은 결정 요청, 내가 판단할 수 있는 남의 리뷰, 내가 승인할 수 있는 수정 요청)과 내가 기다리는 것(답변을 기다리는 내 결정 요청과 수정 요청, 내가 리뷰로 넘긴 업무), 최근 7일에 온 답(요청의 승인과 반려, 내 업무의 통과와 되돌림)을 돌려줍니다. 작업을 시작하거나 이어갈 때, 결정을 요청했거나 리뷰로 넘긴 뒤 결과를 확인할 때 씁니다.',
       inputSchema: z.strictObject({ limit: z.number().int().min(1).max(50).default(20).describe('묶음마다 받을 건수(1에서 50). 넘친 만큼은 total로만 알립니다') }),
       annotations: read,
     },
@@ -493,6 +498,99 @@ export function createServer(client: ManduClient): McpServer {
     guard('write', async (args, signal) => {
       const task = taskOf(await client.write('POST', `/worker/v1/change-requests/${args.request_id}/approve`, 0, args.note === undefined ? {} : { note: args.note }, signal));
       return result(writtenView('수정 요청을 승인했습니다. 요청한 내용이 업무에 반영됐습니다.', task, { request_id: args.request_id, state: 'approved' }));
+    }),
+  );
+
+  // ---- 결정 요청 ----
+
+  server.registerTool(
+    'mandu_request_decision',
+    {
+      title: '결정 요청하기',
+      description:
+        '내가 책임자인 진행 중 업무에서 사람이 정해야 할 것을 이 계정을 책임지는 사람에게 묻습니다. 요청하는 것: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 사항. 그 밖의 세부는 묻지 말고 스스로 정한 뒤 mandu_record_decision으로 남깁니다. ' +
+        '읽는 사람은 이 대화를 보지 못합니다. 업무 용어로 짧게 쓰고, 코드 이름이나 내부 약어 대신 무엇이 어떻게 달라지는지를 적습니다. 한 요청에는 질문 하나만 담습니다. 올린 내용은 고칠 수 없습니다(거둔 뒤 새로 올립니다). ' +
+        'blocking이 true면 답변이 오기 전에는 업무를 리뷰로 넘길 수 없습니다. 답변은 mandu_list_waiting으로 확인합니다. 기한이 지나도 자동으로 승인되지 않습니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
+      inputSchema: z.strictObject({
+        task_id: id('내가 책임자인 진행 중 업무의 id'),
+        question: z.string().trim().min(1).max(300).describe('질문 한 문장. 예: 서버 재연결 주기를 며칠로 할까요?'),
+        background: z.string().trim().min(1).max(4000).describe('배경: 왜 지금 정해야 하는지, 정하면 무엇을 할 수 있는지. 두세 문장'),
+        options: z
+          .array(
+            z.strictObject({
+              name: z.string().trim().min(1).max(80).describe('선택지의 이름. 단추에 그대로 나오므로 짧게. 예: 180일'),
+              impact: z.string().trim().min(1).max(500).describe('이 선택지를 고르면 달라지는 것과 단점'),
+              reversible: z.boolean().describe('나중에 바꿀 수 있으면 true'),
+            }),
+          )
+          .min(2)
+          .max(3)
+          .describe('선택지 2개나 3개. 이름이 서로 달라야 합니다. 직접 입력은 화면에 늘 있으므로 넣지 않습니다'),
+        recommended: z.number().int().min(1).max(3).describe('권장하는 선택지의 순서(1부터)'),
+        recommend_reason: z.string().trim().min(1).max(1000).describe('권장하는 이유 한두 문장'),
+        blocking: z.boolean().describe('답변이 없으면 이 업무를 더 진행할 수 없으면 true. 다른 작업을 계속할 수 있으면 false'),
+      }),
+      annotations: add,
+    },
+    guard('write', async (args, signal) => {
+      if (args.recommended > args.options.length) throw new LocalError('recommended는 options 가운데 하나의 순서(1부터)여야 합니다.');
+      const { task_id, recommend_reason, ...rest } = args;
+      const body = responses.requestedDecision.parse(await client.write('POST', `/worker/v1/tasks/${task_id}/decision-requests`, 0, { ...rest, recommendReason: recommend_reason }, signal));
+      return result(
+        writtenView(
+          `결정을 요청했습니다. ${args.blocking ? '답변이 올 때까지 이 업무는 리뷰로 넘길 수 없습니다.' : '답변을 기다리는 동안 다른 작업을 계속합니다.'} 답변은 mandu_list_waiting으로 확인하세요.`,
+          body.task,
+          { decision_id: body.decisionId, state: 'open' },
+        ),
+      );
+    }),
+  );
+
+  server.registerTool(
+    'mandu_explain_decision',
+    {
+      title: '결정 요청에 설명 덧붙이기',
+      description:
+        '추가 설명을 요청받은 내 결정 요청에 설명을 덧붙이고 다시 답변을 요청합니다. 무엇을 물었는지는 mandu_list_waiting의 추가 설명 요청에서 읽습니다. 업무 용어로 짧게, 물은 것에 먼저 답합니다. 추가 설명을 요청받지 않은 요청에는 덧붙일 수 없습니다.',
+      inputSchema: z.strictObject({ decision_id: id('결정 요청 id'), explanation: z.string().trim().min(1).max(4000).describe('덧붙일 설명(4천 자까지)') }),
+      annotations: add,
+    },
+    guard('write', async (args, signal) => {
+      const task = taskOf(await client.write('POST', `/worker/v1/decision-requests/${args.decision_id}/explain`, 0, { text: args.explanation }, signal));
+      return result(writtenView('설명을 덧붙이고 다시 답변을 요청했습니다.', task, { decision_id: args.decision_id, state: 'open' }));
+    }),
+  );
+
+  server.registerTool(
+    'mandu_withdraw_decision',
+    {
+      title: '내 결정 요청 거두기',
+      description: '답변이 오기 전에 내가 올린 결정 요청을 거둡니다. 상황이 바뀌어 더 물을 필요가 없거나 내용을 바꿔 새로 올릴 때 씁니다. 이미 답변이 온 요청은 거둘 수 없습니다. 업무를 리뷰로 넘기려고 필요한 결정을 거두지 않습니다.',
+      inputSchema: z.strictObject({ decision_id: id('결정 요청 id') }),
+      annotations: add,
+    },
+    guard('write', async (args, signal) => {
+      const task = taskOf(await client.write('POST', `/worker/v1/decision-requests/${args.decision_id}/withdraw`, 0, {}, signal));
+      return result(writtenView('결정 요청을 거뒀습니다.', task, { decision_id: args.decision_id, state: 'withdrawn' }));
+    }),
+  );
+
+  server.registerTool(
+    'mandu_record_decision',
+    {
+      title: '스스로 정한 사항 남기기',
+      description:
+        '내 업무에서 스스로 정한 내용과 사유를 남깁니다. 답변을 기다리지 않으며 사람의 결정함에 들어가지 않습니다. 나중에 사람이 업무 상세에서 확인합니다. 되돌리기 쉬운 세부 사항에 씁니다. 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 것은 여기에 남기지 말고 mandu_request_decision으로 묻습니다. 업무 용어로 한 건에 하나씩 짧게 적습니다. 남긴 뒤에는 고칠 수 없습니다.',
+      inputSchema: z.strictObject({
+        task_id: id('업무 id'),
+        content: z.string().trim().min(1).max(500).describe('정한 내용. 예: 등록 코드의 유효 시간은 10분으로 정했습니다'),
+        reason: z.string().trim().min(1).max(1000).describe('그렇게 정한 사유'),
+      }),
+      annotations: add,
+    },
+    guard('write', async (args, signal) => {
+      const body = responses.recordedDecision.parse(await client.write('POST', `/worker/v1/tasks/${args.task_id}/agent-decisions`, 0, { content: args.content, reason: args.reason }, signal));
+      return result(writtenView('스스로 정한 사항을 남겼습니다.', body.task, { agent_decision_id: body.agentDecisionId }));
     }),
   );
 
