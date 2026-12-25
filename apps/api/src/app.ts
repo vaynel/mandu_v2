@@ -16,10 +16,11 @@ import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
 import { registerTaskRoutes } from './tasks/routes.js';
+import { registerWorkerRoutes } from './worker/routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // API와 로그인, 정적 파일 자리에는 화면 파일을 대신 주지 않는다.
-const RESERVED = /^\/(api|auth|assets|healthz)(\/|$)/;
+const RESERVED = /^\/(api|auth|assets|healthz|worker)(\/|$)/;
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data:",
@@ -51,6 +52,7 @@ const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
 ];
+DOC_TAGS.unshift([/^\/worker\//, 'AI 팀원(워커 주소)']);
 
 // 보안 사건으로 따로 표시해 남기는 응답.
 const DENIED: Record<number, string | undefined> = { 401: 'unauthenticated', 403: 'forbidden', 429: 'rate_limited' };
@@ -104,8 +106,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 상태를 바꾸는 요청은 Mandu 화면에서 보낸 것만 받는다. 쿠키가 자동으로 실리는 다른 사이트의 요청을 막는다.
+  // 워커 주소는 이 확인에서 뺀다. 그 주소는 쿠키를 읽지 않고 Authorization 헤더의 토큰으로만 인증하는데,
+  // 토큰은 브라우저가 자동으로 실어 보내지 않으므로 출처 확인으로 막을 것이 없다. 부르는 쪽(MCP 프로세스)은 Origin을 보내지 않는다.
+  // CORS는 열지 않는다. 다른 사이트의 화면은 Authorization 헤더를 붙인 요청을 보낼 수 없다.
   app.addHook('onRequest', async (request) => {
     if (SAFE_METHODS.has(request.method)) return;
+    // 요청이 보낸 주소가 아니라, 토큰 인증의 범위 안에 등록한 경로에 붙는 표시로 판단한다(worker/routes.ts).
+    if (request.routeOptions.config.tokenAuth === true) return;
     if (request.headers.origin !== config.publicUrl.origin) throw forbidden();
   });
 
@@ -141,8 +148,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await app.register(swagger, {
       openapi: {
         openapi: '3.0.3',
-        info: { title: 'Mandu API', description: '쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다.', version: '1' },
-        tags: ['로그인', '프로젝트', '초대', '업무'].map((name) => ({ name })),
+        info: {
+          title: 'Mandu API',
+          description:
+            '/api/v1의 쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다. /worker/v1은 AI 팀원이 쓰는 주소이고 Authorization 헤더의 AI 팀원 토큰으로만 인증한다.',
+          version: '1',
+        },
+        tags: ['로그인', '프로젝트', '초대', '업무', 'AI 팀원(워커 주소)'].map((name) => ({ name })),
       },
       transform: ({ schema, url }) => {
         const tag = DOC_TAGS.find(([pattern]) => pattern.test(url))?.[1];
@@ -210,6 +222,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);
+  await registerWorkerRoutes(app, deps);
   return app;
 }
 

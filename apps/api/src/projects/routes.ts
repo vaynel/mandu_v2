@@ -32,7 +32,7 @@ const userSchema = {
   },
 } as const;
 
-const projectSummarySchema = {
+export const projectSummarySchema = {
   type: 'object',
   additionalProperties: false,
   required: ['id', 'name', 'timeZone', 'role', 'state', 'version'],
@@ -48,9 +48,11 @@ const projectSummarySchema = {
 
 const projectDetailSchema = {
   ...projectSummarySchema,
-  required: [...projectSummarySchema.required, 'members'],
+  required: [...projectSummarySchema.required, 'canLeave', 'members'],
   properties: {
     ...projectSummarySchema.properties,
+    // 스스로 나갈 수 있는지. 소유자와 AI 팀원은 나갈 수 없다. 화면은 이 값으로만 나가기 단추를 보인다.
+    canLeave: { type: 'boolean' },
     members: {
       type: 'array',
       items: {
@@ -108,6 +110,12 @@ async function summaryOf(tx: Transaction, projectRef: string): Promise<Summary> 
   return toSummary(row);
 }
 
+/** 내가 참여한 프로젝트. 행 보안이 구성원이 아닌 프로젝트를 걸러 낸다. */
+export async function myProjects(tx: Transaction): Promise<Summary[]> {
+  const { rows } = await tx.query<Parameters<typeof toSummary>[0]>(`${SUMMARY} order by p.state, p.name, p.id`);
+  return rows.map(toSummary);
+}
+
 export function registerProjectRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
   const { config, pool } = deps;
 
@@ -121,11 +129,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
   // 내가 참여한 프로젝트.
   app.get('/api/v1/projects', { schema: { response: { 200: wrap('projects', { type: 'array', items: projectSummarySchema }) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
-    const projects = await withScope(pool, { userId: user.id }, async (tx) => {
-      const { rows } = await tx.query<Parameters<typeof toSummary>[0]>(`${SUMMARY} order by p.state, p.name, p.id`);
-      return rows.map(toSummary);
-    });
-    return { projects };
+    return { projects: await withScope(pool, { userId: user.id }, myProjects) };
   });
 
   // 프로젝트 만들기. 허용된 계정인지는 DB 함수가 판단한다.
@@ -160,8 +164,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
     const project = await withScope(pool, { userId: user.id, project: projectRef }, async (tx) => {
       const summary = await summaryOf(tx, projectRef);
       // 구성원과, AI 팀원이면 책임지는 사람의 이름. 구성원인지는 DB 함수가 다시 판단한다.
-      const members = await tx.query<{ members: unknown }>('select mandu.project_members($1) as members', [projectRef]);
-      return { ...summary, members: members.rows[0]!.members };
+      const { rows } = await tx.query<{ members: unknown; can_leave: boolean }>('select mandu.project_members($1) as members, mandu.can_leave_project($1) as can_leave', [
+        projectRef,
+      ]);
+      return { ...summary, canLeave: rows[0]!.can_leave, members: rows[0]!.members };
     });
     return { project };
   });
