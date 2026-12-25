@@ -4,6 +4,7 @@ import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
+import { shapeOf, usePersonName } from '../lib/people.js';
 import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
@@ -362,7 +363,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
 
 export function Owner({ task }: { task: TaskCard }) {
   const { t } = useI18n();
-  return <Who name={task.owner?.displayName ?? null} none={t('task.owner.none')} />;
+  return <Who name={task.owner?.displayName ?? null} kind={shapeOf(task.owner?.kind)} none={t('task.owner.none')} />;
 }
 
 /** 마감 표시. 끝난 업무는 마감 대신 끝낸 날짜를 보여 준다. 마감이 없으면 quiet일 때 아무것도 그리지 않는다. */
@@ -405,6 +406,7 @@ function Card({
   onAct(action: Action): void;
 }) {
   const { t } = useI18n();
+  const personName = usePersonName();
   // 내가 할 수 있는 동작이 있는 업무에만 메뉴를 보인다.
   const actions = writable ? actionsOf(task) : [];
   const [subsOpen, setSubsOpen] = useState(false);
@@ -436,7 +438,8 @@ function Card({
           </DueDate>
         }
         owner={task.owner?.displayName ?? null}
-        ownerLabel={task.owner?.displayName ?? t('task.owner.none')}
+        ownerKind={shapeOf(task.owner?.kind)}
+        ownerLabel={task.owner === null ? t('task.owner.none') : personName(task.owner.displayName, task.owner.kind)}
       >
         {task.subtasks.total > 0 ? (
           <TaskCardChip icon={<ListTree className={chipIconClass} aria-hidden="true" />} label={t('card.subtasks')} expanded={subsOpen} onToggle={() => setSubsOpen((current) => !current)}>
@@ -466,7 +469,7 @@ function Card({
               title={child.title}
               href={hrefOf(child)}
               onNavigate={onLinkClick}
-              note={`${t(`status.${child.status}` as MessageKey)}${child.owner === null ? '' : `, ${child.owner.displayName}`}`}
+              note={`${t(`status.${child.status}` as MessageKey)}${child.owner === null ? '' : `, ${personName(child.owner.displayName, child.owner.kind)}`}`}
             />
           ))}
         </TaskCardSubs>
@@ -567,6 +570,7 @@ export function QuickAdd({ projectId, parentId, onAdded, onClose }: { projectId:
  */
 function TaskFilters({ filters, project, onChange, shown, total, narrow, note }: { filters: Filters; project: ProjectDetail; onChange(next: Filters): void; shown: number; total: number; narrow: boolean; note: boolean }) {
   const { t } = useI18n();
+  const personName = usePersonName();
   const active = activeCount(filters);
   const [sheet, setSheet] = useState(false);
   // 글자를 칠 때마다 주소를 바꾸면 한글 조합이 끊길 수 있어, 입력란은 따로 값을 들고 있다가 주소와 맞춘다.
@@ -576,7 +580,7 @@ function TaskFilters({ filters, project, onChange, shown, total, narrow, note }:
   }, [filters.q]);
   const owners = project.members;
   // 넓은 화면의 고르는 칸과 좁은 화면의 창이 같은 선택지를 쓴다.
-  const ownerChoices = [{ value: '', label: t('filter.all') }, { value: 'me', label: t('filter.owner.me') }, { value: 'none', label: t('filter.owner.none') }, ...owners.map((member) => ({ value: member.id, label: member.displayName }))];
+  const ownerChoices = [{ value: '', label: t('filter.all') }, { value: 'me', label: t('filter.owner.me') }, { value: 'none', label: t('filter.owner.none') }, ...owners.map((member) => ({ value: member.id, label: personName(member.displayName, member.kind) }))];
   const priorityChoices: Array<{ value: Priority | ''; label: string }> = [{ value: '', label: t('filter.all') }, ...(['urgent', 'high', 'normal', 'low'] as const).map((priority) => ({ value: priority, label: t(`priority.${priority}` as MessageKey) }))];
   const dueChoices: Array<{ value: DueFilter; label: string }> = [{ value: '', label: t('filter.all') }, ...(['late', 'today', 'week', 'none'] as const).map((due) => ({ value: due, label: t(`filter.due.${due}` as MessageKey) }))];
   const ownerName = ownerChoices.find((choice) => choice.value === filters.owner)?.label ?? t('filter.all');

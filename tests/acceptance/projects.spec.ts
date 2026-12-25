@@ -45,7 +45,7 @@ test('허용된 계정이 만들면 첫 소유자가 되고 목록과 상세에 
   expect(await projectIds(alice.context)).toContain(created.id);
   const detail = await projectDetail(alice.context, created.id);
   expect(detail).toMatchObject({ name: projectName, role: 'owner', state: 'active', version: 1 });
-  expect(detail.members).toEqual([{ id: alice.me.id, displayName: '앨리스 시험', role: 'owner' }]);
+  expect(detail.members).toEqual([{ id: alice.me.id, displayName: '앨리스 시험', role: 'owner', kind: 'human', managedBy: null }]);
 
   // 다른 사람에게는 보이지 않는다.
   const bob = await harness.login('bob');

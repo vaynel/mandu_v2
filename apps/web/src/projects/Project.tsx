@@ -6,6 +6,7 @@ import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { useLoad } from '../lib/load.js';
+import { shapeOf, usePersonName } from '../lib/people.js';
 import { navigate } from '../lib/router.js';
 import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
@@ -16,6 +17,7 @@ import { Panel } from '../ui/Panel.js';
 import { Row, Rows } from '../ui/Rows.js';
 import { Table, TableCell, TableRow } from '../ui/Table.js';
 import { Tag } from '../ui/Tag.js';
+import { Text } from '../ui/Text.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -29,6 +31,7 @@ function grantable(role: Role): GrantableRole[] {
 /** 구성원과 초대. 프로젝트 설정의 구성원 탭에서 그린다. */
 export function Members({ me, project, onChanged }: { me: Me; project: ProjectDetail; onChanged(): Promise<void> }) {
   const { t, errorText } = useI18n();
+  const personName = usePersonName();
   const toast = useToast();
   const { ask, dialog } = useConfirm();
   // 보낸 초대는 소유자와 팀장만 볼 수 있다.
@@ -65,15 +68,17 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
   }
 
   const canManage = (member: Member) => editable && member.id !== me.id && member.role !== 'owner' && roles.includes(member.role as GrantableRole);
+  // AI 팀원은 팀원 역할만 가진다. 역할을 고르는 칸과 소유권 넘기기를 보이지 않는다. 서버도 같은 것을 거절한다.
+  const isAgent = (member: Member) => member.kind === 'agent';
 
   async function remove(member: Member) {
     const ok = await ask({
-      title: t('members.remove.title', { name: member.displayName }),
+      title: t('members.remove.title', { name: personName(member.displayName, member.kind) }),
       body: t('members.remove.body'),
       action: t('members.remove'),
       danger: true,
     });
-    if (ok) await change(() => api.removeMember(project.id, member.id, project.version), t('members.removed', { name: member.displayName }));
+    if (ok) await change(() => api.removeMember(project.id, member.id, project.version), t('members.removed', { name: personName(member.displayName, member.kind) }));
   }
 
   /** 소유권을 넘기겠다고 요청한다. 받는 사람이 수락해야 바뀐다. */
@@ -105,11 +110,19 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
           {project.members.map((member) => (
             <TableRow key={member.id}>
               <TableCell>
-                <Who name={member.displayName} none="" />
+                <Who name={member.displayName} kind={shapeOf(member.kind)} none="" />
                 {member.id === me.id ? <Tag tone="line">{t('members.me')}</Tag> : null}
               </TableCell>
               <TableCell>
-                {canManage(member) ? (
+                {isAgent(member) ? (
+                  // 역할 아래에 책임지는 사람을 적는다. 좁은 화면에서 옆으로 나란히 두면 이름이 글자마다 끊긴다.
+                  <div className="flex flex-col items-start gap-1 py-1">
+                    <Tag>{t('members.agent')}</Tag>
+                    <Text tone="faint" size="xs">
+                      {member.managedBy === null ? t('members.managedBy.none') : t('members.managedBy', { name: member.managedBy.displayName })}
+                    </Text>
+                  </div>
+                ) : canManage(member) ? (
                   <Select
                     value={member.role}
                     disabled={busy}
@@ -133,7 +146,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
                 )}
               </TableCell>
               <TableCell end>
-                {editable && project.role === 'owner' && member.id !== me.id ? (
+                {editable && project.role === 'owner' && member.id !== me.id && !isAgent(member) ? (
                   <Button variant="quiet" disabled={busy} onClick={() => void transfer(member)}>
                     {t('members.transfer')}
                   </Button>
@@ -200,7 +213,9 @@ function InviteForm({ projectId, roles, onSent }: { projectId: string; roles: Gr
       toast(t('invite.sent'));
       onSent();
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.code === 'invalid_request' ? t('invite.invalid') : errorText(failure));
+      // AI 팀원을 팀장으로 초대한 것처럼 서버가 사유를 알려 준 거절은 그 사유를 보인다. 그 밖의 형식 오류는 계정 코드를 확인하라고 알린다.
+      const reasoned = failure instanceof ApiError && failure.message.startsWith('project.');
+      setError(failure instanceof ApiError && failure.code === 'invalid_request' && !reasoned ? t('invite.invalid') : errorText(failure));
     } finally {
       setBusy(false);
     }
@@ -243,6 +258,7 @@ function SentInvitations({
   onCancel(invitation: SentInvitation): void;
 }) {
   const { t, date } = useI18n();
+  const personName = usePersonName();
   return (
     <Panel id="sent-title" title={t('sent.title')} note={t('sent.note')} flush>
       {invitations.length === 0 ? (
@@ -253,10 +269,10 @@ function SentInvitations({
             <Row
               key={invitation.id}
               lead={<Clock className="size-4 flex-none" aria-hidden="true" />}
-              title={invitation.account.displayName}
+              title={personName(invitation.account.displayName, invitation.account.kind)}
               sub={t(invitation.role === 'owner' ? 'sent.transfer' : 'sent.detail', {
                 role: t(`role.${invitation.role}` as MessageKey),
-                inviter: invitation.invitedBy,
+                inviter: personName(invitation.invitedBy, invitation.invitedByKind),
                 date: date(invitation.expiresAt),
               })}
             >

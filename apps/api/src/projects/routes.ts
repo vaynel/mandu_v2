@@ -7,15 +7,26 @@ import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js'
 // 권한은 팀장(admin)과 팀원(member) 두 가지다. 소유자(owner)는 프로젝트를 만든 사람이고 소유권 이전으로만 바뀐다.
 export const ROLES = ['owner', 'admin', 'member'];
 export const GRANTABLE_ROLES = ['admin', 'member'];
+/** 계정의 종류. 사람 이름을 싣는 응답은 이 값을 함께 실어 AI 팀원이 한 일이 사람이 한 것처럼 보이지 않게 한다. */
+export const KINDS = ['human', 'agent'];
+export const kindSchema = { enum: KINDS } as const;
+/** 사람 한 명: 계정 코드, 이름, 종류. */
+export const personSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'displayName', 'kind'],
+  properties: { id: { type: 'string' }, displayName: { type: 'string' }, kind: kindSchema },
+} as const;
 
 // 응답 형식을 경로마다 정해 두어, 조회 결과에 다른 열이 섞여도 밖으로 나가지 않게 한다.
 const userSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'displayName', 'isInstallAdmin', 'canCreateProjects'],
+  required: ['id', 'displayName', 'kind', 'isInstallAdmin', 'canCreateProjects'],
   properties: {
     id: { type: 'string' },
     displayName: { type: 'string' },
+    kind: kindSchema,
     isInstallAdmin: { type: 'boolean' },
     canCreateProjects: { type: 'boolean' },
   },
@@ -45,8 +56,17 @@ const projectDetailSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'displayName', 'role'],
-        properties: { id: { type: 'string' }, displayName: { type: 'string' }, role: { enum: ROLES } },
+        required: ['id', 'displayName', 'role', 'kind', 'managedBy'],
+        properties: {
+          id: { type: 'string' },
+          displayName: { type: 'string' },
+          role: { enum: ROLES },
+          kind: kindSchema,
+          // AI 팀원을 책임지는 사람. 이 프로젝트의 구성원이 아닐 수 있어 이름만 싣는다. 사람 구성원은 null.
+          managedBy: {
+            anyOf: [{ type: 'object', additionalProperties: false, required: ['displayName'], properties: { displayName: { type: 'string' } } }, { type: 'null' }],
+          },
+        },
       },
     },
   },
@@ -94,7 +114,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
   app.get('/api/v1/me', { schema: { response: { 200: wrap('user', userSchema) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     return {
-      user: { id: user.publicId, displayName: user.displayName, isInstallAdmin: user.isInstallAdmin, canCreateProjects: user.canCreateProjects },
+      user: { id: user.publicId, displayName: user.displayName, kind: user.kind, isInstallAdmin: user.isInstallAdmin, canCreateProjects: user.canCreateProjects },
     };
   });
 
@@ -139,15 +159,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
     const { project: projectRef } = request.params as { project: string };
     const project = await withScope(pool, { userId: user.id, project: projectRef }, async (tx) => {
       const summary = await summaryOf(tx, projectRef);
-      const members = await tx.query<{ id: string; display_name: string; role: string }>(
-        `select u.public_id as id, u.display_name, m.role
-         from mandu.memberships m
-         join mandu.users u on u.id = m.user_id
-         where m.project_id = mandu.current_project_id() and m.state = 'active'
-         -- 소유자, 팀장, 팀원 순. 같은 역할 안에서는 이름 순.
-         order by array_position(array['owner', 'admin', 'member'], m.role), u.display_name, u.id`,
-      );
-      return { ...summary, members: members.rows.map((member) => ({ id: member.id, displayName: member.display_name, role: member.role })) };
+      // 구성원과, AI 팀원이면 책임지는 사람의 이름. 구성원인지는 DB 함수가 다시 판단한다.
+      const members = await tx.query<{ members: unknown }>('select mandu.project_members($1) as members', [projectRef]);
+      return { ...summary, members: members.rows[0]!.members };
     });
     return { project };
   });

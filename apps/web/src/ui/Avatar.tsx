@@ -1,4 +1,5 @@
 import { cx } from './cx.js';
+import { Tag } from './Tag.js';
 
 /** 이름의 첫 글자. 이름이 비어 있으면 물음표를 쓴다. */
 export function initial(name: string): string {
@@ -19,12 +20,18 @@ export function Avatar({ name, kind = 'person', size = 'sm', me = false }: { nam
   );
 }
 
-/** 아바타와 이름. 이름이 길면 줄인다. */
+/** 이름 옆에 붙이는 AI 팀원 표시. 모양(둥근 사각형)을 보지 못해도 글로 알 수 있게 한다. */
+export function AiMark() {
+  return <Tag tone="line">AI</Tag>;
+}
+
+/** 아바타와 이름. 이름이 길면 줄인다. AI 팀원이면 이름 뒤에 AI 표시를 붙인다. */
 export function Who({ name, kind = 'person', none }: { name: string | null; kind?: 'person' | 'ai'; none: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-sm">
       <Avatar name={name} kind={kind} />
       <span className={cx('truncate', name === null ? 'text-text-3' : 'text-text')}>{name ?? none}</span>
+      {kind === 'ai' && name !== null ? <AiMark /> : null}
     </span>
   );
 }

@@ -3,6 +3,8 @@
 // AI는 사람의 Google, GitHub 계정이나 비밀번호로 로그인하지 않는다. 대신 이 서버의 운영자가
 // "이 서버가 발급한 AI 계정"이라는 별도 발급자(urn:mandu:dev-host:agent)로 계정을 만들고 세션을 내준다.
 //   - 이 발급자의 계정에만 세션을 만든다. 로그인 서버(Keycloak)로 들어오는 사람 계정의 세션은 만들 수 없다.
+//   - 계정은 AI 팀원(kind = 'agent')으로 만들고 책임지는 사람(사람 계정의 계정 코드)을 함께 정한다.
+//     책임지는 사람이 없거나 정지된 AI 계정은 세션이 있어도 모든 요청이 거절된다. 이미 정해진 계정은 생략하면 그대로 둔다.
 //   - 계정을 만들었다고 프로젝트가 보이지는 않는다. 다른 구성원처럼 소유자나 관리자가 초대해야 한다.
 //   - 세션은 8시간 뒤 만료된다. 쿠키 값은 화면에 내보내지 않고 본인만 읽을 수 있는 파일에만 쓴다.
 // 정식 연결 방식(워커 인증서와 MCP)이 생기면 이 방식은 없앤다.
@@ -12,11 +14,12 @@ import pg from 'pg';
 
 const ISSUER = 'urn:mandu:dev-host:agent';
 const TTL_HOURS = 8;
-const [name, displayName, host, outFile] = process.argv.slice(2);
+const [name, displayName, host, outFile, manager = ''] = process.argv.slice(2);
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const secret = process.env.MANDU_SESSION_SECRET ?? '';
 
-if (!/^[a-z][a-z0-9-]{0,31}$/.test(name ?? '') || !displayName || !host || !outFile || secret.length < 32) {
-  console.error('사용법: dev-host.sh agent-session <이름> [표시 이름]');
+if (!/^[a-z][a-z0-9-]{0,31}$/.test(name ?? '') || !displayName || !host || !outFile || secret.length < 32 || (manager !== '' && !UUID.test(manager))) {
+  console.error('사용법: dev-host.sh agent-session <이름> [표시 이름] [책임지는 사람의 계정 코드]');
   process.exit(2);
 }
 
@@ -24,14 +27,25 @@ const client = new pg.Client({ application_name: 'mandu-agent-session' });
 await client.connect();
 try {
   await client.query('begin');
+  // 책임지는 사람은 정지되지 않은 사람 계정이어야 한다.
+  let managerId = null;
+  if (manager !== '') {
+    const found = await client.query("select id from mandu.users where public_id = $1 and kind = 'human' and disabled_at is null", [manager]);
+    if (found.rows.length === 0) throw new Error('책임지는 사람의 계정 코드가 맞지 않습니다. 정지되지 않은 사람 계정이어야 합니다.');
+    managerId = found.rows[0].id;
+  }
   const { rows } = await client.query(
-    `insert into mandu.users as u (issuer, subject, display_name, last_login_at) values ($1, $2, $3, now())
-     on conflict (issuer, subject) do update set display_name = excluded.display_name, last_login_at = now()
-       where u.disabled_at is null
-     returning u.id, u.public_id`,
-    [ISSUER, name, displayName],
+    `insert into mandu.users as u (issuer, subject, display_name, last_login_at, kind, managed_by) values ($1, $2, $3, now(), 'agent', $4)
+     on conflict (issuer, subject) do update set display_name = excluded.display_name, last_login_at = now(),
+       managed_by = coalesce(excluded.managed_by, u.managed_by)
+       where u.disabled_at is null and u.kind = 'agent'
+     returning u.id, u.public_id, u.managed_by`,
+    [ISSUER, name, displayName, managerId],
   );
   if (rows.length === 0) throw new Error('이 계정은 정지돼 있습니다.');
+  if (rows[0].managed_by === null) {
+    throw new Error('이 AI 계정을 책임지는 사람이 정해지지 않았습니다. 책임지는 사람의 계정 코드를 함께 주세요.');
+  }
   const token = randomBytes(32).toString('base64url');
   // API와 같은 방식으로 지문을 만든다(apps/api/src/auth/session.ts).
   const hash = createHmac('sha256', secret).update(token, 'utf8').digest();

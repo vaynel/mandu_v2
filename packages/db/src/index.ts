@@ -1,6 +1,6 @@
 import pg from 'pg';
 
-export { type AccountRights, type AccountRow, listAccounts, setAccountRights } from './accounts.js';
+export { type AccountRights, type AccountRow, listAccounts, setAccountRights, setAgentManager } from './accounts.js';
 export { migrate } from './migrate.js';
 export { beginLogin, createSession, endSession, findSession, type LoginAttempt, type SessionUser, takeLogin } from './sessions.js';
 export type Pool = pg.Pool;

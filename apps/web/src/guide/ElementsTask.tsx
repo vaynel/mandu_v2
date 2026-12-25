@@ -253,9 +253,9 @@ export function ElementsTask() {
         {() => <ShotsDemo />}
       </Specimen>
 
-      <Specimen name="Changes" title="변경 기록" note="누가 언제 무엇을 바꿨는지 줄지어 보인다. 수정 이력과 수정 요청에 쓴다.">
+      <Specimen name="Changes" title="변경 기록" note="누가 언제 무엇을 바꿨는지 줄지어 보인다. 수정 이력과 수정 요청에 쓴다. AI 팀원이 한 것은 아바타와 AI 표시로 구분한다.">
         {(mode) => (
-          <Panel id={`changes-${mode}`} title="수정 이력" note="2건" flush>
+          <Panel id={`changes-${mode}`} title="수정 이력" note="4건" flush>
             <Entries ordered>
               <Entry tag={<Tag>버전 3</Tag>} who="앨리스" extra="밥 님의 요청을 승인" at="2026-12-23" time="12월 23일">
                 <ChangeList>
@@ -270,6 +270,19 @@ export function ElementsTask() {
                   <Change label="완료 조건" from="없음" to="오류마다 다음에 할 일이 적혀 있다" toLabel="다음으로 바뀜:" long />
                 </ChangeList>
                 <Remark by="앨리스 님이 반려">다음 주에 다시 봅니다</Remark>
+              </Entry>
+              <Entry tag={<Tag tone="ok">승인</Tag>} who="밥" at="2026-12-21" time="12월 21일">
+                <ChangeList>
+                  <Change label="마감" from="12월 24일" to="12월 26일" toLabel="다음으로 바뀜:" />
+                </ChangeList>
+                <Remark by="Claude 님이 승인" kind="ai">
+                  요청한 대로 반영했습니다
+                </Remark>
+              </Entry>
+              <Entry tag={<Tag>버전 2</Tag>} who="Claude" kind="ai" at="2026-12-20" time="12월 20일">
+                <ChangeList>
+                  <Change label="단계" from="리뷰" to="완료" toLabel="다음으로 바뀜:" />
+                </ChangeList>
               </Entry>
             </Entries>
           </Panel>

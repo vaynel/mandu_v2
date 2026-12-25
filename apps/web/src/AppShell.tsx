@@ -5,6 +5,7 @@ import { useDecisionCount } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
+import { shapeOf } from './lib/people.js';
 import { type NavItem, onLinkClick, usePath } from './lib/router.js';
 import { AppFrame, FrameLink, FrameSearch } from './ui/AppFrame.js';
 import { Avatar } from './ui/Avatar.js';
@@ -60,7 +61,7 @@ export function AppShell({
           <Popover label={t('shell.alerts')} icon={<Bell className="size-4" aria-hidden="true" />}>
             <p className="px-4 py-5">{t('shell.alerts.empty')}</p>
           </Popover>
-          <FrameLink href="/settings" onClick={onLinkClick} current={top === 'settings'} label={me.displayName} title={t('account.settings')} trailing={<Avatar name={me.displayName} size="md" me />} />
+          <FrameLink href="/settings" onClick={onLinkClick} current={top === 'settings'} label={me.displayName} title={t('account.settings')} trailing={<Avatar name={me.displayName} kind={shapeOf(me.kind)} size="md" me />} />
         </>
       }
       navLabel={t('shell.projects')}

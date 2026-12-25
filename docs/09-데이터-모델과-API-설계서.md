@@ -34,7 +34,7 @@
 
 | 테이블 | 핵심 열 | 제약과 사용 범위 |
 | --- | --- | --- |
-| users, projects | issuer, subject, disabled_at / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. 소유자는 현재 프로젝트의 구성원 |
+| users, projects | issuer, subject, disabled_at, kind, managed_by / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. `kind`는 사람(`human`)과 AI 팀원(`agent`)을 구분하고 `managed_by`는 AI 팀원을 책임지는 사람 계정. 책임지는 사람이 없거나 정지된 AI 계정도 거절. 소유자는 현재 프로젝트의 구성원 |
 | memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행 |
 | sessions, login_attempts | token_hash, user_id, expires_at / id_hash, state, nonce | 쿠키 값 대신 API 비밀값으로 만든 지문만 저장. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정, 검수와 발행 역할의 대상 기록. 사건과 수신자 조합 유일 |
@@ -44,7 +44,10 @@
 | decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
 | personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
 
-- `tasks`에는 시작일과 마감일, 우선순위, 열 내 정렬 순서, 검수, 문서 의무와 인수 이력 참조를 둠. 책임자는 현재 사용자 또는 페르소나 중 하나만 선택
+- `tasks`에는 시작일과 마감일, 우선순위, 열 내 정렬 순서, 검수, 문서 의무와 인수 이력 참조를 둠. 책임자는 `users`의 한 행이며 사람과 AI 팀원을 같은 열로 가리킴
+- **이전 설계와 다른 점** — 이전에는 AI를 `personas`의 행으로 두고 책임자를 "사용자 또는 페르소나"로 정함. 구현은 AI 팀원을 `users`의 한 행(`kind = 'agent'`)으로 둠(2026-12-25 확정). 책임자, 만든 사람, 이력의 참조가 모두 `users`를 가리켜 표를 나누면 그 전부를 두 갈래로 고쳐야 하기 때문
+- `personas`와 `persona_revisions`는 아직 만들지 않음. 만들 때는 AI 팀원 계정에 붙는 역할과 작업 기준의 설정으로 두고 계정 자체를 대신하지 않음
+- AI 계정에는 설치 관리 권한과 프로젝트 생성 권한을 줄 수 없고(`users`의 제약), 구성원 행의 역할은 팀원만 허용(`memberships`의 트리거)
 - `task_dependencies`는 선행과 후속 업무를 같은 프로젝트에서 연결. `acceptances`에는 인수자, 대상 버전, 검수 결과와 문서 반영 또는 생략 사유를 기록
 
 ### 2.3 실행과 검수

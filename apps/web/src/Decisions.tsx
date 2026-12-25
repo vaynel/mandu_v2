@@ -2,6 +2,7 @@ import { LoadState } from './feedback.js';
 import { api, type DecisionGroup, type DecisionItem } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
+import { usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
 import { useStepName } from './tasks/steps.js';
 import { EmptyNote, Note } from './ui/Note.js';
@@ -73,6 +74,7 @@ function Group({ kind, group }: { kind: Kind; group: DecisionGroup }) {
 
 function Line({ kind, item }: { kind: Kind; item: DecisionItem }) {
   const { t, dateTime } = useI18n();
+  const personName = usePersonName();
   const stepName = useStepName();
   const at = dateTime(item.at);
   const where = item.task.parentTitle === null ? t('decisions.in', { project: item.project.name }) : t('decisions.in.sub', { project: item.project.name, parent: item.task.parentTitle });
@@ -80,10 +82,10 @@ function Line({ kind, item }: { kind: Kind; item: DecisionItem }) {
     kind === 'sent'
       ? item.owner === null
         ? t('decisions.sent.at', { at })
-        : t('decisions.sent.owner', { at, name: item.owner.displayName })
+        : t('decisions.sent.owner', { at, name: personName(item.owner.displayName, item.owner.kind) })
       : item.by === null
         ? t(`decisions.${kind}.at`, { at })
-        : t(`decisions.${kind}.by`, { at, name: item.by.displayName });
+        : t(`decisions.${kind}.by`, { at, name: personName(item.by.displayName, item.by.kind) });
   return (
     <Row
       href={`/projects/${item.project.id}/tasks/${item.task.id}`}

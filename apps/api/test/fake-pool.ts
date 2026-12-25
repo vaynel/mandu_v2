@@ -21,7 +21,7 @@ export function fakePool(answer: Answer, seen: string[] = []): Pool {
   const query = async (text: string, params: readonly unknown[] = []) => {
     seen.push(text);
     if (text.includes('mandu.find_session')) {
-      return { rows: [{ user_id: '7', public_id: USER_PUBLIC_ID, display_name: '시험 계정', is_install_admin: false, can_create_projects: false }] };
+      return { rows: [{ user_id: '7', public_id: USER_PUBLIC_ID, display_name: '시험 계정', is_install_admin: false, can_create_projects: false, kind: 'human' }] };
     }
     return { rows: answer(text, params) ?? [] };
   };

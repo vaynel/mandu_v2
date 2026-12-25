@@ -4,8 +4,10 @@ import { LoadState, useToast } from '../feedback.js';
 import { api, ApiError, type Me, type ProjectSummary, type ReceivedInvitation } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
+import { usePersonName } from '../lib/people.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
+import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Code } from '../ui/Code.js';
 import { Field } from '../ui/Field.js';
@@ -75,6 +77,7 @@ export function Projects({ me }: { me: Me }) {
 
 function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitation[]; onChanged(): void }) {
   const { t, date, errorText } = useI18n();
+  const personName = usePersonName();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -83,12 +86,18 @@ function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitati
     try {
       if (accept) {
         const projectId = await api.acceptInvitation(invitation.id);
-        toast(t(invitation.role === 'owner' ? 'projects.transfer.accepted' : 'projects.invitation.accepted', { project: invitation.projectName }));
-        navigate(`/projects/${projectId}`);
-        return;
+        if (invitation.for !== null) {
+          // 내 AI 팀원이 들어간 것이다. 나는 그 프로젝트의 구성원이 아닐 수 있으므로 화면을 옮기지 않고 목록만 새로 읽는다.
+          toast(t('projects.invitation.acceptedFor', { agent: invitation.for.displayName, project: invitation.projectName }));
+        } else {
+          toast(t(invitation.role === 'owner' ? 'projects.transfer.accepted' : 'projects.invitation.accepted', { project: invitation.projectName }));
+          navigate(`/projects/${projectId}`);
+          return;
+        }
+      } else {
+        await api.declineInvitation(invitation.id);
+        toast(t('projects.invitation.declined'));
       }
-      await api.declineInvitation(invitation.id);
-      toast(t('projects.invitation.declined'));
     } catch (error) {
       // 그사이 취소됐거나 만료된 초대는 권한 없음으로 돌아온다.
       toast(error instanceof ApiError && error.code === 'forbidden' ? t('projects.invitation.gone') : errorText(error));
@@ -106,16 +115,19 @@ function Invitations({ invitations, onChanged }: { invitations: ReceivedInvitati
             key={invitation.id}
             lead={<Glyph name={invitation.projectName} ghost />}
             title={invitation.projectName}
-            sub={t(invitation.role === 'owner' ? 'projects.transfer.detail' : 'projects.invitation.detail', {
-              inviter: invitation.invitedBy,
+            // 내가 책임지는 AI 팀원에게 온 초대는 누구에게 온 것인지를 먼저 적는다. 수락하면 내가 아니라 그 AI 팀원이 들어간다.
+            sub={t(invitation.for !== null ? 'projects.invitation.forAgent' : invitation.role === 'owner' ? 'projects.transfer.detail' : 'projects.invitation.detail', {
+              agent: invitation.for?.displayName ?? '',
+              inviter: personName(invitation.invitedBy, invitation.invitedByKind),
               role: t(`role.${invitation.role}` as MessageKey),
               date: date(invitation.expiresAt),
             })}
           >
-            <Button disabled={busy !== null} onClick={() => void answer(invitation, false)}>
+            {invitation.for === null ? null : <Who name={invitation.for.displayName} kind="ai" none="" />}
+            <Button disabled={busy !== null} aria-label={invitation.for === null ? undefined : t('projects.invitation.decline.for', { agent: invitation.for.displayName })} onClick={() => void answer(invitation, false)}>
               {t('projects.invitation.decline')}
             </Button>
-            <Button variant="turn" disabled={busy !== null} onClick={() => void answer(invitation, true)}>
+            <Button variant="turn" disabled={busy !== null} aria-label={invitation.for === null ? undefined : t('projects.invitation.accept.for', { agent: invitation.for.displayName })} onClick={() => void answer(invitation, true)}>
               {t('projects.invitation.accept')}
             </Button>
           </Row>

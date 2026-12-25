@@ -1,8 +1,9 @@
 import { useId, useMemo, useState } from 'react';
-import type { Step, TaskCard, TaskDetail } from '../lib/api.js';
+import type { Person, Step, TaskCard, TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { en } from '../lib/messages.js';
+import { shapeOf } from '../lib/people.js';
 import { Who } from '../ui/Avatar.js';
 import { Entries, Entry } from '../ui/Changes.js';
 import { Flow as FlowChart, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLine, type FlowStep } from '../ui/Flow.js';
@@ -98,7 +99,7 @@ export function Flow({ task, line = false }: { task: TaskDetail; line?: boolean 
   }));
   const detail =
     step === undefined ? null : (
-      <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner?.displayName ?? null} backTo={line && step.backTo !== null ? (steps[step.backTo - 1] ?? null) : null} />
+      <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner} backTo={line && step.backTo !== null ? (steps[step.backTo - 1] ?? null) : null} />
     );
 
   if (line) {
@@ -131,7 +132,7 @@ const STATE_TONE: Record<StepState, TagTone> = { done: 'ok', now: 'neutral', nex
  * 고른 단계의 정보: 종류와 상태, 지금 단계의 책임자, 이 단계를 넘기거나 돌려보낸 기록(최근 것부터).
  * backTo는 돌아가는 길을 그림으로 그리지 않았을 때, 이 판단 단계가 돌려보내는 단계다. 글로 적는다.
  */
-function StepDetail({ id, step, state, record, owner, backTo }: { id: string; step: Step; state: StepState; record: StepRecord; owner: string | null; backTo: Step | null }) {
+function StepDetail({ id, step, state, record, owner, backTo }: { id: string; step: Step; state: StepState; record: StepRecord; owner: Person | null; backTo: Step | null }) {
   const { t, dateTime } = useI18n();
   const name = useStepName();
   const gate = step.shape === 'gate';
@@ -163,7 +164,7 @@ function StepDetail({ id, step, state, record, owner, backTo }: { id: string; st
       {state === 'now' ? (
         <FlowFacts>
           <FlowFact label={t('task.field.owner')}>
-            <Who name={owner} none={t('task.owner.none')} />
+            <Who name={owner?.displayName ?? null} kind={shapeOf(owner?.kind)} none={t('task.owner.none')} />
           </FlowFact>
           {record.arrivedAt === null ? null : (
             <FlowFact label={t('flow.detail.arrived')} at={record.arrivedAt}>
@@ -177,7 +178,7 @@ function StepDetail({ id, step, state, record, owner, backTo }: { id: string; st
       {record.moves.length === 0 ? null : (
         <Entries ordered>
           {record.moves.map((move) => (
-            <Entry key={`${move.version}:${move.at}`} tag={tag(move)} who={move.by ?? t('history.system')} extra={where(move)} at={move.at} time={dateTime(move.at)}>
+            <Entry key={`${move.version}:${move.at}`} tag={tag(move)} who={move.by ?? t('history.system')} kind={shapeOf(move.byKind)} extra={where(move)} at={move.at} time={dateTime(move.at)}>
               {null}
             </Entry>
           ))}

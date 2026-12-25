@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ChangeRequest, Step, TaskDetail, TaskRevision } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
+import { shapeOf, usePersonName } from '../lib/people.js';
 import { Button } from '../ui/Button.js';
 import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
 import { Textarea } from '../ui/Input.js';
@@ -49,6 +50,7 @@ function useValueText(): (field: string, value: unknown) => string {
 /** 수정 이력. 최근 것부터, 버전마다 누가 무엇을 어떻게 바꿨는지 보여 준다. */
 export function History({ history }: { history: TaskRevision[] }) {
   const { t, date } = useI18n();
+  const personName = usePersonName();
   const text = useValueText();
   return (
     <Panel id="task-history-title" title={t('history.title')} note={t('history.count', { count: history.length })} flush>
@@ -61,7 +63,8 @@ export function History({ history }: { history: TaskRevision[] }) {
               key={`${item.version}:${index}`}
               tag={<Tag>{t('history.version', { version: item.version })}</Tag>}
               who={item.by ?? t('history.system')}
-              extra={item.requestedBy === null ? null : t('history.requestedBy', { name: item.requestedBy })}
+              kind={shapeOf(item.byKind)}
+              extra={item.requestedBy === null ? null : t('history.requestedBy', { name: personName(item.requestedBy, item.requestedByKind) })}
               at={item.at}
               time={date(item.at)}
             >
@@ -98,12 +101,13 @@ export function ChangeRequests({
   onCancel(request: ChangeRequest): void;
 }) {
   const { t, date } = useI18n();
+  const personName = usePersonName();
   const text = useValueText();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const open = task.changeRequests.filter((item) => item.state === 'open').length;
   /** 지금 업무의 값. 제안과 나란히 보여 준다. */
   const current = (field: string): unknown => {
-    if (field === 'ownerId') return task.owner?.displayName ?? null;
+    if (field === 'ownerId') return task.owner === null ? null : personName(task.owner.displayName, task.owner.kind);
     return (task as unknown as Record<string, unknown>)[field];
   };
 
@@ -118,6 +122,7 @@ export function ChangeRequests({
               key={request.id}
               tag={<Tag tone={request.state === 'open' ? 'turn' : request.state === 'approved' ? 'ok' : 'line'}>{t(`requests.state.${request.state}` as MessageKey)}</Tag>}
               who={request.requestedBy?.displayName ?? t('history.system')}
+              kind={shapeOf(request.requestedBy?.kind)}
               at={request.createdAt}
               time={date(request.createdAt)}
             >
@@ -128,14 +133,16 @@ export function ChangeRequests({
                     key={field}
                     label={t(FIELD[field] ?? 'history.field.other')}
                     from={request.state === 'open' ? text(field, current(field)) : undefined}
-                    to={text(field, field === 'ownerId' ? (value === null ? null : (request.ownerName ?? value)) : value)}
+                    to={text(field, field === 'ownerId' ? (value === null ? null : request.ownerName === null ? value : personName(request.ownerName, request.ownerKind)) : value)}
                     toLabel={t('history.to')}
                     long={field === 'goal' || field === 'criteria'}
                   />
                 ))}
               </ChangeList>
               {request.state === 'open' || request.decidedBy === null ? null : (
-                <Remark by={t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })}>{request.decisionNote}</Remark>
+                <Remark by={t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })} kind={shapeOf(request.decidedByKind)}>
+                  {request.decisionNote}
+                </Remark>
               )}
               {request.canDecide ? (
                 <div className="mt-1 flex flex-col gap-2">
@@ -144,13 +151,16 @@ export function ChangeRequests({
                     value={notes[request.id] ?? ''}
                     maxLength={2000}
                     placeholder={t('requests.note.placeholder')}
-                    aria-label={t('requests.note.label', { name: request.requestedBy?.displayName ?? '' })}
+                    aria-label={t('requests.note.label', { name: request.requestedBy === null ? '' : personName(request.requestedBy.displayName, request.requestedBy.kind) })}
                     onChange={(event) => setNotes((all) => ({ ...all, [request.id]: event.target.value }))}
                   />
                   <div className="flex flex-wrap justify-end gap-2">
-                    <Button disabled={busy} onClick={() => onDecide(request, false, notes[request.id] ?? '')}>
-                      {t('requests.reject')}
-                    </Button>
+                    {/* 반려할 수 있는지는 서버가 따로 알려 준다. AI 팀원은 승인만 할 수 있다. */}
+                    {request.canReject ? (
+                      <Button disabled={busy} onClick={() => onDecide(request, false, notes[request.id] ?? '')}>
+                        {t('requests.reject')}
+                      </Button>
+                    ) : null}
                     <Button variant="turn" disabled={busy} onClick={() => onDecide(request, true, notes[request.id] ?? '')}>
                       {t('requests.approve')}
                     </Button>

@@ -4,9 +4,13 @@
 export type Role = 'owner' | 'admin' | 'member';
 export type GrantableRole = Exclude<Role, 'owner'>;
 
+/** 계정의 종류. AI 팀원(agent)은 화면에서 사람과 구분해 보인다. */
+export type Kind = 'human' | 'agent';
+
 export interface Me {
   id: string;
   displayName: string;
+  kind: Kind;
   isInstallAdmin: boolean;
   canCreateProjects: boolean;
 }
@@ -23,7 +27,11 @@ export interface ProjectSummary {
 export interface Member {
   id: string;
   displayName: string;
+  /** AI 팀원은 언제나 member다. */
   role: Role;
+  kind: Kind;
+  /** AI 팀원을 책임지는 사람. 사람 구성원은 null. */
+  managedBy: { displayName: string } | null;
 }
 
 export interface ProjectDetail extends ProjectSummary {
@@ -36,6 +44,9 @@ export interface ReceivedInvitation {
   /** owner이면 소유권 이전 요청이다. */
   role: Role;
   invitedBy: string;
+  invitedByKind: Kind;
+  /** 내가 책임지는 AI 팀원에게 온 초대이면 그 AI 계정. 나에게 온 초대이면 null. */
+  for: Person | null;
   expiresAt: string;
 }
 
@@ -43,8 +54,9 @@ export interface SentInvitation {
   id: string;
   /** owner이면 소유권 이전 요청이다. */
   role: Role;
-  account: { id: string; displayName: string };
+  account: Person;
   invitedBy: string;
+  invitedByKind: Kind;
   expiresAt: string;
 }
 
@@ -54,6 +66,7 @@ export type Priority = 'urgent' | 'high' | 'normal' | 'low';
 export interface Person {
   id: string;
   displayName: string;
+  kind: Kind;
 }
 
 export interface Step {
@@ -108,8 +121,11 @@ export interface TaskRevision {
   version: number;
   at: string;
   by: string | null;
+  /** 바꾼 사람의 종류. AI 팀원이 통과시키거나 승인한 것을 사람이 한 것과 구분한다. */
+  byKind: Kind | null;
   /** 수정 요청을 승인해 반영한 변경이면 그 요청을 올린 사람. */
   requestedBy: string | null;
+  requestedByKind: Kind | null;
   changes: Record<string, { from: unknown; to: unknown }>;
 }
 
@@ -123,11 +139,17 @@ export interface ChangeRequest {
   changes: Record<string, unknown>;
   createdAt: string;
   ownerName: string | null;
+  /** 책임자로 제안한 계정의 종류. */
+  ownerKind: Kind | null;
   requestedBy: Person | null;
   decidedBy: string | null;
+  decidedByKind: Kind | null;
   decisionNote: string | null;
   decidedAt: string | null;
+  /** 내가 승인할 수 있는지. */
   canDecide: boolean;
+  /** 내가 반려할 수 있는지. AI 팀원은 승인만 할 수 있다. */
+  canReject: boolean;
   canCancel: boolean;
 }
 
@@ -138,6 +160,7 @@ export interface TaskFile {
   size: number;
   createdAt: string;
   uploadedBy: string | null;
+  uploadedByKind: Kind | null;
   canRemove: boolean;
 }
 
@@ -157,7 +180,7 @@ export interface TaskDetail extends TaskCard {
   predecessors: LinkedTask[];
   /** 이 업무가 끝나기를 기다리는 업무. */
   successors: LinkedTask[];
-  hold: { reason: string; at: string; by: string | null } | null;
+  hold: { reason: string; at: string; by: string | null; byKind: Kind | null } | null;
   /** 수정 이력. 최근 것부터. */
   history: TaskRevision[];
   changeRequests: ChangeRequest[];

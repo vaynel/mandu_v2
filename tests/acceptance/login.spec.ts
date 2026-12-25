@@ -60,7 +60,7 @@ test('로그인하면 내 계정이 보이고, 처음 로그인한 계정에는 
 
   const response = await context.get('/api/v1/me');
   expect(await response.json()).toEqual({
-    user: { id: me.id, displayName: '프랭크 시험', isInstallAdmin: false, canCreateProjects: false },
+    user: { id: me.id, displayName: '프랭크 시험', kind: 'human', isInstallAdmin: false, canCreateProjects: false },
   });
   expect(await projectIds(context)).toEqual([]);
 });
@@ -127,8 +127,8 @@ test('프로젝트 상세에는 구성원과 역할만 보이고 내부 번호�
       state: 'active',
       version: 1,
       members: [
-        { id: alice.me.id, displayName: '앨리스 시험', role: 'owner' },
-        { id: carol.me.id, displayName: '캐럴 시험', role: 'member' },
+        { id: alice.me.id, displayName: '앨리스 시험', role: 'owner', kind: 'human', managedBy: null },
+        { id: carol.me.id, displayName: '캐럴 시험', role: 'member', kind: 'human', managedBy: null },
       ],
     },
   });

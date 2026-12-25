@@ -11,6 +11,10 @@ export interface AccountRow {
   isInstallAdmin: boolean;
   disabled: boolean;
   lastLoginAt: Date | null;
+  /** 사람 계정인지 AI 팀원 계정인지. */
+  kind: 'human' | 'agent';
+  /** AI 팀원 계정을 책임지는 사람의 이름. 사람 계정이거나 아직 정하지 않았으면 null. */
+  managedBy: string | null;
 }
 
 export interface AccountRights {
@@ -38,9 +42,12 @@ export function listAccounts(connection: pg.ClientConfig = {}): Promise<AccountR
       is_install_admin: boolean;
       disabled: boolean;
       last_login_at: Date | null;
+      kind: 'human' | 'agent';
+      managed_by: string | null;
     }>(
-      `select public_id as id, display_name, can_create_projects, is_install_admin, disabled_at is not null as disabled, last_login_at
-       from mandu.users order by created_at, id`,
+      `select u.public_id as id, u.display_name, u.can_create_projects, u.is_install_admin, u.disabled_at is not null as disabled, u.last_login_at,
+              u.kind, (select m.display_name from mandu.users m where m.id = u.managed_by) as managed_by
+       from mandu.users u order by u.created_at, u.id`,
     );
     return rows.map((row) => ({
       id: row.id,
@@ -49,6 +56,8 @@ export function listAccounts(connection: pg.ClientConfig = {}): Promise<AccountR
       isInstallAdmin: row.is_install_admin,
       disabled: row.disabled,
       lastLoginAt: row.last_login_at,
+      kind: row.kind,
+      managedBy: row.managed_by,
     }));
   });
 }
@@ -58,6 +67,11 @@ export function setAccountRights(connection: pg.ClientConfig, accountId: string,
   return connected(connection, async (client) => {
     await client.query('begin');
     try {
+      // AI 팀원 계정에는 설치 관리 권한과 프로젝트 생성 권한을 줄 수 없다. DB의 제약도 같은 것을 막는다.
+      if (rights.canCreateProjects === true || rights.isInstallAdmin === true) {
+        const found = await client.query<{ kind: string }>('select kind from mandu.users where public_id = $1 for update', [accountId]);
+        if (found.rows[0]?.kind === 'agent') throw new Error('An AI teammate account cannot be given these rights');
+      }
       const { rows } = await client.query<{ id: string }>(
         `update mandu.users set
            can_create_projects = coalesce($2, can_create_projects),
@@ -74,6 +88,27 @@ export function setAccountRights(connection: pg.ClientConfig, accountId: string,
         // 정지된 계정이 보낸 초대는 더 쓸 수 없게 닫는다.
         await client.query("update mandu.invitations set state = 'canceled', closed_at = now() where invited_by = $1 and state = 'open'", [row.id]);
       }
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    }
+  });
+}
+
+/**
+ * AI 팀원 계정을 책임지는 사람을 정한다. 책임지는 사람이 없거나 정지된 AI 계정은 모든 요청이 거절된다.
+ * 대상은 AI 계정, 책임지는 사람은 정지되지 않은 사람 계정이어야 한다.
+ */
+export function setAgentManager(connection: pg.ClientConfig, agentId: string, managerId: string): Promise<void> {
+  return connected(connection, async (client) => {
+    await client.query('begin');
+    try {
+      const manager = await client.query<{ id: string }>("select id from mandu.users where public_id = $1 and kind = 'human' and disabled_at is null for share", [managerId]);
+      const managerRow = manager.rows[0];
+      if (managerRow === undefined) throw new Error('The manager must be an active human account');
+      const { rowCount } = await client.query("update mandu.users set managed_by = $2 where public_id = $1 and kind = 'agent'", [agentId, managerRow.id]);
+      if (rowCount !== 1) throw new Error('No such AI teammate account');
       await client.query('commit');
     } catch (error) {
       await client.query('rollback');

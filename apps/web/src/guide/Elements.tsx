@@ -29,6 +29,7 @@ import { type Status, StatusDot } from '../ui/StatusDot.js';
 import { Table, TableCell, TableRow } from '../ui/Table.js';
 import { Tabs } from '../ui/Tabs.js';
 import { Tag } from '../ui/Tag.js';
+import { Text } from '../ui/Text.js';
 import { TextLink } from '../ui/TextLink.js';
 import { Toast } from '../ui/Toast.js';
 
@@ -391,7 +392,7 @@ export function Elements() {
         )}
       </Specimen>
 
-      <Specimen name="Avatar" title="아바타" note="사람은 원, AI 팀원은 둥근 사각형. 색으로 구분하지 않는다.">
+      <Specimen name="Avatar" title="아바타" note="사람은 원, AI 팀원은 둥근 사각형. 색으로 구분하지 않는다. 이름과 함께 쓸 때는 AI 표시를 붙인다.">
         {() => (
           <>
             <Line label="사람, AI 팀원, 정해지지 않음">
@@ -639,7 +640,12 @@ export function Elements() {
                   <Who name="Claude" kind="ai" none="" />
                 </TableCell>
                 <TableCell>
-                  <Tag>팀원</Tag>
+                  <div className="flex flex-col items-start gap-1 py-1">
+                    <Tag>AI 팀원</Tag>
+                    <Text tone="faint" size="xs">
+                      책임지는 사람 JaeHyun Kim
+                    </Text>
+                  </div>
                 </TableCell>
                 <TableCell end>
                   <Button variant="quiet">제외</Button>
