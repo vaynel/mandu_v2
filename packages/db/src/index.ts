@@ -3,6 +3,20 @@ import pg from 'pg';
 export { type AccountRights, type AccountRow, listAccounts, setAccountRights, setAgentManager } from './accounts.js';
 export { migrate } from './migrate.js';
 export { beginLogin, createSession, endSession, findSession, type LoginAttempt, type SessionUser, takeLogin } from './sessions.js';
+export {
+  AGENT_TOKEN_PREFIX,
+  type AgentAccount,
+  type AgentTokenRow,
+  agentTokenHash,
+  findAgentToken,
+  type IssuedAgentToken,
+  issueAgentToken,
+  listAgentTokens,
+  newAgentToken,
+  revokeAgentTokens,
+  writeAgentTokenFile,
+} from './tokens.js';
+export { runTokenCommand, TOKEN_USAGE, UsageError } from './token-command.js';
 export type Pool = pg.Pool;
 
 export interface PoolOptions {
@@ -53,6 +67,11 @@ export interface Scope {
   project?: string;
   /** 기본은 읽기 전용 트랜잭션. 쓰기는 명시해야 한다. */
   access?: 'read' | 'write';
+  /**
+   * 요청이 들어온 길. 토큰으로 인증한 워커 주소(/worker/v1)의 요청에만 'worker'를 준다.
+   * 생략하면 브라우저 세션의 요청으로 본다. AI 팀원 계정은 그 길에서 읽기 전용 트랜잭션으로만 DB 함수를 부를 수 있다(mandu_private.require_user).
+   */
+  channel?: 'worker';
 }
 
 export interface Transaction {
@@ -79,7 +98,11 @@ export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transacti
   let finished = false;
   try {
     await client.query(scope.access === 'write' ? 'begin read write' : 'begin read only');
-    await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true)", [scope.userId]);
+    // 길은 요청에서 온 값이 아니라 코드에 적은 상수다. 걸지 않은 요청에는 빈 값을 걸어 좁은 쪽이 기본이 되게 한다.
+    await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true), set_config('mandu.channel', $2, true)", [
+      scope.userId,
+      scope.channel === 'worker' ? 'worker' : '',
+    ]);
 
     let projectId: string | null = null;
     if (scope.project !== undefined) {

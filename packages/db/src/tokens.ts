@@ -1,0 +1,168 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { chmod, mkdir, open, rename, rm } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import pg from 'pg';
+
+/* AI 팀원 토큰. AI 팀원은 이 토큰을 Authorization 헤더로 보내 워커 주소(/worker/v1)를 쓴다.
+   워커의 등록 인증서(mTLS)가 생기기 전까지의 임시 인증이다.
+   원문은 발급할 때 한 번만 나오고 DB에는 지문(SHA-256)만 둔다. 발급과 회수는 마이그레이션 계정의 운영자 명령으로만 한다. */
+
+/** 비밀값 검사 도구가 찾을 수 있게 붙이는 접두. */
+export const AGENT_TOKEN_PREFIX = 'mandu_agt_';
+// 접두 뒤에 무작위 32바이트(256비트)를 base64url로 적은 43자.
+const TOKEN = /^mandu_agt_[A-Za-z0-9_-]{43}$/;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export function newAgentToken(): string {
+  return AGENT_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+}
+
+/**
+ * 토큰의 지문(SHA-256). 형식이 다르면 조회하지 않도록 null을 돌려준다.
+ * 토큰은 256비트 무작위 값이라 소금이나 느린 해시 없이도 지문에서 원문을 찾을 수 없다.
+ */
+export function agentTokenHash(token: string | undefined): Buffer | null {
+  if (token === undefined || !TOKEN.test(token)) return null;
+  return createHash('sha256').update(token, 'utf8').digest();
+}
+
+export interface AgentAccount {
+  id: string;
+  publicId: string;
+  displayName: string;
+}
+
+/**
+ * 토큰의 지문으로 AI 팀원 계정을 찾는다. 사용자 범위가 생기기 전에 부른다.
+ * 틀렸거나, 끝났거나, 14일 동안 쓰지 않았거나, 회수했거나, 계정이나 책임지는 사람이 정지됐으면 모두 null이다.
+ */
+export async function findAgentToken(pool: pg.Pool, tokenHash: Buffer): Promise<AgentAccount | null> {
+  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string }>(
+    'select user_id, public_id, display_name from mandu.find_agent_token($1)',
+    [tokenHash],
+  );
+  const row = rows[0];
+  return row === undefined ? null : { id: row.user_id, publicId: row.public_id, displayName: row.display_name };
+}
+
+async function connected<T>(connection: pg.ClientConfig, run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ ...connection, application_name: 'mandu-admin' });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+export interface IssuedAgentToken {
+  /** 토큰의 원문. 여기서 한 번만 나온다. 화면, 로그, 명령의 인수에 싣지 않는다. */
+  token: string;
+  /** 목록과 회수에서 이 토큰을 가리키는 번호. */
+  tokenId: string;
+  accountId: string;
+  displayName: string;
+  expiresAt: Date;
+}
+
+/**
+ * AI 팀원 계정에 토큰을 발급한다. 마이그레이션 계정으로만 된다(앱 계정에는 권한이 없다).
+ * account는 계정 코드이거나 개발 서버에서 만든 이름이다. 사람 계정, 정지된 계정, 살아 있는 토큰이 이미 둘인 계정은 거절한다.
+ */
+export function issueAgentToken(connection: pg.ClientConfig, account: string, note = ''): Promise<IssuedAgentToken> {
+  return connected(connection, async (client) => {
+    const token = newAgentToken();
+    const { rows } = await client.query<{ token_id: string; account_id: string; display_name: string; expires_at: Date }>(
+      'select token_id, account_id, display_name, expires_at from mandu_private.issue_agent_token($1, $2, $3)',
+      [account, agentTokenHash(token), note],
+    );
+    const row = rows[0];
+    if (row === undefined) throw new Error('issue_agent_token returned no row');
+    return { token, tokenId: row.token_id, accountId: row.account_id, displayName: row.display_name, expiresAt: row.expires_at };
+  });
+}
+
+export interface AgentTokenRow {
+  tokenId: string;
+  accountId: string;
+  displayName: string;
+  note: string;
+  issuedBy: string;
+  createdAt: Date;
+  expiresAt: Date;
+  lastUsedAt: Date;
+  /** live: 쓸 수 있음. expired: 30일이 지남. unused: 14일 동안 쓰지 않음. revoked: 회수함. */
+  state: 'live' | 'expired' | 'unused' | 'revoked';
+}
+
+/** 발급한 토큰의 목록. 값과 지문은 싣지 않는다. account를 주면 그 계정의 것만. */
+export function listAgentTokens(connection: pg.ClientConfig, account?: string): Promise<AgentTokenRow[]> {
+  return connected(connection, async (client) => {
+    const { rows } = await client.query<{
+      token_id: string;
+      account_id: string;
+      display_name: string;
+      note: string;
+      issued_by: string;
+      created_at: Date;
+      expires_at: Date;
+      last_used_at: Date;
+      state: AgentTokenRow['state'];
+    }>(
+      `select t.public_id as token_id, u.public_id as account_id, u.display_name, t.note, t.issued_by, t.created_at, t.expires_at, t.last_used_at,
+              case when t.revoked_at is not null then 'revoked'
+                   when t.expires_at <= now() then 'expired'
+                   when t.last_used_at <= now() - interval '14 days' then 'unused'
+                   else 'live' end as state
+       from mandu.agent_tokens t
+       join mandu.users u on u.id = t.user_id
+       where $1::text is null or t.user_id = (mandu_private.agent_account($1)).id
+       order by t.created_at desc, t.id desc`,
+      [account ?? null],
+    );
+    return rows.map((row) => ({
+      tokenId: row.token_id,
+      accountId: row.account_id,
+      displayName: row.display_name,
+      note: row.note,
+      issuedBy: row.issued_by,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      lastUsedAt: row.last_used_at,
+      state: row.state,
+    }));
+  });
+}
+
+/** 토큰을 회수한다. tokenId를 주면 그 하나만, 생략하면 그 계정의 토큰을 모두 끝낸다. 회수한 수를 돌려준다. */
+export function revokeAgentTokens(connection: pg.ClientConfig, account: string, tokenId?: string): Promise<number> {
+  if (tokenId !== undefined && !UUID.test(tokenId)) return Promise.reject(new Error('Token number must be a UUID'));
+  return connected(connection, async (client) => {
+    const { rows } = await client.query<{ revoked: number }>('select mandu_private.revoke_agent_tokens($1, $2) as revoked', [account, tokenId ?? null]);
+    return rows[0]?.revoked ?? 0;
+  });
+}
+
+/**
+ * 토큰을 본인만 읽는 파일(0600)에 쓴다. 폴더가 없으면 본인만 들어가는 폴더(0700)로 만든다.
+ * 임시 파일에 다 쓴 뒤 이름을 바꿔, 쓰다 만 파일이나 넓은 권한의 파일이 잠깐이라도 보이지 않게 한다.
+ */
+export async function writeAgentTokenFile(path: string, token: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    // wx: 이미 있는 파일이나 남이 걸어 둔 링크를 따라가 쓰지 않는다.
+    const file = await open(temp, 'wx', 0o600);
+    try {
+      await file.writeFile(`${token}\n`, 'utf8');
+    } finally {
+      await file.close();
+    }
+    // umask와 상관없이 본인만 읽게 한다.
+    await chmod(temp, 0o600);
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
