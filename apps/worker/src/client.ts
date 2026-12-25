@@ -58,7 +58,7 @@ export interface ClientOptions {
 /** 응답 본문으로 읽는 가장 큰 크기. 업무 상세는 수백 KiB를 넘지 않는다. */
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (reader === undefined) return null;
   const chunks: Uint8Array[] = [];
@@ -80,7 +80,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-function errorOf(status: number, body: unknown): ManduApiError {
+export function errorOf(status: number, body: unknown): ManduApiError {
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
   const known = CODES.find((code) => code === record.code);
   // 본문을 읽지 못했으면 상태 코드로만 판단한다. 모르는 실패는 일시적인 것으로 보지 않고 unavailable로 둔다.

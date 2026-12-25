@@ -98,6 +98,8 @@ const group = <T extends z.ZodType>(item: T) => z.object({ total: z.number(), it
 export const responses = {
   account: z.object({
     account: z.object({ id: z.string(), displayName: z.string(), kind: z.string(), managedBy: z.object({ displayName: z.string() }).nullable() }),
+    // 이 토큰이 묶인 서버. 021 전의 Mandu 서버는 싣지 않는다.
+    device: z.object({ id: z.string(), name: z.string() }).optional(),
   }),
   projects: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string(), timeZone: z.string(), role: z.string(), state: z.string() })) }),
   taskPage: z.object({ tasks: z.array(card), total: z.number(), limit: z.number(), offset: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable() }),
@@ -114,6 +116,7 @@ export const responses = {
   }),
 };
 export type Account = z.infer<typeof responses.account>['account'];
+export type DeviceRef = NonNullable<z.infer<typeof responses.account>['device']>;
 export type Projects = z.infer<typeof responses.projects>['projects'];
 export type TaskPage = z.infer<typeof responses.taskPage>;
 export type Waiting = z.infer<typeof responses.waiting>['waiting'];
@@ -185,15 +188,22 @@ function cardLine(fence: Fence, task: Card): string {
   return parts.join(' | ');
 }
 
-export function accountView(fence: Fence, account: Account): View {
+export function accountView(fence: Fence, account: Account, device?: DeviceRef): View {
   const data = {
     id: account.id,
     display_name: quote(account.displayName, SNIPPET_LIMIT),
     kind: account.kind,
     managed_by: account.managedBy === null ? null : { display_name: quote(account.managedBy.displayName, SNIPPET_LIMIT) },
+    // 이 도구가 붙어 있는 서버. 이름은 책임지는 사람이 적은 글이라 자료로 다룬다.
+    device: device === undefined ? null : { id: device.id, name: quote(device.name, SNIPPET_LIMIT) },
   };
   const manager = account.managedBy === null ? '없음' : fence.wrap(quote(account.managedBy.displayName, SNIPPET_LIMIT));
-  const text = [fence.notice, `내 계정: ${fence.wrap(quote(account.displayName, SNIPPET_LIMIT))} (${kindLabel(account.kind)}, id=${account.id})`, `책임지는 사람: ${manager}`].join('\n');
+  const text = [
+    fence.notice,
+    `내 계정: ${fence.wrap(quote(account.displayName, SNIPPET_LIMIT))} (${kindLabel(account.kind)}, id=${account.id})`,
+    `책임지는 사람: ${manager}`,
+    ...(device === undefined ? [] : [`이 서버: ${fence.wrap(quote(device.name, SNIPPET_LIMIT))} (id=${device.id})`]),
+  ].join('\n');
   return { text, data };
 }
 

@@ -7,7 +7,7 @@ import { ConfigError } from './config.js';
 
 /** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
 const REASONS: Record<string, string> = {
-  'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 운영자에게 설정을 확인해 달라고 알리세요.',
+  'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 사용자에게 설정을 확인해 달라고 알리세요.',
   'task.gate_by_other': '자기가 만들었거나 맡았거나 넘겼거나 작업한 적이 있는 업무의 리뷰는 스스로 판단할 수 없습니다. 다른 구성원이 판단합니다. 다시 시도하지 말고 mandu_list_waiting으로 기다리세요.',
   'task.gate_by_person': '리뷰 필수 업무의 코드 리뷰는 사람이 판단합니다. 다시 시도하지 말고 기다리세요.',
   'task.approve_by_owner': '최종 승인은 프로젝트 소유자와 팀장만 합니다. 다시 시도하지 마세요.',
@@ -76,7 +76,7 @@ export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Fail
   const base = { code: error.code, reason: error.reason, retry_after_seconds: error.retryAfterSeconds };
   switch (error.code) {
     case 'unauthenticated':
-      return { ...base, retry: 'no', message: '토큰이 끝났거나 회수됐습니다. 운영자가 다시 발급해야 합니다. 다시 시도하지 말고 사용자에게 토큰 재발급을 요청하세요.' };
+      return { ...base, retry: 'no', message: '토큰이 끝났거나 회수됐거나 이 서버가 끊겼습니다. 책임지는 사람이 Mandu에서 등록 코드를 만들어 이 서버를 다시 붙여야 합니다(mandu enroll). 다시 시도하지 말고 사용자에게 알리세요.' };
     case 'forbidden':
       return {
         ...base,
