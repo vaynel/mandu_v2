@@ -158,7 +158,7 @@ test('팀원은 자기가 만들었거나 맡은 업무만 고친다', async () 
 
   // 책임자로 지정되면 그 업무를 고칠 수 있다.
   const assigned = await changed(await patch(t.alice.context, byAlice, { ownerId: t.carol.me.id }));
-  expect(assigned.owner).toEqual({ id: t.carol.me.id, displayName: '캐럴 시험' });
+  expect(assigned.owner).toEqual({ id: t.carol.me.id, displayName: '캐럴 시험', kind: 'human' });
   expect((await changed(await patch(t.carol.context, assigned, { priority: 'high' }))).priority).toBe('high');
 
   // 관리자는 모든 업무를 고친다.

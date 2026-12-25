@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type Browser, type BrowserContext, expect, type Page, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb, testUserPassword } from './env.js';
-import { addProject, addSignedInUser, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addProject, addSignedInAgent, addSignedInUser, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { write } from './http.js';
 
 /* 브라우저로 확인하는 화면 동작. 시험용 Keycloak의 로그인 화면을 실제로 거친다.
@@ -1886,4 +1886,199 @@ test('390px 손가락 기기의 업무 상세는 탭 넷으로 묶이고, 세부
   expect(phone.errors).toEqual([]);
   await phone.context.close();
   await Promise.all([lead, carol, dave].map((who) => who.api.dispose()));
+});
+
+/* AI 팀원. 사람과 한 목록에 보이되 아바타의 모양과 AI 표시로 구분되고, AI가 통과시키거나 승인한 것은 AI가 한 것으로 보인다. */
+
+/** AI 팀원 계정과 그 계정의 API 연결. manager는 그 계정을 책임지는 사람이다. */
+async function inboxAgent(label: string, manager: InboxPerson): Promise<InboxPerson> {
+  const user = await addSignedInAgent(owner, label, apiServerEnv.MANDU_SESSION_SECRET!, manager.user.id);
+  return { user, api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } }) };
+}
+
+async function seedStep(who: InboxPerson, taskId: string, step: 'next' | 'back'): Promise<void> {
+  const current = (await (await who.api.get(`/api/v1/tasks/${taskId}`)).json()).task as SeededTask;
+  const response = await who.api.patch(`/api/v1/tasks/${taskId}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params: { step } } });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+/** 그 요소 안의 첫 아바타가 둥근 사각형(AI 팀원)인지. 사람의 아바타는 원이다. */
+async function avatarIsSquare(scope: ReturnType<Page['locator']>): Promise<boolean> {
+  const avatar = scope.locator('span[aria-hidden="true"]').first();
+  await expect(avatar).toHaveClass(/rounded-(sm|full)/);
+  return ((await avatar.getAttribute('class')) ?? '').split(' ').includes('rounded-sm');
+}
+
+test('구성원 표에서 AI 팀원은 둥근 사각형 아바타와 AI 표시, 책임지는 사람과 함께 보이고 역할을 고르거나 소유권을 넘길 수 없다', async ({ browser }) => {
+  const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
+  const ai = await inboxAgent('Claude', lead);
+  const project = await addProject(owner, unique('AI 구성원 화면'), lead.user.id, { [carol.user.id]: 'member', [ai.user.id]: 'member' });
+
+  const desk = await inboxPage(browser, lead);
+  const { page } = desk;
+  await page.goto(`/projects/${project.publicId}/settings/members`);
+  const members = page.getByRole('region', { name: '구성원' });
+  const aiRow = members.getByRole('row').filter({ hasText: ai.user.displayName });
+  const humanRow = members.getByRole('row').filter({ hasText: carol.user.displayName });
+  await expect(aiRow).toBeVisible();
+  // 모양만으로 구분하지 않는다. 이름 옆에 AI라고 적고, 역할 칸에 AI 팀원과 책임지는 사람을 적는다.
+  await expect(aiRow.getByText('AI', { exact: true })).toBeVisible();
+  await expect(aiRow).toContainText('AI 팀원');
+  await expect(aiRow).toContainText(`책임지는 사람 ${lead.user.displayName}`);
+  expect([await avatarIsSquare(aiRow), await avatarIsSquare(humanRow)]).toEqual([true, false]);
+  await expect(humanRow.getByText('AI', { exact: true })).toHaveCount(0);
+  // AI 팀원이 받을 수 없는 역할은 고를 수 없다. 역할을 고르는 칸과 소유권 넘기기가 없고 제외만 있다.
+  await expect(aiRow.getByRole('combobox')).toHaveCount(0);
+  await expect(aiRow.getByRole('button', { name: '소유권 넘기기' })).toHaveCount(0);
+  await expect(aiRow.getByRole('button', { name: '제외' })).toHaveCount(1);
+  await expect(humanRow.getByRole('combobox')).toHaveCount(1);
+  await expect(humanRow.getByRole('button', { name: '소유권 넘기기' })).toHaveCount(1);
+
+  expect(desk.errors).toEqual([]);
+
+  // 계정 코드를 아는 소유자가 AI 팀원을 팀장으로 초대하면 서버가 거절하고 그 이유를 보여 준다.
+  const outside = await inboxAgent('밖의 AI', lead);
+  await page.getByLabel('계정 코드').fill(outside.user.publicId);
+  await page.getByLabel('역할', { exact: true }).selectOption({ label: '팀장' });
+  await page.getByRole('button', { name: '초대 보내기' }).click();
+  await expect(page.getByRole('alert')).toContainText('AI 팀원은 팀원으로만 참여합니다');
+  await desk.context.close();
+
+  // 390px의 어두운 화면에서도 같은 것이 보이고 화면이 가로로 밀리지 않는다.
+  const phone = await inboxPage(browser, lead, { ...PHONE, colorScheme: 'dark' });
+  await phone.page.goto(`/projects/${project.publicId}/settings/members`);
+  const narrowRow = phone.page.getByRole('region', { name: '구성원' }).getByRole('row').filter({ hasText: ai.user.displayName });
+  await expect(narrowRow.getByText('AI', { exact: true })).toBeVisible();
+  await expect(narrowRow).toContainText('AI 팀원');
+  expect(await avatarIsSquare(narrowRow)).toBe(true);
+  expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+});
+
+test('AI 팀원이 통과시킨 리뷰와 승인한 수정 요청은 이력, 흐름도의 단계 정보, 수정 요청, 결정함과 칸반 카드에서 AI가 한 것으로 보인다', async ({ browser }) => {
+  const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
+  const ai = await inboxAgent('Claude', lead);
+  const project = await addProject(owner, unique('AI 리뷰 화면'), lead.user.id, { [carol.user.id]: 'member', [ai.user.id]: 'member' });
+  // 사람의 일반 업무를 AI 팀원이 리뷰에서 통과시킨다.
+  const reviewed = await seedTask(carol, project.publicId, { title: 'AI가 리뷰한 업무', ownerId: carol.user.publicId });
+  await seedReview(carol, reviewed);
+  await seedStep(ai, reviewed.id, 'next');
+  // AI 팀원이 맡은 업무에 사람이 수정을 요청하고 AI 팀원이 승인한다.
+  const owned = await seedTask(ai, project.publicId, { title: 'AI가 맡은 업무', ownerId: ai.user.publicId });
+  await seedRequest(carol, owned, { priority: 'high' });
+  const requestId = ((await (await ai.api.get(`/api/v1/tasks/${owned.id}`)).json()).task as { changeRequests: Array<{ id: string }> }).changeRequests[0]!.id;
+  expect((await write(ai.api, `/api/v1/change-requests/${requestId}/approve`)).status()).toBe(200);
+  // AI 팀원이 리뷰로 넘긴 업무는 사람의 결정함에 AI가 넘긴 것으로 나온다.
+  await seedReview(ai, (await (await ai.api.get(`/api/v1/tasks/${owned.id}`)).json()).task as SeededTask);
+
+  const desk = await inboxPage(browser, lead);
+  const { page } = desk;
+  const aiName = ai.user.displayName;
+
+  // 이력: 통과시킨 줄에 AI 아바타와 AI 표시가 붙는다. 사람이 넘긴 줄에는 붙지 않는다.
+  await page.goto(`/projects/${project.publicId}/tasks/${reviewed.id}`);
+  await expect(page.getByRole('heading', { name: 'AI가 리뷰한 업무', level: 1 })).toBeVisible();
+  await page.getByRole('tab', { name: /수정 이력/ }).click();
+  const history = page.getByRole('region', { name: '수정 이력' }).getByRole('listitem');
+  const passed = history.filter({ hasText: aiName }).first();
+  await expect(passed).toContainText('완료');
+  await expect(passed.getByText('AI', { exact: true })).toBeVisible();
+  expect(await avatarIsSquare(passed)).toBe(true);
+  const byHuman = history.filter({ hasText: carol.user.displayName }).first();
+  await expect(byHuman.getByText('AI', { exact: true })).toHaveCount(0);
+
+  // 흐름도: 리뷰 단계를 고르면 통과시킨 쪽이 AI임이 보인다.
+  const flow = page.getByRole('region', { name: '업무 흐름' });
+  await flow.getByRole('button', { name: '리뷰 (판단 단계): 끝남' }).click();
+  const gate = flow.getByRole('region', { name: '리뷰 단계 정보' });
+  await expect(gate).toContainText('통과');
+  await expect(gate.getByRole('listitem').filter({ hasText: aiName }).getByText('AI', { exact: true })).toBeVisible();
+  // 작업 단계는 사람이 넘겼다.
+  await flow.getByRole('button', { name: '작업: 끝남' }).click();
+  const work = flow.getByRole('region', { name: '작업 단계 정보' });
+  await expect(work).toContainText(carol.user.displayName);
+  await expect(work.getByText('AI', { exact: true })).toHaveCount(0);
+
+  // 수정 요청: 요청한 사람은 사람이고, 승인한 쪽에 AI 표시가 붙는다. 책임자도 AI로 보인다.
+  await page.goto(`/projects/${project.publicId}/tasks/${owned.id}`);
+  await expect(page.getByRole('heading', { name: 'AI가 맡은 업무', level: 1 })).toBeVisible();
+  await page.getByRole('tab', { name: /수정 요청/ }).click();
+  const request = page.getByRole('region', { name: '수정 요청' }).getByRole('listitem').first();
+  await expect(request).toContainText(carol.user.displayName);
+  const approvedBy = request.getByText(`${aiName} 님이 승인`);
+  await expect(approvedBy).toBeVisible();
+  await expect(approvedBy.getByText('AI', { exact: true })).toBeVisible();
+  // 고르는 목록처럼 글로만 적는 자리에는 이름 뒤에 (AI)를 적는다.
+  await expect(page.getByRole('combobox', { name: '책임자' }).getByRole('option', { name: `${aiName}(AI)` })).toHaveCount(1);
+  await expect(page.getByText(`${aiName}(AI) 님이`).first()).toBeVisible();
+
+  // 결정함: AI 팀원이 넘긴 리뷰는 누가 넘겼는지에 AI임이 적힌다.
+  await page.goto('/decisions');
+  await expect(page.getByRole('region', { name: '리뷰를 기다리는 업무' }).getByRole('link', { name: /AI가 맡은 업무/ })).toContainText(`${aiName}(AI) 님이`);
+
+  // 칸반 카드와 목록: 담당자가 둥근 사각형이고, 올렸을 때와 화면 읽기 프로그램이 읽는 이름에 AI임이 들어 있다.
+  await page.goto(`/projects/${project.publicId}`);
+  const card = page.getByRole('article').filter({ hasText: 'AI가 맡은 업무' });
+  await expect(card.getByTestId('card-owner')).toHaveAttribute('title', `${aiName}(AI)`);
+  expect(await avatarIsSquare(card.getByTestId('card-owner'))).toBe(true);
+  const humanCard = page.getByRole('article').filter({ hasText: 'AI가 리뷰한 업무' });
+  expect(await avatarIsSquare(humanCard.getByTestId('card-owner'))).toBe(false);
+  await page.goto(`/projects/${project.publicId}/list`);
+  await expect(page.getByRole('row').filter({ hasText: 'AI가 맡은 업무' }).getByText('AI', { exact: true })).toBeVisible();
+  expect(desk.errors).toEqual([]);
+  await desk.context.close();
+
+  // 390px의 어두운 화면: 요청과 이력 탭에서 같은 표시가 보이고 가로로 밀리지 않는다.
+  const phone = await inboxPage(browser, lead, { ...PHONE, colorScheme: 'dark' });
+  await phone.page.goto(`/projects/${project.publicId}/tasks/${reviewed.id}`);
+  await phone.page.getByRole('tab', { name: /요청과 이력/ }).tap();
+  const narrow = phone.page.getByRole('region', { name: '수정 이력' }).getByRole('listitem').filter({ hasText: aiName }).first();
+  await expect(narrow.getByText('AI', { exact: true })).toBeVisible();
+  expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+});
+
+test('책임지는 사람의 받은 초대에 내 AI 팀원에게 온 초대가 구분돼 보이고, 수락하면 AI 팀원이 구성원이 된다', async ({ browser }) => {
+  const [lead, boss] = await Promise.all([inboxPerson('소유자'), inboxPerson('책임지는 사람')]);
+  const ai = await inboxAgent('Claude', boss);
+  const project = await addProject(owner, unique('AI 초대 화면'), lead.user.id);
+  expect((await write(lead.api, `/api/v1/projects/${project.publicId}/invitations`, { accountId: ai.user.publicId, role: 'member' })).status()).toBe(201);
+
+  // 390px의 어두운 화면에서 먼저 본다. 누구에게 온 초대인지 보이고 가로로 밀리지 않는다.
+  const phone = await inboxPage(browser, boss, { ...PHONE, colorScheme: 'dark' });
+  await phone.page.goto('/');
+  const narrow = phone.page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: project.name });
+  await expect(narrow).toContainText(`내 AI 팀원 ${ai.user.displayName}에게 온 초대`);
+  expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  for (const button of await narrow.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+
+  const desk = await inboxPage(browser, boss);
+  const { page } = desk;
+  await page.goto('/');
+  const invitation = page.getByRole('region', { name: '받은 초대' }).getByRole('listitem').filter({ hasText: project.name });
+  // 나에게 온 초대가 아니라 내 AI 팀원에게 온 초대임을 글과 AI 표시로 알린다.
+  await expect(invitation).toContainText(`내 AI 팀원 ${ai.user.displayName}에게 온 초대`);
+  await expect(invitation).toContainText(`${lead.user.displayName} 님이 팀원으로 초대`);
+  await expect(invitation.getByText('AI', { exact: true })).toBeVisible();
+  expect(await avatarIsSquare(invitation.locator('span.inline-flex').filter({ hasText: ai.user.displayName }))).toBe(true);
+  // 단추의 이름에 누구의 초대인지가 들어 있다.
+  await invitation.getByRole('button', { name: `${ai.user.displayName}에게 온 초대 수락` }).click();
+  await expect(page.getByRole('status')).toContainText(`${ai.user.displayName} 계정이 ${project.name}에 참여했습니다`);
+  // 들어간 것은 AI 팀원이다. 나는 그 프로젝트의 구성원이 아니므로 첫 화면에 그대로 있고 참여 중인 프로젝트에도 없다.
+  await expect(page.getByRole('heading', { name: '프로젝트', level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: '받은 초대' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '참여 중' })).not.toContainText(project.name);
+  expect(desk.errors).toEqual([]);
+  await desk.context.close();
+
+  // 소유자의 구성원 표에 AI 팀원이 책임지는 사람과 함께 나온다.
+  const mine = await inboxPage(browser, lead);
+  await mine.page.goto(`/projects/${project.publicId}/settings/members`);
+  const row = mine.page.getByRole('region', { name: '구성원' }).getByRole('row').filter({ hasText: ai.user.displayName });
+  await expect(row).toContainText(`책임지는 사람 ${boss.user.displayName}`);
+  await mine.context.close();
 });

@@ -75,3 +75,23 @@ export async function addSignedInUser(owner: Pool, label: string, sessionSecret:
   await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, user.id]);
   return { id: user.id, publicId: user.public_id, displayName, sessionToken };
 }
+
+/** 개발 서버가 AI 팀원 계정에 쓰는 발급자. infra/dev-host/agent-session.mjs와 같은 값이다. */
+export const AGENT_ISSUER = 'urn:mandu:dev-host:agent';
+
+/**
+ * 이 시험만 쓰는 AI 팀원 계정을 만들고 세션까지 넣는다. managerId는 그 계정을 책임지는 사람의 DB 번호다.
+ * null을 주면 책임지는 사람이 없는 계정이 되어 모든 요청이 거절된다.
+ */
+export async function addSignedInAgent(owner: Pool, label: string, sessionSecret: string, managerId: string | null): Promise<SeededUser> {
+  const displayName = `${label} ${randomUUID().slice(0, 8)}`;
+  const { rows } = await owner.query<{ id: string; public_id: string }>(
+    "insert into mandu.users (issuer, subject, display_name, kind, managed_by) values ($1, $2, $3, 'agent', $4) returning id, public_id",
+    [AGENT_ISSUER, randomUUID(), displayName, managerId],
+  );
+  const user = rows[0]!;
+  const sessionToken = randomBytes(32).toString('base64url');
+  const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
+  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, user.id]);
+  return { id: user.id, publicId: user.public_id, displayName, sessionToken };
+}
