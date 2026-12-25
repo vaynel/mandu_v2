@@ -3,9 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
-import { emptySchema, GRANTABLE_ROLES, projectParams, ROLES, wrap } from './routes.js';
+import { emptySchema, GRANTABLE_ROLES, kindSchema, personSchema, projectParams, ROLES, wrap } from './routes.js';
 
-/* 초대. 대상 계정을 정해 만들고 그 계정만 수락한다. 허용 여부는 DB 함수가 판단한다. */
+/* 초대. 대상 계정을 정해 만들고 그 계정만 수락한다. AI 팀원에게 온 초대는 그 계정을 책임지는 사람이 수락한다. 허용 여부는 DB 함수가 판단한다. */
 
 const invitationParams = { type: 'object', required: ['invitation'], properties: { invitation: { type: 'string', pattern: UUID } } } as const;
 
@@ -20,12 +20,15 @@ const createdSchema = {
 const receivedSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'projectName', 'role', 'invitedBy', 'expiresAt'],
+  required: ['id', 'projectName', 'role', 'invitedBy', 'invitedByKind', 'for', 'expiresAt'],
   properties: {
     id: { type: 'string' },
     projectName: { type: 'string' },
     role: { enum: ROLES },
     invitedBy: { type: 'string' },
+    invitedByKind: kindSchema,
+    // 내가 책임지는 AI 팀원에게 온 초대이면 그 AI 계정. 나에게 온 초대이면 null.
+    for: { anyOf: [personSchema, { type: 'null' }] },
     expiresAt: { type: 'string' },
   },
 } as const;
@@ -33,17 +36,13 @@ const receivedSchema = {
 const sentSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'role', 'account', 'invitedBy', 'expiresAt'],
+  required: ['id', 'role', 'account', 'invitedBy', 'invitedByKind', 'expiresAt'],
   properties: {
     id: { type: 'string' },
     role: { enum: ROLES },
-    account: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['id', 'displayName'],
-      properties: { id: { type: 'string' }, displayName: { type: 'string' } },
-    },
+    account: personSchema,
     invitedBy: { type: 'string' },
+    invitedByKind: kindSchema,
     expiresAt: { type: 'string' },
   },
 } as const;
@@ -53,7 +52,7 @@ const list = (item: object) => wrap('invitations', { type: 'array', items: item 
 export function registerInvitationRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
   const { config, pool } = deps;
 
-  // 내가 받은 초대.
+  // 내가 받은 초대. 내가 책임지는 AI 팀원에게 온 초대도 함께 나온다.
   app.get('/api/v1/invitations', { schema: { response: { 200: list(receivedSchema) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     const invitations = await withScope(pool, { userId: user.id }, async (tx) => {

@@ -2,7 +2,7 @@ import { type Pool, withScope } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
-import { wrap } from '../projects/routes.js';
+import { personSchema as person, wrap } from '../projects/routes.js';
 
 /* 내 결정함. 무엇이 내가 처리할 것인지는 DB 함수(mandu.my_decisions)가 업무 상세와 같은 기준으로 판단하고,
    여기서는 로그인한 사용자의 범위로 불러 정해 둔 형식만 내보낸다. */
@@ -10,12 +10,6 @@ import { wrap } from '../projects/routes.js';
 /** 묶음마다 한 번에 싣는 줄 수의 상한. 넘친 만큼은 total로만 알린다. */
 export const DECISION_LIMIT = 100;
 
-const person = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'displayName'],
-  properties: { id: { type: 'string' }, displayName: { type: 'string' } },
-} as const;
 const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 
 const itemSchema = {

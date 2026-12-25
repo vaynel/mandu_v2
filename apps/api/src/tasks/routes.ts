@@ -4,19 +4,13 @@ import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { HttpError, invalidRequest } from '../errors.js';
-import { emptySchema, projectParams, wrap } from '../projects/routes.js';
+import { emptySchema, kindSchema, personSchema as person, projectParams, wrap } from '../projects/routes.js';
 import { cleanName, createFileStore, type FileStore, IMAGE_TYPES, MAX_FILE_BYTES, sniffImage } from './files.js';
 
 /* 업무. 허용 여부, 버전 대조와 상태 이동 규칙은 DB 함수가 판단하고, 여기서는 형식을 확인해 넘긴다. */
 
 const STATUSES = ['todo', 'active', 'review', 'done', 'canceled'];
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
-const person = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'displayName'],
-  properties: { id: { type: 'string' }, displayName: { type: 'string' } },
-} as const;
 const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 const date = { type: 'string', format: 'date' } as const;
 
@@ -88,8 +82,8 @@ const detailProperties = {
   hold: nullable({
     type: 'object',
     additionalProperties: false,
-    required: ['reason', 'at', 'by'],
-    properties: { reason: { type: 'string' }, at: { type: 'string' }, by: nullable({ type: 'string' }) },
+    required: ['reason', 'at', 'by', 'byKind'],
+    properties: { reason: { type: 'string' }, at: { type: 'string' }, by: nullable({ type: 'string' }), byKind: nullable(kindSchema) },
   }),
   // 수정 이력. 항목마다 이전 값과 새 값을 싣는다. 값의 모양은 항목에 따라 다르다.
   history: {
@@ -97,12 +91,15 @@ const detailProperties = {
     items: {
       type: 'object',
       additionalProperties: false,
-      required: ['version', 'at', 'by', 'requestedBy', 'changes'],
+      required: ['version', 'at', 'by', 'byKind', 'requestedBy', 'requestedByKind', 'changes'],
       properties: {
         version: { type: 'integer' },
         at: { type: 'string' },
         by: nullable({ type: 'string' }),
+        // 바꾼 사람이 사람인지 AI 팀원인지. AI가 통과시킨 리뷰가 사람이 한 것처럼 보이지 않게 한다.
+        byKind: nullable(kindSchema),
         requestedBy: nullable({ type: 'string' }),
+        requestedByKind: nullable(kindSchema),
         changes: { type: 'object', additionalProperties: true },
       },
     },
@@ -112,7 +109,7 @@ const detailProperties = {
     items: {
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'state', 'note', 'changes', 'createdAt', 'ownerName', 'requestedBy', 'decidedBy', 'decisionNote', 'decidedAt', 'canDecide', 'canCancel'],
+      required: ['id', 'state', 'note', 'changes', 'createdAt', 'ownerName', 'requestedBy', 'decidedBy', 'decidedByKind', 'decisionNote', 'decidedAt', 'canDecide', 'canReject', 'canCancel'],
       properties: {
         id: { type: 'string' },
         state: { enum: ['open', 'approved', 'rejected', 'canceled'] },
@@ -122,9 +119,12 @@ const detailProperties = {
         ownerName: nullable({ type: 'string' }),
         requestedBy: nullable(person),
         decidedBy: nullable({ type: 'string' }),
+        decidedByKind: nullable(kindSchema),
         decisionNote: nullable({ type: 'string' }),
         decidedAt: nullable({ type: 'string' }),
+        // canDecide는 승인할 수 있는지, canReject는 반려할 수 있는지다. AI 팀원은 승인만 할 수 있다.
         canDecide: { type: 'boolean' },
+        canReject: { type: 'boolean' },
         canCancel: { type: 'boolean' },
       },
     },
@@ -136,7 +136,7 @@ const detailProperties = {
     items: {
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'name', 'contentType', 'size', 'createdAt', 'uploadedBy', 'canRemove'],
+      required: ['id', 'name', 'contentType', 'size', 'createdAt', 'uploadedBy', 'uploadedByKind', 'canRemove'],
       properties: {
         id: { type: 'string' },
         name: { type: 'string' },
@@ -144,6 +144,7 @@ const detailProperties = {
         size: { type: 'integer' },
         createdAt: { type: 'string' },
         uploadedBy: nullable({ type: 'string' }),
+        uploadedByKind: nullable(kindSchema),
         canRemove: { type: 'boolean' },
       },
     },
