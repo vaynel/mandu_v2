@@ -2,6 +2,7 @@ import { type Pool, type Transaction, withScope } from '@mandu/db';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
+import { agentDecisionSchema, decisionSchema } from '../decisions/requests.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { HttpError, invalidRequest } from '../errors.js';
 import { emptySchema, kindSchema, personSchema as person, projectParams, wrap } from '../projects/routes.js';
@@ -42,6 +43,8 @@ const cardProperties = {
   waitingOn: { type: 'integer' },
   onHold: { type: 'boolean' },
   openRequests: { type: 'integer' },
+  // 작업이 멈춘 결정 요청의 답을 기다리는지.
+  decisionPending: { type: 'boolean' },
   subtasks: {
     type: 'object',
     additionalProperties: false,
@@ -132,6 +135,9 @@ const detailProperties = {
       },
     },
   },
+  // AI 팀원의 결정 요청과, AI가 스스로 정한 사항.
+  decisions: { type: 'array', items: decisionSchema },
+  agentDecisions: { type: 'array', items: agentDecisionSchema },
   canRequest: { type: 'boolean' },
   // 작업 결과에 붙인 화면 그림.
   files: {

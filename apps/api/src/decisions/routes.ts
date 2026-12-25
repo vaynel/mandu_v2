@@ -17,7 +17,7 @@ const itemSchema = {
   additionalProperties: false,
   required: ['id', 'project', 'task', 'step', 'owner', 'by', 'at'],
   properties: {
-    // 줄을 구분하는 값. 리뷰는 업무, 수정 요청은 그 요청의 식별자다.
+    // 줄을 구분하는 값. 리뷰는 업무, 수정 요청과 결정 요청은 그 요청의 식별자다.
     id: { type: 'string' },
     project: { type: 'object', additionalProperties: false, required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } },
     task: {
@@ -29,7 +29,7 @@ const itemSchema = {
     // 업무가 지금 있는 단계. 시작 전이면 null.
     step: nullable({ type: 'object', additionalProperties: false, required: ['key', 'label'], properties: { key: { type: 'string' }, label: { type: 'string' } } }),
     owner: nullable(person),
-    // 리뷰로 넘긴 사람 또는 수정을 요청한 사람.
+    // 리뷰로 넘긴 사람 또는 수정이나 결정을 요청한 쪽.
     by: nullable(person),
     // 리뷰로 넘어온 시각 또는 요청한 시각.
     at: { type: 'string' },
@@ -44,11 +44,18 @@ export const decisionGroupSchema = {
   properties: { total: { type: 'integer' }, items: { type: 'array', maxItems: DECISION_LIMIT, items: itemSchema } },
 } as const;
 
+// 결정 요청의 한 줄. 다른 묶음의 줄에 질문과 권장안, 작업이 멈췄는지를 더한다.
+const requestItemSchema = {
+  ...itemSchema,
+  required: [...itemSchema.required, 'question', 'recommended', 'blocking'],
+  properties: { ...itemSchema.properties, question: { type: 'string' }, recommended: { type: 'string' }, blocking: { type: 'boolean' } },
+} as const;
+
 const decisionsSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['review', 'request', 'sent'],
-  properties: { review: decisionGroupSchema, request: decisionGroupSchema, sent: decisionGroupSchema },
+  required: ['decision', 'review', 'request', 'sent'],
+  properties: { decision: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: requestItemSchema } } }, review: decisionGroupSchema, request: decisionGroupSchema, sent: decisionGroupSchema },
 } as const;
 
 const countSchema = { type: 'object', additionalProperties: false, required: ['count'], properties: { count: { type: 'integer' } } } as const;
@@ -56,7 +63,7 @@ const countSchema = { type: 'object', additionalProperties: false, required: ['c
 export function registerDecisionRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
   const { config, pool } = deps;
 
-  // 내가 처리할 리뷰와 수정 요청, 그리고 내가 올려 답을 기다리는 요청. 참여 중인 모든 프로젝트에서 모은다.
+  // 내가 답할 AI의 결정 요청, 내가 처리할 리뷰와 수정 요청, 그리고 내가 올려 답을 기다리는 요청. 참여 중인 모든 프로젝트에서 모은다.
   app.get('/api/v1/decisions', { schema: { response: { 200: wrap('decisions', decisionsSchema) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     const decisions = await withScope(pool, { userId: user.id }, async (tx) => {

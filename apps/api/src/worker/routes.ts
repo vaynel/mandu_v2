@@ -1,6 +1,7 @@
 import { enrollmentCodeHash, parseTokenHash, type Pool, redeemAgentEnrollment, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DECISION_LIMIT, decisionGroupSchema } from '../decisions/routes.js';
+import { decisionAnswerSchema, decisionParams } from '../decisions/requests.js';
 import { invalidRequest, rateLimited, unauthenticated } from '../errors.js';
 import { type Outcome, runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { kindSchema, myProjects, personSchema as person, projectParams, projectSummarySchema, wrap } from '../projects/routes.js';
@@ -26,7 +27,7 @@ import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
    - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
    - 하나만 예외다. 새 서버를 붙이는 등록 경로(POST /worker/v1/enrollments)는 아직 토큰이 없어 일회용 등록 코드로 인증한다.
      이 경로는 토큰 범위 밖의 따로 둔 범위에 혼자 등록한다(registerEnrollmentRoute). 코드를 만드는 경로는 워커 주소에 없다(사람의 세션으로만 만든다).
-   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
+   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 결정 요청의 답변, 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
    - 허용 여부는 /api/v1과 같은 DB 함수가 판단한다. 여기서는 형식을 확인해 넘길 뿐이고 역할을 비교하지 않는다.
    - 사람이 적은 글(제목, 목표, 결과, 요청의 글)은 그대로 준다. 자료임을 표시해 모델에 넘기는 것은 MCP 쪽이 한다. */
 
@@ -168,7 +169,7 @@ const group = (item: object) => ({
 const waitingSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['review', 'request', 'sent', 'submitted', 'answered', 'reviewed'],
+  required: ['review', 'request', 'sent', 'submitted', 'answered', 'reviewed', 'asked', 'decided'],
   properties: {
     // 내 결정함과 같은 세 묶음: 내가 통과시키거나 되돌릴 수 있는 리뷰, 내가 승인할 수 있는 수정 요청, 내가 올려 답을 기다리는 요청.
     review: decisionGroupSchema,
@@ -203,8 +204,34 @@ const waitingSchema = {
       required: ['project', 'task', 'outcome', 'step', 'by', 'at'],
       properties: { project: projectRef, task: taskRef, outcome: { enum: ['passed', 'returned'] }, step: nullable(stepRef), by: nullable(person), at: { type: 'string' } },
     }),
+    // 내가 올린, 아직 끝나지 않은 결정 요청. state가 clarify이면 사람이 설명을 더 청한 것이고 ask가 그 글이다.
+    asked: group({
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'project', 'task', 'question', 'state', 'blocking', 'ask', 'at'],
+      properties: {
+        id: { type: 'string' },
+        project: projectRef,
+        task: taskRef,
+        question: { type: 'string' },
+        state: { enum: ['open', 'clarify'] },
+        blocking: { type: 'boolean' },
+        ask: nullable({ type: 'string' }),
+        at: { type: 'string' },
+      },
+    }),
+    // 책임지는 사람의 답이 온 결정 요청. 끝나지 않은 업무의 것은 모두, 끝난 업무의 것은 최근 7일.
+    decided: group({
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'project', 'task', 'question', 'answer'],
+      properties: { id: { type: 'string' }, project: projectRef, task: taskRef, question: { type: 'string' }, answer: decisionAnswerSchema },
+    }),
   },
 } as const;
+
+/** 새로 만든 것의 식별자와 업무 상세를 함께 돌려주는 응답. */
+const createdSchema = (id: string) => ({ type: 'object', additionalProperties: false, required: ['task', id], properties: { task: detailSchema, [id]: { type: 'string' } } });
 
 /** 업무 상세의 이력을 최근 것부터 정한 건수로 줄인다. 한 번의 응답이 모델의 맥락을 채우지 않게 한다. */
 function shorten(detail: Detail, history: number = HISTORY_DEFAULT): Detail {
@@ -390,11 +417,13 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       async (request) => {
         const limit = Number((request.query as { limit?: string }).limit ?? '30');
         const waiting = await read(request, async (tx) => {
-          const { rows } = await tx.query<{ decisions: object; waiting: object }>('select mandu.my_decisions($1) as decisions, mandu.my_waiting($2) as waiting', [
+          const { rows } = await tx.query<{ decisions: Record<string, unknown>; waiting: object }>('select mandu.my_decisions($1) as decisions, mandu.my_waiting($2) as waiting', [
             Math.min(limit, DECISION_LIMIT),
             limit,
           ]);
-          return { ...rows[0]!.decisions, ...rows[0]!.waiting };
+          // 결정 요청에 답하는 묶음은 사람의 것이다. AI 팀원은 책임지는 사람이 될 수 없어 언제나 비어 있으므로 싣지 않는다.
+          const { decision: _decision, ...mine } = rows[0]!.decisions;
+          return { ...mine, ...rows[0]!.waiting };
         });
         return { waiting };
       },
@@ -507,6 +536,112 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         },
       );
     }
+
+    // 결정 요청 올리기. 자기가 책임자인 진행 중 업무에만 된다. 답변하는 경로는 워커 주소에 없다(사람이 브라우저 세션으로만 답한다).
+    worker.post<{ Body: WriteBody<Record<string, unknown>> }>(
+      '/worker/v1/tasks/:task/decision-requests',
+      {
+        schema: {
+          params: taskParams,
+          querystring: noQuery,
+          body: writeBody('create', {
+            required: ['question', 'background', 'options', 'recommended', 'recommendReason', 'blocking'],
+            properties: {
+              question: { type: 'string', minLength: 1, maxLength: 300 },
+              background: { type: 'string', minLength: 1, maxLength: 4000 },
+              options: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 3,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['name', 'impact', 'reversible'],
+                  properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, impact: { type: 'string', minLength: 1, maxLength: 500 }, reversible: { type: 'boolean' } },
+                },
+              },
+              // 권장안의 순서(1부터).
+              recommended: { type: 'integer', minimum: 1, maximum: 3 },
+              recommendReason: { type: 'string', minLength: 1, maxLength: 1000 },
+              blocking: { type: 'boolean' },
+            },
+          }),
+          response: { 201: createdSchema('decisionId') },
+        },
+      },
+      async (request, reply) => {
+        const { task } = request.params as { task: string };
+        const outcome = await write(request, 'request_decision', task, request.body, async (tx) => {
+          const { rows } = await tx.query<{ id: string }>('select mandu.request_decision($1, $2) as id', [task, JSON.stringify(request.body.params)]);
+          const detail = shorten(await detailOf(tx, task));
+          return { status: 201, body: { task: detail, decisionId: rows[0]!.id }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 추가 설명을 요청받은 결정 요청에 글을 덧붙이고 다시 답변을 청하기. 요청의 상태(설명을 기다림)가 맞아야 받으므로 예상 버전은 0이다.
+    worker.post<{ Body: WriteBody<{ text: string }> }>(
+      '/worker/v1/decision-requests/:decision/explain',
+      {
+        schema: {
+          params: decisionParams,
+          querystring: noQuery,
+          body: writeBody('create', { required: ['text'], properties: { text: { type: 'string', minLength: 1, maxLength: 4000 } } }),
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const { decision } = request.params as { decision: string };
+        const outcome = await write(request, 'explain_decision', decision, request.body, async (tx) => {
+          const { rows } = await tx.query<{ task: string }>('select mandu.explain_decision($1, $2) as task', [decision, request.body.params.text]);
+          const detail = shorten(await detailOf(tx, rows[0]!.task));
+          return { status: 200, body: { task: detail }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 답이 오기 전에 자기 결정 요청 거두기.
+    worker.post<{ Body: WriteBody<Record<string, never>> }>(
+      '/worker/v1/decision-requests/:decision/withdraw',
+      { schema: { params: decisionParams, querystring: noQuery, body: writeBody('create'), response: { 200: wrap('task', detailSchema) } } },
+      async (request, reply) => {
+        const { decision } = request.params as { decision: string };
+        const outcome = await write(request, 'withdraw_decision', decision, request.body, async (tx) => {
+          const { rows } = await tx.query<{ task: string }>('select mandu.withdraw_decision($1) as task', [decision]);
+          const detail = shorten(await detailOf(tx, rows[0]!.task));
+          return { status: 200, body: { task: detail }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 스스로 정한 내용과 사유 기록하기. 답변이 필요 없고 누구의 처리할 것에도 들어가지 않는다.
+    worker.post<{ Body: WriteBody<{ content: string; reason: string }> }>(
+      '/worker/v1/tasks/:task/agent-decisions',
+      {
+        schema: {
+          params: taskParams,
+          querystring: noQuery,
+          body: writeBody('create', {
+            required: ['content', 'reason'],
+            properties: { content: { type: 'string', minLength: 1, maxLength: 500 }, reason: { type: 'string', minLength: 1, maxLength: 1000 } },
+          }),
+          response: { 201: createdSchema('agentDecisionId') },
+        },
+      },
+      async (request, reply) => {
+        const { task } = request.params as { task: string };
+        const { content, reason } = request.body.params;
+        const outcome = await write(request, 'record_agent_decision', task, request.body, async (tx) => {
+          const { rows } = await tx.query<{ id: string }>('select mandu.record_agent_decision($1, $2, $3) as id', [task, content, reason]);
+          const detail = shorten(await detailOf(tx, task));
+          return { status: 201, body: { task: detail, agentDecisionId: rows[0]!.id }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
 
     // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).
     await worker.register(async (scope) => {
