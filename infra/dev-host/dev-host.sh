@@ -8,8 +8,13 @@
 #   infra/dev-host/dev-host.sh accounts   로그인한 적 있는 계정과 권한
 #   infra/dev-host/dev-host.sh grant <계정 코드> <항목>...   계정 권한 변경
 #       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
-#   infra/dev-host/dev-host.sh agent-session <이름> [표시 이름] [책임지는 사람의 계정 코드]   AI 팀원 계정의 8시간짜리 세션 발급
+#   infra/dev-host/dev-host.sh agent-session <이름> [표시 이름] [책임지는 사람의 계정 코드]   AI 팀원 계정을 만들고, 화면을 보는 데만 쓰는 8시간짜리 읽기 전용 세션 발급
 #   infra/dev-host/dev-host.sh agent-manager <AI 계정 코드> <책임지는 사람의 계정 코드>   AI 팀원 계정을 책임지는 사람 지정
+#   infra/dev-host/dev-host.sh agent-token issue <이름> [메모]    AI 팀원 토큰 발급(30일, 14일 동안 쓰지 않으면 끝남). 본인만 읽는 파일에만 쓴다
+#   infra/dev-host/dev-host.sh agent-token list [이름]            발급한 토큰의 번호와 상태(값은 나오지 않는다)
+#   infra/dev-host/dev-host.sh agent-token revoke <이름> [토큰 번호]   토큰 하나, 또는 그 계정의 토큰 전부를 회수
+#   infra/dev-host/dev-host.sh agent-token check <이름>           토큰 파일로 워커 주소가 인증되는지 확인(API에 직접, 그리고 도메인을 거쳐)
+#       이름은 agent-session 에 준 이름이나 AI 계정 코드. 토큰 파일은 ~/.config/mandu-dev-host/agent-<이름>.token
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
 # ~/.config/mandu-dev-host/site.env 에서 읽는다. 비밀값도 그 폴더에만 둔다.
@@ -221,7 +226,8 @@ admin() {
     PGPASSWORD=$(read_key "$CONFIG/compose.env" MANDU_MIGRATOR_PASSWORD) node packages/db/dist/cli.js "$@")
 }
 
-# AI 팀원 계정과 세션을 발급한다. 자세한 조건은 agent-session.mjs 의 설명을 본다.
+# AI 팀원 계정과, 화면을 보는 데만 쓰는 읽기 전용 세션을 발급한다. 자세한 조건은 agent-session.mjs 의 설명을 본다.
+# 쓰기(업무 등록, 결과 적기, 그림 붙이기)는 이 세션으로 되지 않는다. agent-token 으로 발급한 토큰과 워커 주소로 한다.
 cmd_agent_session() {
   load_site
   use_project_node
@@ -233,14 +239,53 @@ cmd_agent_session() {
     node infra/dev-host/agent-session.mjs "$name" "$label" "$MANDU_HOST" "$CONFIG/agent-$name.state.json" "$manager")
 }
 
+# AI 팀원 토큰. AI 팀원은 이 토큰으로 워커 주소(/worker/v1)를 쓴다. 워커의 등록 인증서가 생기기 전까지의 임시 방식이다.
+#   - 토큰은 운영자 명령(마이그레이션 계정)이 만든다. 명령의 인수나 환경 변수로 넘기지 않고 화면에도 내보내지 않는다.
+#   - 본인만 읽는 파일($CONFIG/agent-<이름>.token, 0600)에만 쓴다. DB에는 지문만 남는다.
+#   - 같은 OS 계정의 다른 프로세스는 이 파일을 읽을 수 있다(받아들인 가정. docs/14의 AI-2).
+cmd_agent_token() {
+  local action=${1:-} name=${2:-}
+  case "$action" in
+    issue|revoke|check) [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: agent-token $action claude" ;;
+    list) [ -z "$name" ] || [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드가 아닙니다." ;;
+    *) die "사용법: agent-token issue <이름> [메모] | list [이름] | revoke <이름> [토큰 번호] | check <이름>" ;;
+  esac
+  local file="$CONFIG/agent-$name.token"
+  case "$action" in
+    issue)
+      if [ -n "${3:-}" ]; then admin agent token issue "$name" --out "$file" --note "$3"; else admin agent token issue "$name" --out "$file"; fi
+      echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 전에 쓰던 토큰은 agent-token revoke 로 회수하세요."
+      ;;
+    list) if [ -n "$name" ]; then admin agent token list "$name"; else admin agent token list; fi ;;
+    revoke) if [ -n "${3:-}" ]; then admin agent token revoke "$name" "$3"; else admin agent token revoke "$name"; fi ;;
+    check)
+      load_site
+      [ -f "$file" ] || die "$file 이 없습니다. 먼저 agent-token issue $name 을 실행하세요."
+      [ "$(stat -c %a "$file")" = 600 ] || die "$file 의 권한이 600이 아닙니다."
+      # 토큰을 명령의 인수로 넘기지 않는다(프로세스 목록에 보인다). 헤더를 표준 입력으로 준다.
+      local header url code
+      header="Authorization: Bearer $(tr -d '[:space:]' < "$file")"
+      for url in "http://127.0.0.1:${MANDU_API_PORT}/worker/v1/me" "https://${MANDU_HOST}/worker/v1/me"; do
+        code=$(printf '%s\n' "$header" | curl -sS -m 10 -o /dev/null -w '%{http_code}' -H @- "$url" || true)
+        case "$code" in
+          200) echo "인증됨(200): $url" ;;
+          401) echo "거절됨(401): $url  토큰이 끝났거나 회수됐거나, 앞단의 프록시가 Authorization 헤더를 넘기지 않습니다." ;;
+          *) echo "응답 $code: $url" ;;
+        esac
+      done
+      ;;
+  esac
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
   agent-session) shift; cmd_agent_session "$@" ;;
+  agent-token) shift; cmd_agent_token "$@" ;;
   accounts) admin accounts ;;
   grant) shift; admin grant "$@" ;;
   agent-manager) shift; admin agent set-manager "$@" ;;
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
