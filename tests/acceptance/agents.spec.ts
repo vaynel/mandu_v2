@@ -207,17 +207,120 @@ test('AI 팀원은 자기가 맡은 업무의 리뷰를 통과시키거나 되�
   await expectUntouched(t.ai, task);
   expect((await decisions(t.ai)).review.items).toEqual([]);
 
-  // 책임자를 사람으로 바꾸는 것은 된다(만든 사람이라 고칠 수 있다). 그래도 넘긴 사람이 AI이므로 통과시킬 수 없다.
-  task = await changed(await patch(t.ai, task, { ownerId: t.carol.user.publicId }));
-  expect((await detail(t.ai, task.id)).canAdvance).toBe(false);
-  const swapped = await patch(t.ai, task, { step: 'next' });
+  // 시작한 업무의 책임자는 AI 팀원이 바꿀 수 없다. 책임자에서 빠져 통과시키는 길이 없다.
+  const swapped = await patch(t.ai, task, { ownerId: t.carol.user.publicId });
   await expectError(swapped, 400, 'invalid_request');
-  expect((await swapped.json()).message).toBe('task.gate_by_other');
+  expect((await swapped.json()).message).toBe('task.owner_locked');
   await expectUntouched(t.ai, task);
+  // 할 일 상태에서는 사람 팀원처럼 자기 업무의 책임자를 바꿀 수 있다.
+  const fresh = await createTask(t.ai, t.project, { title: '시작 전의 AI 업무', ownerId: t.ai.user.publicId });
+  expect((await changed(await patch(t.ai, fresh, { ownerId: t.carol.user.publicId }))).owner?.id).toBe(t.carol.user.publicId);
 
   // 사람이 통과시키면 끝난다.
   task = await changed(await patch(t.bob, task, { step: 'next' }));
   expect([task.status, task.history[0]!.by, task.history[0]!.byKind]).toEqual(['done', t.bob.user.displayName, 'human']);
+});
+
+/** AI 팀원의 통과와 되돌리기가 사유와 함께 거절되고 업무가 그대로인지. */
+async function expectGateRefused(who: Who, task: Task, reason = 'task.gate_by_other'): Promise<void> {
+  expect((await detail(who, task.id)).canAdvance, task.title).toBe(false);
+  for (const step of ['next', 'back']) {
+    const refused = await patch(who, task, { step });
+    await expectError(refused, 400, 'invalid_request');
+    expect((await refused.json()).message, `${task.title} ${step}`).toBe(reason);
+  }
+  await expectUntouched(who, task);
+  expect((await decisions(who)).review.items.map((item) => item.id)).not.toContain(task.id);
+}
+
+test('AI 팀원이 맡은 업무를 사람이 리뷰로 넘겨도, AI 팀원은 책임자를 바꾸거나 비워서 스스로 통과시킬 수 없다', async () => {
+  const t = await team();
+  for (const [submitter, next] of [
+    [t.carol, t.carol.user.publicId],
+    [t.bob, null],
+  ] as const) {
+    // 사람이 만들고 AI가 맡아 작업한 일반 업무를, 만든 사람(또는 팀장)이 리뷰로 넘긴다.
+    let task = await createTask(submitter, t.project, { title: `사람이 넘긴 AI의 업무 ${next === null ? '비움' : '바꿈'}`, ownerId: t.ai.user.publicId });
+    task = await changed(await patch(t.ai, task, { status: 'active', result: 'AI가 적은 결과' }));
+    task = await changed(await patch(t.ai, task, { step: 'next' }));
+    task = await changed(await patch(submitter, task, { step: 'next' }));
+    expect([stepKey(task), task.owner?.id]).toEqual(['check', t.ai.user.publicId]);
+    await expectGateRefused(t.ai, task);
+
+    // 시작한 업무의 책임자는 AI 팀원이 바꿀 수 없다. 책임자에서 빠져 통과시키는 길을 막는다.
+    const moved = await patch(t.ai, task, { ownerId: next });
+    await expectError(moved, 400, 'invalid_request');
+    expect((await moved.json()).message).toBe('task.owner_locked');
+    await expectGateRefused(t.ai, task);
+
+    // 사람(팀장)이 책임자를 바꿔 주어도, 그 업무에서 작업한 적이 있는 AI 팀원은 통과시킬 수 없다.
+    task = await changed(await patch(t.bob, task, { ownerId: t.carol.user.publicId }));
+    await expectGateRefused(t.ai, task);
+    expect((await changed(await patch(t.lead, task, { step: 'next' }))).status).toBe('done');
+  }
+});
+
+test('AI 팀원 둘이 한 업무를 주고받아도 그 업무에서 작업한 AI 팀원은 통과시킬 수 없고, 서로 다른 업무의 리뷰는 통과시킨다', async () => {
+  const t = await team();
+  const other = await agentOf('Codex', t.lead);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, other.user.id]);
+
+  // A가 만들고 B를 책임자로 둔 뒤 A가 작업하고 B가 넘긴다. 만든 A도, 넘긴 B도 통과시킬 수 없다.
+  let task = await createTask(t.ai, t.project, { title: 'A가 만들고 B가 맡은 업무', ownerId: other.user.publicId });
+  task = await changed(await patch(t.ai, task, { status: 'active', result: 'A가 적은 결과' }));
+  task = await changed(await patch(t.ai, task, { step: 'next' }));
+  task = await changed(await patch(other, task, { step: 'next' }));
+  expect(stepKey(task)).toBe('check');
+  await expectGateRefused(t.ai, task);
+  await expectGateRefused(other, task);
+
+  // A가 맡아 작업하다 책임자를 B로 바꾸려 하면 거절된다(시작한 업무).
+  let mine = await createTask(t.carol, t.project, { title: 'A가 맡아 작업한 업무', ownerId: t.ai.user.publicId });
+  mine = await changed(await patch(t.ai, mine, { status: 'active', result: 'A가 적은 결과' }));
+  const handed = await patch(t.ai, mine, { result: 'A가 고친 결과', ownerId: other.user.publicId });
+  await expectError(handed, 400, 'invalid_request');
+  expect((await handed.json()).message).toBe('task.owner_locked');
+  // 사람이 책임자를 B로 바꾸고 B가 넘겨도, 작업한 A는 통과시킬 수 없다.
+  mine = await changed(await patch(t.carol, mine, { ownerId: other.user.publicId }));
+  mine = await toGate(other, mine);
+  await expectGateRefused(t.ai, mine);
+  await expectGateRefused(other, mine);
+
+  // 수정 요청의 승인으로도 책임자를 넘기지 못한다. 승인은 승인하는 AI의 권한으로 반영된다.
+  let third = await createTask(t.carol, t.project, { title: 'A가 맡은 셋째 업무', ownerId: t.ai.user.publicId });
+  third = await changed(await patch(t.ai, third, { status: 'active' }));
+  const request = await askChange(t.dave, third, { ownerId: other.user.publicId });
+  const approved = await decide(t.ai, request, 'approve');
+  await expectError(approved, 400, 'invalid_request');
+  expect((await approved.json()).message).toBe('task.owner_locked');
+  expect((await detail(t.ai, third.id)).owner?.id).toBe(t.ai.user.publicId);
+
+  // 허용: B가 만들고 맡고 넘긴 업무는 손댄 적 없는 A가 통과시킨다. 한 번 되돌린 뒤 다시 온 것도 통과시킨다.
+  let theirs = await toGate(other, await createTask(other, t.project, { title: 'B의 업무', ownerId: other.user.publicId }));
+  expect((await detail(t.ai, theirs.id)).canAdvance).toBe(true);
+  theirs = await changed(await patch(t.ai, theirs, { step: 'back' }));
+  theirs = await toGate(other, theirs);
+  expect((await detail(t.ai, theirs.id)).canAdvance).toBe(true);
+  expect((await decisions(t.ai)).review.items.map((item) => item.id)).toContain(theirs.id);
+  theirs = await changed(await patch(t.ai, theirs, { step: 'next' }));
+  expect([theirs.status, theirs.history[0]!.byKind]).toEqual(['done', 'agent']);
+});
+
+test('사람이 할 일 상태에서 책임자를 바꿔 준 업무도, 전에 맡아 손댄 AI 팀원은 통과시킬 수 없다', async () => {
+  const t = await team();
+  // AI가 맡아 결과를 적은 뒤(시작 전) 사람이 책임자를 가져가 시작하고 넘긴다.
+  let task = await createTask(t.carol, t.project, { title: '전에 AI가 맡았던 업무', ownerId: t.ai.user.publicId, result: '' });
+  task = await changed(await patch(t.ai, task, { result: 'AI가 미리 적은 결과' }));
+  task = await changed(await patch(t.carol, task, { ownerId: t.carol.user.publicId }));
+  task = await toGate(t.carol, task);
+  await expectGateRefused(t.ai, task);
+  // 손댄 적 없는 AI가 만든 사람도 책임자도 아닌 하위 업무는 통과시킬 수 있다.
+  const child = await toGate(t.carol, await createTask(t.carol, t.project, { title: '사람의 하위 업무', parentId: task.id, ownerId: t.carol.user.publicId }));
+  expect((await detail(t.ai, child.id)).canAdvance).toBe(true);
+  // AI가 만든 하위 업무는 사람이 맡아 넘겨도 통과시킬 수 없다.
+  const own = await createTask(t.ai, t.project, { title: 'AI가 만든 업무' });
+  const made = await toGate(t.carol, await changed(await patch(t.bob, await createTask(t.ai, t.project, { title: 'AI가 만든 하위 업무', parentId: own.id }), { ownerId: t.carol.user.publicId })));
+  await expectGateRefused(t.ai, made);
 });
 
 test('AI 팀원은 자기가 리뷰로 넘긴 남의 업무도 통과시킬 수 없다', async () => {

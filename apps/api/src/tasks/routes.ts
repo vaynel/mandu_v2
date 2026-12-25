@@ -109,7 +109,7 @@ const detailProperties = {
     items: {
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'state', 'note', 'changes', 'createdAt', 'ownerName', 'requestedBy', 'decidedBy', 'decidedByKind', 'decisionNote', 'decidedAt', 'canDecide', 'canReject', 'canCancel'],
+      required: ['id', 'state', 'note', 'changes', 'createdAt', 'ownerName', 'ownerKind', 'requestedBy', 'decidedBy', 'decidedByKind', 'decisionNote', 'decidedAt', 'canDecide', 'canReject', 'canCancel'],
       properties: {
         id: { type: 'string' },
         state: { enum: ['open', 'approved', 'rejected', 'canceled'] },
@@ -117,6 +117,7 @@ const detailProperties = {
         changes: { type: 'object', additionalProperties: true },
         createdAt: { type: 'string' },
         ownerName: nullable({ type: 'string' }),
+        ownerKind: nullable(kindSchema),
         requestedBy: nullable(person),
         decidedBy: nullable({ type: 'string' }),
         decidedByKind: nullable(kindSchema),

@@ -139,6 +139,8 @@ export interface ChangeRequest {
   changes: Record<string, unknown>;
   createdAt: string;
   ownerName: string | null;
+  /** 책임자로 제안한 계정의 종류. */
+  ownerKind: Kind | null;
   requestedBy: Person | null;
   decidedBy: string | null;
   decidedByKind: Kind | null;

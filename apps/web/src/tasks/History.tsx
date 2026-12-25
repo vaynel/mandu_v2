@@ -107,7 +107,7 @@ export function ChangeRequests({
   const open = task.changeRequests.filter((item) => item.state === 'open').length;
   /** 지금 업무의 값. 제안과 나란히 보여 준다. */
   const current = (field: string): unknown => {
-    if (field === 'ownerId') return task.owner?.displayName ?? null;
+    if (field === 'ownerId') return task.owner === null ? null : personName(task.owner.displayName, task.owner.kind);
     return (task as unknown as Record<string, unknown>)[field];
   };
 
@@ -133,7 +133,7 @@ export function ChangeRequests({
                     key={field}
                     label={t(FIELD[field] ?? 'history.field.other')}
                     from={request.state === 'open' ? text(field, current(field)) : undefined}
-                    to={text(field, field === 'ownerId' ? (value === null ? null : (request.ownerName ?? value)) : value)}
+                    to={text(field, field === 'ownerId' ? (value === null ? null : request.ownerName === null ? value : personName(request.ownerName, request.ownerKind)) : value)}
                     toLabel={t('history.to')}
                     long={field === 'goal' || field === 'criteria'}
                   />
