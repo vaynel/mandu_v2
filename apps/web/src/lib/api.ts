@@ -128,6 +128,8 @@ export interface TaskRevision {
   /** 수정 요청을 승인해 반영한 변경이면 그 요청을 올린 사람. */
   requestedBy: string | null;
   requestedByKind: Kind | null;
+  /** AI 팀원이 한 변경이면 그 요청을 보낸 서버의 이름. 사람이 브라우저로 한 변경은 null. */
+  device: string | null;
   changes: Record<string, { from: unknown; to: unknown }>;
 }
 
@@ -244,6 +246,49 @@ export interface TaskChanges {
   before?: string | null;
 }
 
+/** AI 팀원이 붙은 서버. 서버는 "이 OS 계정에서 이 AI로 접속하는 설치 하나"다. */
+export interface AgentDevice {
+  id: string;
+  /** 책임지는 사람이 정한 이름. */
+  name: string;
+  /** 서버가 스스로 알려 준 호스트 이름과 명령의 버전. 믿는 값이 아니라 보여 주기만 한다. */
+  reportedHost: string;
+  clientVersion: string;
+  createdAt: string;
+  lastSeenAt: string;
+  disconnectedAt: string | null;
+  /** live: 쓸 수 있는 토큰이 있음. expired: 끊지는 않았지만 토큰이 끝남(다시 붙여야 함). disconnected: 끊음. */
+  state: 'live' | 'expired' | 'disconnected';
+  tokenExpiresAt: string | null;
+}
+
+/** 아직 쓰지 않은 등록 코드. 원문은 만든 응답에만 한 번 있고 여기에는 없다. */
+export interface OpenEnrollment {
+  id: string;
+  deviceName: string;
+  /** 다시 붙이는 코드이면 그 서버. 새 서버의 코드이면 null. */
+  deviceId: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** 내가 책임지는 AI 팀원. */
+export interface MyAgent {
+  id: string;
+  displayName: string;
+  disabled: boolean;
+  devices: AgentDevice[];
+  enrollments: OpenEnrollment[];
+}
+
+/** 방금 만든 등록 코드. code는 이 응답에만 있다. 상태에 오래 두지 않고, 주소나 저장소에 넣지 않는다. */
+export interface IssuedEnrollment {
+  id: string;
+  deviceName: string;
+  expiresAt: string;
+  code?: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -347,6 +392,14 @@ export const api = {
     write<{ task: TaskDetail }>(`${task(target.id)}/cancel`, { reason }, target.version).then((body) => body.task),
   reopenTask: (target: { id: string; version: number }, reason: string) =>
     write<{ task: TaskDetail }>(`${task(target.id)}/reopen`, { reason }, target.version).then((body) => body.task),
+
+  /** 내가 책임지는 AI 팀원과 그 서버, 열린 등록 코드. 책임지는 AI가 없으면 빈 목록이다. */
+  agents: () => request<{ agents: MyAgent[] }>('/api/v1/agents').then((body) => body.agents),
+  /** 서버를 붙이는 일회용 등록 코드를 만든다. 새 서버면 name을, 붙어 있는 서버를 다시 붙이면 deviceId를 준다. */
+  createEnrollment: (agentId: string, target: { name: string } | { deviceId: string }) =>
+    write<{ enrollment: IssuedEnrollment }>(`/api/v1/agents/${encodeURIComponent(agentId)}/enrollments`, target).then((body) => body.enrollment),
+  cancelEnrollment: (enrollmentId: string) => write<object>(`/api/v1/enrollments/${encodeURIComponent(enrollmentId)}/cancel`),
+  disconnectDevice: (deviceId: string) => write<object>(`/api/v1/devices/${encodeURIComponent(deviceId)}/disconnect`),
 
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
   /** 위쪽 줄에 보일 개수: 내가 처리할 리뷰와 수정 요청의 합. */

@@ -52,6 +52,14 @@ export function History({ history }: { history: TaskRevision[] }) {
   const { t, date } = useI18n();
   const personName = usePersonName();
   const text = useValueText();
+  // 이름 옆의 덧붙임: AI 팀원이 어느 서버에서 했는지, 누구의 요청을 승인한 것인지. 서버 이름은 사람이 정한 글이라 글로만 보인다.
+  const extra = (item: TaskRevision) => {
+    const parts = [
+      item.device === null || item.device === undefined ? null : t('history.onDevice', { name: item.device }),
+      item.requestedBy === null ? null : t('history.requestedBy', { name: personName(item.requestedBy, item.requestedByKind) }),
+    ].filter((part) => part !== null);
+    return parts.length === 0 ? null : parts.join(', ');
+  };
   return (
     <Panel id="task-history-title" title={t('history.title')} note={t('history.count', { count: history.length })} flush>
       {history.length === 0 ? (
@@ -64,7 +72,7 @@ export function History({ history }: { history: TaskRevision[] }) {
               tag={<Tag>{t('history.version', { version: item.version })}</Tag>}
               who={item.by ?? t('history.system')}
               kind={shapeOf(item.byKind)}
-              extra={item.requestedBy === null ? null : t('history.requestedBy', { name: personName(item.requestedBy, item.requestedByKind) })}
+              extra={extra(item)}
               at={item.at}
               time={date(item.at)}
             >

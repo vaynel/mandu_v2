@@ -82,6 +82,8 @@ export interface StepMove {
   by: string | null;
   /** 넘긴 쪽이 사람인지 AI 팀원인지. */
   byKind: Kind | null;
+  /** AI 팀원이 넘겼으면 그 요청을 보낸 서버의 이름. */
+  device: string | null;
   at: string;
   version: number;
   /** 옮겨 간 단계. 완료했거나 시작 전으로 돌아갔으면 null. */
@@ -114,7 +116,7 @@ export function stepRecords(steps: Step[], history: TaskRevision[]): StepRecord[
       // 마지막 단계를 넘겨 완료하면 단계는 그대로이고 상태만 완료로 바뀐다. 마지막 단계를 넘긴 기록이다.
       const last = steps.length - 1;
       if (revision.changes.status?.to === 'done' && last >= 0) {
-        records[last]!.moves.push({ kind: steps[last]!.shape === 'gate' ? 'pass' : 'next', by: revision.by, byKind: revision.byKind, at: revision.at, version: revision.version, to: null });
+        records[last]!.moves.push({ kind: steps[last]!.shape === 'gate' ? 'pass' : 'next', by: revision.by, byKind: revision.byKind, device: revision.device ?? null, at: revision.at, version: revision.version, to: null });
       }
       continue;
     }
@@ -127,7 +129,7 @@ export function stepRecords(steps: Step[], history: TaskRevision[]): StepRecord[
     if (fromIndex === undefined || (to !== null && toIndex === undefined)) continue;
     const forward = to === null ? revision.changes.status?.to === 'done' : toIndex! > fromIndex;
     const kind = to === null && !forward ? 'reset' : !forward ? 'back' : steps[fromIndex]!.shape === 'gate' ? 'pass' : 'next';
-    records[fromIndex]!.moves.push({ kind, by: revision.by, byKind: revision.byKind, at: revision.at, version: revision.version, to });
+    records[fromIndex]!.moves.push({ kind, by: revision.by, byKind: revision.byKind, device: revision.device ?? null, at: revision.at, version: revision.version, to });
   }
   return records;
 }
