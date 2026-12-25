@@ -105,21 +105,33 @@ export function createClient(config: Config, options: ClientOptions = {}): Mandu
     if (url.origin !== config.origin || !url.pathname.startsWith('/worker/v1/')) throw new Error('Only worker paths can be requested');
     for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
     // 토큰은 요청마다 다시 읽는다. 파일이 잘못됐으면 여기서 ConfigError로 끝나고 요청을 보내지 않는다.
-    const token = await tokenOf(config.tokenFile);
+    let token = await tokenOf(config.tokenFile);
     const timeout = AbortSignal.timeout(timeoutMs);
-    let response: Response;
-    try {
-      response = await send(url, {
-        method,
-        headers: { accept: 'application/json', ...headers, authorization: `Bearer ${token}` },
-        ...(body === undefined ? {} : { body }),
-        // 다른 주소로 넘기는 응답을 따라가지 않는다. 토큰이 정한 주소 밖으로 나가지 않게 한다.
-        redirect: 'error',
-        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-      });
-    } catch {
-      // 연결 실패, 시간 초과, 취소. 원인 글에는 주소가 들어 있을 수 있어 싣지 않는다.
-      throw new ManduApiError(0, 'unreachable', null, null, true);
+    const attempt = async (): Promise<Response> => {
+      try {
+        return await send(url, {
+          method,
+          headers: { accept: 'application/json', ...headers, authorization: `Bearer ${token}` },
+          ...(body === undefined ? {} : { body }),
+          // 다른 주소로 넘기는 응답을 따라가지 않는다. 토큰이 정한 주소 밖으로 나가지 않게 한다.
+          redirect: 'error',
+          signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+        });
+      } catch {
+        // 연결 실패, 시간 초과, 취소. 원인 글에는 주소가 들어 있을 수 있어 싣지 않는다.
+        throw new ManduApiError(0, 'unreachable', null, null, true);
+      }
+    };
+    let response = await attempt();
+    if (response.status === 401) {
+      // 이 서버의 다른 프로세스가 그사이 토큰을 교체했을 수 있다(옛 토큰은 다음 토큰을 처음 쓴 순간 끝난다).
+      // 파일을 다시 읽어 토큰이 바뀌었으면 새 토큰으로 한 번만 다시 보낸다. 같은 본문과 같은 요청 번호라 두 번 처리되지 않는다.
+      const latest = await tokenOf(config.tokenFile).catch(() => token);
+      if (latest !== token) {
+        await response.body?.cancel().catch(() => undefined);
+        token = latest;
+        response = await attempt();
+      }
     }
     let parsed: unknown;
     try {
