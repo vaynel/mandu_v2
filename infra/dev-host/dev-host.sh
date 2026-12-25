@@ -15,6 +15,21 @@
 #   infra/dev-host/dev-host.sh agent-token revoke <이름> [토큰 번호]   토큰 하나, 또는 그 계정의 토큰 전부를 회수
 #   infra/dev-host/dev-host.sh agent-token check <이름>           토큰 파일로 워커 주소가 인증되는지 확인(API에 직접, 그리고 도메인을 거쳐)
 #       이름은 agent-session 에 준 이름이나 AI 계정 코드. 토큰 파일은 ~/.config/mandu-dev-host/agent-<이름>.token
+#   infra/dev-host/dev-host.sh mcp <이름>                         AI 도구에 MCP 업무 도구(mandu mcp)를 등록하는 명령을 보여 준다(실행하지 않는다)
+#
+# MCP 업무 도구의 등록(Claude Code). AI 팀원은 이 도구로만 Mandu의 업무를 읽고 쓴다. DB 함수나 DB를 직접 다루지 않는다.
+#   1. npm run build -w @mandu/worker             apps/worker/dist/cli.js 를 만든다
+#   2. dev-host.sh agent-token issue <이름>        토큰 파일을 만든다(값은 화면에 나오지 않는다)
+#   3. dev-host.sh mcp <이름>                      아래 모양의 명령을 이 서버의 경로로 채워 보여 준다. 저장소 폴더에서 실행한다
+#        claude mcp add --scope local mandu \
+#          -e MANDU_URL=https://<Mandu 주소> -e MANDU_TOKEN_FILE=<토큰 파일의 절대 경로> \
+#          -- <node 의 절대 경로> <저장소>/apps/worker/dist/cli.js mcp
+#   4. claude mcp list 로 연결을 확인한다. 도구는 mcp__mandu__mandu_whoami 처럼 보인다
+#   설정 파일로 등록할 때의 모양(.mcp.json 이나 ~/.claude.json 의 mcpServers). 경로가 사람마다 달라 저장소에는 넣지 않는다:
+#        { "mcpServers": { "mandu": { "command": "<node 의 절대 경로>", "args": ["<저장소>/apps/worker/dist/cli.js", "mcp"],
+#            "env": { "MANDU_URL": "https://<Mandu 주소>", "MANDU_TOKEN_FILE": "<토큰 파일의 절대 경로>" } } } }
+#   명령과 설정에는 토큰 파일의 경로만 적는다. 토큰의 값은 어디에도 적지 않는다(프로세스 목록과 설정 파일에 남는다).
+#   mandu mcp 는 주소가 https 가 아니거나 토큰 파일의 권한이 600 이 아니면 시작하지 않는다.
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
 # ~/.config/mandu-dev-host/site.env 에서 읽는다. 비밀값도 그 폴더에만 둔다.
@@ -256,6 +271,7 @@ cmd_agent_token() {
       # 이 서버에는 계정마다 토큰 파일이 하나뿐이다. 새 토큰을 파일에 쓴 뒤 전에 쓰던 토큰을 모두 회수한다(--replace).
       if [ -n "${3:-}" ]; then admin agent token issue "$name" --out "$file" --replace --note "$3"; else admin agent token issue "$name" --out "$file" --replace; fi
       echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 전에 쓰던 토큰은 회수했습니다."
+      echo "이미 등록한 MCP 는 다시 등록하지 않아도 됩니다(호출마다 이 파일을 다시 읽습니다). 처음이면: dev-host.sh mcp $name"
       ;;
     list) if [ -n "$name" ]; then admin agent token list "$name"; else admin agent token list; fi ;;
     revoke) if [ -n "${3:-}" ]; then admin agent token revoke "$name" "$3"; else admin agent token revoke "$name"; fi ;;
@@ -278,8 +294,27 @@ cmd_agent_token() {
   esac
 }
 
+# MCP 업무 도구(mandu mcp)를 Claude Code 에 등록하는 명령을 보여 준다. 등록을 대신 하지 않고, 토큰 파일을 읽지도 않는다.
+# 명령에는 토큰 파일의 경로만 들어간다. node 는 저장소의 .nvmrc 에 맞는 것의 절대 경로를 적는다(AI 도구가 띄울 때의 PATH 와 무관하게).
+cmd_mcp() {
+  local name=${1:-}
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: mcp claude"
+  load_site
+  use_project_node
+  local file="$CONFIG/agent-$name.token" cli="$REPO/apps/worker/dist/cli.js"
+  [ -f "$file" ] || echo "아직 $file 이 없습니다. 먼저 agent-token issue $name 을 실행하세요." >&2
+  [ -f "$cli" ] || echo "아직 $cli 이 없습니다. 저장소에서 npm run build -w @mandu/worker 를 실행하세요." >&2
+  echo "저장소 폴더($REPO)에서 아래 명령을 실행하세요:"
+  echo
+  # 경로에 공백이 있어도 붙여 넣은 명령이 깨지지 않게 따옴표를 붙여 적는다.
+  printf 'claude mcp add --scope local mandu -e MANDU_URL=https://%s -e MANDU_TOKEN_FILE=%q -- %q %q mcp\n' "$MANDU_HOST" "$file" "$(command -v node)" "$cli"
+  echo
+  echo "확인: claude mcp list   지우기: claude mcp remove mandu"
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
+  mcp) shift; cmd_mcp "$@" ;;
   agent-session) shift; cmd_agent_session "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
   accounts) admin accounts ;;
@@ -288,5 +323,5 @@ case "${1:-}" in
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { AGENT_TOKEN_PREFIX, createPool, issueAgentToken, listAgentTokens, newAgentToken, type Pool, revokeAgentTokens, runTokenCommand, setAccountRights, setAgentManager, type Transaction, UsageError, withScope } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
-import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, write } from './http.js';
 
 /* AI 팀원 토큰과 워커 주소(/worker/v1), 읽기만 되는 AI의 브라우저 세션.
@@ -476,6 +476,32 @@ test('토큰으로 업무를 등록하고 시작하고 결과를 적고 그림�
   // 이력에는 AI가 한 일이 AI의 것으로 남는다.
   const seen = await taskOf(await t.carol.context.get(`/api/v1/tasks/${task.id}`));
   expect(seen.history.filter((item) => item.byKind === 'agent').length).toBeGreaterThanOrEqual(4);
+
+  // 다시 넘긴 리뷰를 사람이 통과시켜 완료되면, 단계의 자리가 그대로여도 통과로 나온다(마지막 판단 단계).
+  task = await taskOf(await patchByAgent(t.ai, seen, { step: 'next' }));
+  expect(atGate(task)).toBe(true);
+  expect((await taskOf(await patchByHuman(t.carol, task, { step: 'next' }))).status).toBe('done');
+  waiting = (await (await t.ai.worker.get('/worker/v1/waiting')).json()).waiting;
+  expect(waiting.reviewed!.total).toBe(2);
+  expect(waiting.reviewed!.items[0]).toEqual(
+    expect.objectContaining({ outcome: 'passed', step: expect.objectContaining({ key: task.steps[task.stepPosition! - 1]!.key }), by: expect.objectContaining({ id: t.carol.user.publicId }) }),
+  );
+
+  // 내가 만들지도 맡지도 않은 업무의 마지막 판단 통과는 나오지 않는다.
+  const others = await toGateByHuman(t.carol, await createByHuman(t.carol, t.project, { title: '캐럴의 업무', ownerId: t.carol.user.publicId }));
+  expect((await taskOf(await patchByHuman(t.lead, others, { step: 'next' }))).status).toBe('done');
+  waiting = (await (await t.ai.worker.get('/worker/v1/waiting')).json()).waiting;
+  expect(waiting.reviewed!.total).toBe(2);
+  expect(JSON.stringify(waiting.reviewed)).not.toContain(others.id);
+  // 같은 프로젝트의 다른 AI 팀원에게도 내 업무의 통과가 나오지 않는다.
+  const other = await agent('다른 AI', t.lead);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, other.user.id]);
+  const theirs = (await (await other.worker.get('/worker/v1/waiting')).json()).waiting as typeof waiting;
+  expect(theirs.reviewed!.total).toBe(0);
+  // 구성원에서 제외되면 그 프로젝트의 것은 나오지 않는다(요청 자체가 거절되지 않고 빈 목록이다).
+  await removeMember(owner, t.project.id, t.ai.user.id);
+  waiting = (await (await t.ai.worker.get('/worker/v1/waiting')).json()).waiting;
+  expect([waiting.reviewed!.total, waiting.submitted!.total, waiting.answered!.total]).toEqual([0, 0, 0]);
 });
 
 test('토큰으로 남의 업무에 수정을 요청하고 거두며, 남의 일반 리뷰를 통과시키고, 자기 업무에 온 요청을 승인한다. 반려와 사람의 결정은 워커 주소에 없다', async () => {
