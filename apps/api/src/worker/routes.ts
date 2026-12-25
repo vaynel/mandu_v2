@@ -1,7 +1,7 @@
-import { type Pool, type Transaction, withScope } from '@mandu/db';
+import { enrollmentCodeHash, parseTokenHash, type Pool, redeemAgentEnrollment, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DECISION_LIMIT, decisionGroupSchema } from '../decisions/routes.js';
-import { rateLimited } from '../errors.js';
+import { forbidden, rateLimited, unauthenticated } from '../errors.js';
 import { type Outcome, runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { kindSchema, myProjects, personSchema as person, projectParams, projectSummarySchema, wrap } from '../projects/routes.js';
 import { MAX_FILE_BYTES } from '../tasks/files.js';
@@ -24,6 +24,8 @@ import { agentOf, authenticateAgent } from './auth.js';
 
 /* 워커 주소(/worker/v1). AI 팀원이 토큰으로 쓰는 업무 경로다. `mandu mcp`의 도구가 이 경로를 부른다.
    - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
+   - 하나만 예외다. 새 서버를 붙이는 등록 경로(POST /worker/v1/enrollments)는 아직 토큰이 없어 일회용 등록 코드로 인증한다.
+     이 경로는 토큰 범위 밖의 따로 둔 범위에 혼자 등록한다(registerEnrollmentRoute). 코드를 만드는 경로는 워커 주소에 없다(사람의 세션으로만 만든다).
    - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
    - 허용 여부는 /api/v1과 같은 DB 함수가 판단한다. 여기서는 형식을 확인해 넘길 뿐이고 역할을 비교하지 않는다.
    - 사람이 적은 글(제목, 목표, 결과, 요청의 글)은 그대로 준다. 자료임을 표시해 모델에 넘기는 것은 MCP 쪽이 한다. */
@@ -32,6 +34,8 @@ declare module 'fastify' {
   interface FastifyContextConfig {
     /** 토큰으로만 인증하는 경로(워커 주소). 이 표시가 있는 경로만 출처 확인에서 빠진다. 쿠키를 읽는 경로에는 붙이지 않는다. */
     tokenAuth?: boolean;
+    /** 일회용 등록 코드로만 인증하는 경로(등록 경로 하나). 쿠키와 토큰을 읽지 않는다. Origin 헤더가 있으면 거절한다. */
+    codeAuth?: boolean;
   }
 }
 
@@ -56,6 +60,85 @@ const accountSchema = {
     managedBy: nullable({ type: 'object', additionalProperties: false, required: ['displayName'], properties: { displayName: { type: 'string' } } }),
   },
 } as const;
+
+// 이 토큰이 묶인 서버. 번호와 책임지는 사람이 정한 이름만 싣는다.
+const deviceRef = { type: 'object', additionalProperties: false, required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } } as const;
+
+/** 등록 경로의 주소. 따로 둔 범위에는 이 경로 하나만 등록할 수 있다. */
+const ENROLL_PATH = '/worker/v1/enrollments';
+// 서버가 스스로 알려 주는 호스트 이름과 명령의 버전. 보여 주는 데만 쓰는 값이다. 제어 문자는 받지 않는다.
+const enrollBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['code', 'tokenHash'],
+  properties: {
+    code: { type: 'string', pattern: '^mandu_enr_[A-Za-z0-9_-]{43}$' },
+    // 그 서버가 만든 토큰의 SHA-256 지문(base64url). 토큰의 원문은 받지 않는다.
+    tokenHash: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' },
+    host: { type: 'string', maxLength: 100, pattern: '^[^\\u0000-\\u001f\\u007f]*$' },
+    clientVersion: { type: 'string', maxLength: 40, pattern: '^[0-9A-Za-z.+-]*$' },
+  },
+} as const;
+const enrolledSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['device', 'account', 'expiresAt'],
+  properties: {
+    device: deviceRef,
+    account: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'displayName', 'managedBy'],
+      properties: {
+        id: { type: 'string' },
+        displayName: { type: 'string' },
+        managedBy: { type: 'object', additionalProperties: false, required: ['displayName'], properties: { displayName: { type: 'string' } } },
+      },
+    },
+    // 새 토큰이 끝나는 때.
+    expiresAt: { type: 'string' },
+  },
+} as const;
+
+/**
+ * 등록 경로. 새 서버의 `mandu enroll`이 일회용 등록 코드와 그 서버가 만든 토큰의 지문을 보내 서버 행과 토큰 행을 얻는다.
+ * - 토큰 범위(registerWorkerRoutes) 밖의 따로 둔 범위다. 이 범위에는 이 경로 하나만 등록할 수 있다.
+ * - 쿠키와 Authorization 헤더를 읽지 않는다. 브라우저가 부를 경로가 아니므로 Origin 헤더가 있으면 거절한다(app.ts).
+ * - 인증 전의 경로라 보낸 주소로 요청 수를 세고 낮게 둔다. 코드는 256비트라 맞힐 수 없지만 DB 조회를 퍼붓지 못하게 한다.
+ * - 사용자 범위가 없어 runOperation을 쓰지 않는다. 코드와 토큰 지문의 짝이 재전송 처리를 대신한다(같은 짝이 다시 오면 같은 결과).
+ * - 실패는 사유를 가리지 않고 같은 401이다. 응답에 코드, 토큰, 지문을 싣지 않는다.
+ */
+export async function registerEnrollmentRoute(app: FastifyInstance, deps: { config: TaskRouteDeps['config']; pool: Pool }): Promise<void> {
+  const { config, pool } = deps;
+  await app.register(async (enroll) => {
+    enroll.addHook('onRoute', (route) => {
+      if (route.url !== ENROLL_PATH || route.method !== 'POST') throw new Error(`Only POST ${ENROLL_PATH} can be registered in the enrollment scope: ${route.url}`);
+      route.config = { ...route.config, codeAuth: true };
+    });
+    enroll.post<{ Body: { code: string; tokenHash: string; host?: string; clientVersion?: string } }>(
+      ENROLL_PATH,
+      {
+        config: { rateLimit: { max: config.rateLimit.enrollPerMinute, timeWindow: 60_000 } },
+        schema: { querystring: noQuery, body: enrollBody, response: { 201: enrolledSchema } },
+      },
+      async (request, reply) => {
+        const { code, tokenHash, host, clientVersion } = request.body;
+        const codeHash = enrollmentCodeHash(code);
+        const hash = parseTokenHash(tokenHash);
+        const enrolled = codeHash === null || hash === null ? null : await redeemAgentEnrollment(pool, codeHash, hash, host ?? '', clientVersion ?? '');
+        if (enrolled === null) throw unauthenticated();
+        // 누구의 어느 서버가 붙었는지 남긴다. 공개 id만 적고 코드, 토큰, 지문, 이름은 적지 않는다.
+        request.log = request.log.child({ user: enrolled.accountId, device: enrolled.deviceId, via: 'enrollment-code' });
+        request.log.info({ security: 'enrolled' }, 'device enrolled');
+        return reply.code(201).send({
+          device: { id: enrolled.deviceId, name: enrolled.deviceName },
+          account: { id: enrolled.accountId, displayName: enrolled.displayName, managedBy: { displayName: enrolled.managerName } },
+          expiresAt: enrolled.expiresAt.toISOString(),
+        });
+      },
+    );
+  });
+}
 
 // 쪽을 나눈 업무 목록. 전체 건수와 다음 쪽의 시작을 함께 알린다.
 const taskPageSchema = {
@@ -161,21 +244,57 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       return payload;
     });
 
-    const read = <T>(request: FastifyRequest, run: (tx: Transaction) => Promise<T>): Promise<T> =>
-      withScope(pool, { userId: agentOf(request).id, channel: 'worker' }, run);
+    // 범위에 거는 계정과 서버는 토큰 인증이 찾은 값뿐이다. 요청의 주소나 본문에서 온 값을 쓰지 않는다.
+    const who = (request: FastifyRequest) => {
+      const agent = agentOf(request);
+      return { userId: agent.id, deviceId: agent.deviceId, channel: 'worker' as const };
+    };
+    const read = <T>(request: FastifyRequest, run: (tx: Transaction) => Promise<T>): Promise<T> => withScope(pool, who(request), run);
 
     /**
      * 워커 주소의 모든 쓰기가 지나는 한 곳. /api/v1과 같은 쓰기 규약(요청 번호, 예상 버전, 재전송 처리)을 쓴다.
      * 실행권과 업무 연결의 확인은 아직 없다. 넣을 때 여기에 넣는다. 지금은 업무 버전의 대조(version_conflict)가 그 자리를 대신한다.
      */
     const write = <P>(request: FastifyRequest, action: string, target: unknown, body: WriteBody<P>, run: (tx: Transaction) => Promise<Outcome>): Promise<Outcome> =>
-      withScope(pool, { userId: agentOf(request).id, access: 'write', channel: 'worker' }, (tx) => runOperation(tx, body.update, action, target, body.params, () => run(tx)));
+      withScope(pool, { ...who(request), access: 'write' }, (tx) => runOperation(tx, body.update, action, target, body.params, () => run(tx)));
 
-    // 내 계정과 이 계정을 책임지는 사람.
-    worker.get('/worker/v1/me', { schema: { querystring: noQuery, response: { 200: wrap('account', accountSchema) } } }, async (request) => {
-      const account = await read(request, async (tx) => (await tx.query<{ account: unknown }>('select mandu.my_account() as account')).rows[0]!.account);
-      return { account };
-    });
+    // 내 계정과 이 계정을 책임지는 사람, 그리고 이 토큰이 묶인 서버.
+    worker.get(
+      '/worker/v1/me',
+      {
+        schema: {
+          querystring: noQuery,
+          response: { 200: { type: 'object', additionalProperties: false, required: ['account', 'device'], properties: { account: accountSchema, device: deviceRef } } },
+        },
+      },
+      async (request) => {
+        const agent = agentOf(request);
+        const account = await read(request, async (tx) => (await tx.query<{ account: unknown }>('select mandu.my_account() as account')).rows[0]!.account);
+        return { account, device: { id: agent.devicePublicId, name: agent.deviceName } };
+      },
+    );
+
+    // 이 토큰이 묶인 서버와 토큰이 끝나는 때. `mandu status`가 보여 준다. 인증이 방금 DB에서 읽은 값이라 다시 조회하지 않는다.
+    worker.get(
+      '/worker/v1/device',
+      {
+        schema: {
+          querystring: noQuery,
+          response: {
+            200: wrap('device', {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'name', 'tokenExpiresAt'],
+              properties: { id: { type: 'string' }, name: { type: 'string' }, tokenExpiresAt: { type: 'string' } },
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const agent = agentOf(request);
+        return { device: { id: agent.devicePublicId, name: agent.deviceName, tokenExpiresAt: agent.tokenExpiresAt.toISOString() } };
+      },
+    );
 
     // 내가 구성원인 프로젝트.
     worker.get('/worker/v1/projects', { schema: { querystring: noQuery, response: { 200: wrap('projects', { type: 'array', items: projectSummarySchema }) } } }, async (request) => {
@@ -367,7 +486,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         '/worker/v1/tasks/:task/files',
         { bodyLimit: MAX_FILE_BYTES, schema: { ...uploadSchema, response: { 201: wrap('task', detailSchema) } } },
         async (request, reply) => {
-          const detail = await attachTaskFile(pool, store, request, { userId: agentOf(request).id, channel: 'worker' });
+          const detail = await attachTaskFile(pool, store, request, who(request));
           return reply.code(201).send({ task: shorten(detail) });
         },
       );

@@ -387,9 +387,9 @@ describe('그림 붙이기', () => {
 });
 
 describe('오류 변환', () => {
-  it('서버의 거절을 고정된 낱말과 한국어 한 줄로 돌려주고, 401은 재발급을 안내한다', async () => {
+  it('서버의 거절을 고정된 낱말과 한국어 한 줄로 돌려주고, 401은 서버를 다시 붙이라고 안내한다', async () => {
     const cases: Array<[ManduApiError, string[]]> = [
-      [new ManduApiError(401, 'unauthenticated'), ['unauthenticated', '토큰이 끝났거나 회수', '운영자가 다시 발급']],
+      [new ManduApiError(401, 'unauthenticated'), ['unauthenticated', '토큰이 끝났거나 회수', '이 서버가 끊겼습니다', 'mandu enroll']],
       [new ManduApiError(403, 'forbidden'), ['forbidden', '권한 밖', 'mandu_request_change']],
       [new ManduApiError(409, 'version_conflict'), ['version_conflict', 'mandu_get_context', '판단']],
       [new ManduApiError(400, 'invalid_request', 'session.read_only'), ['session.read_only', '읽기만']],

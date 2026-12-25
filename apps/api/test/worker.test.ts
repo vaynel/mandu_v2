@@ -1,12 +1,15 @@
 import { parseMessage } from '@mandu/contracts';
-import { newAgentToken, type Pool } from '@mandu/db';
+import { newAgentToken, newEnrollmentCode, type Pool } from '@mandu/db';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { Oidc } from '../src/auth/oidc.js';
 import { loadConfig } from '../src/config.js';
 import type { FileStore } from '../src/tasks/files.js';
-import { AGENT_PUBLIC_ID, dbError, fakePool, SESSION_COOKIE } from './fake-pool.js';
+import { AGENT_PUBLIC_ID, dbError, DEVICE_PUBLIC_ID, fakePool, SESSION_COOKIE, TOKEN_EXPIRES_AT } from './fake-pool.js';
 
 /* DB 없이 확인하는 워커 주소(/worker/v1)의 공통 처리: 토큰만 받는지, 출처 확인의 예외가 그 주소에만 걸리는지,
    요청 수를 계정으로 세는지, 토큰이 기록에 남지 않는지. 그리고 AI 팀원의 브라우저 세션이 쓰기 전에 거절되는지.
@@ -56,7 +59,8 @@ describe('워커 주소의 인증', () => {
     const db = fakePool((text) => (text.includes('mandu.my_account') ? [{ account: { ...account, email: 'leak@example.com', managed_by: 7 } }] : undefined), seen);
     const response = await (await app({}, db)).inject({ method: 'GET', url: '/worker/v1/me', headers: bearer(newAgentToken()) });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ account });
+    // 토큰이 묶인 서버는 번호와 이름만 싣는다. 내부 번호는 싣지 않는다.
+    expect(response.json()).toEqual({ account, device: { id: DEVICE_PUBLIC_ID, name: 'dev-host' } });
     // 워커 주소의 요청임을 DB에 알리고 읽기 전용 트랜잭션으로 부른다.
     expect(seen).toContain('begin read only');
     expect(seen.some((text) => text.includes("set_config('mandu.channel'"))).toBe(true);
@@ -305,5 +309,354 @@ describe('AI 팀원의 브라우저 세션', () => {
     expect(response.json().message).toBe('session.read_only');
     expect(puts).toEqual([]);
     expect(seen.some((text) => text.includes('check_task_attach'))).toBe(false);
+  });
+});
+
+describe('토큰이 묶인 서버', () => {
+  /** 조회문과 넘긴 값을 함께 남기는 DB. */
+  function recordingDb(sent: Array<[string, readonly unknown[]]>): Pool {
+    return fakePool((text, params) => {
+      sent.push([text, params]);
+      if (text.includes('mandu.my_account')) return [{ account }];
+      if (text.includes('mandu.create_task')) throw dbError('MD403', 'Not found or not allowed');
+      return undefined;
+    });
+  }
+
+  it('읽기와 쓰기의 범위에 인증이 찾은 서버의 번호를 건다. 요청이 보낸 값으로는 바뀌지 않는다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const instance = await app({}, recordingDb(sent));
+    const headers = { ...bearer(newAgentToken()), 'x-mandu-device': '999', 'content-type': 'application/json' };
+    expect((await instance.inject({ method: 'GET', url: '/worker/v1/me', headers })).statusCode).toBe(200);
+    expect((await instance.inject({ method: 'POST', url: `/worker/v1/projects/${PROJECT}/tasks`, headers, payload: createBody })).statusCode).toBe(403);
+    const scopes = sent.filter(([text]) => text.includes("set_config('mandu.device_id'"));
+    expect(scopes).toHaveLength(2);
+    for (const [, params] of scopes) expect(params[2]).toBe('41');
+    // 본문에 서버를 적어 보내면 형식 오류로 거절한다(정의하지 않은 칸).
+    const forged = await instance.inject({ method: 'POST', url: `/worker/v1/projects/${PROJECT}/tasks`, headers, payload: { ...createBody, deviceId: '999' } });
+    expect(forged.statusCode).toBe(400);
+  });
+
+  it('브라우저 세션의 범위에는 서버를 걸지 않는다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const instance = await app({}, recordingDb(sent));
+    await instance.inject({ method: 'GET', url: '/api/v1/agents', headers: { cookie: SESSION_COOKIE } });
+    const scopes = sent.filter(([text]) => text.includes("set_config('mandu.device_id'"));
+    expect(scopes).toHaveLength(1);
+    expect(scopes[0]![1][2]).toBe('');
+  });
+
+  it('내 서버 조회는 서버의 번호, 이름과 토큰이 끝나는 때만 싣는다', async () => {
+    const response = await (await app()).inject({ method: 'GET', url: '/worker/v1/device', headers: bearer(newAgentToken()) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ device: { id: DEVICE_PUBLIC_ID, name: 'dev-host', tokenExpiresAt: TOKEN_EXPIRES_AT.toISOString() } });
+    expect((await (await app()).inject({ method: 'GET', url: '/worker/v1/device' })).statusCode).toBe(401);
+    expect((await (await app()).inject({ method: 'GET', url: '/worker/v1/device?x=1', headers: bearer(newAgentToken()) })).statusCode).toBe(400);
+  });
+});
+
+describe('등록 경로', () => {
+  const ENROLLED = {
+    device_id: DEVICE_PUBLIC_ID,
+    device_name: 'dev3',
+    account_id: AGENT_PUBLIC_ID,
+    display_name: '시험 AI',
+    manager_name: '책임지는 사람',
+    expires_at: TOKEN_EXPIRES_AT,
+  };
+  const tokenHashOf = (token: string) => createHash('sha256').update(token).digest('base64url');
+  const body = (code: string = newEnrollmentCode(), token: string = newAgentToken()) => ({ code, tokenHash: tokenHashOf(token), host: 'dev3.internal', clientVersion: '0.0.0+test' });
+  const enroll = (payload: unknown, headers: Record<string, string> = {}, remoteAddress = '10.1.1.1', url = '/worker/v1/enrollments') =>
+    ({ method: 'POST' as const, url, headers: { 'content-type': 'application/json', ...headers }, payload: payload as object, remoteAddress });
+
+  /** 등록 함수에 답하는 DB. 부른 조회문과 넘긴 값을 남긴다. */
+  function enrollDb(sent: Array<[string, readonly unknown[]]>, answer: 'ok' | 'none' = 'ok'): Pool {
+    return fakePool((text, params) => {
+      sent.push([text, params]);
+      return text.includes('mandu.redeem_agent_enrollment') && answer === 'ok' ? [ENROLLED] : undefined;
+    });
+  }
+
+  it('Origin 없이 코드로 받고, DB에는 코드와 토큰의 지문만 넘기며, 응답에는 서버와 계정의 정해 둔 칸만 싣는다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const code = newEnrollmentCode();
+    const token = newAgentToken();
+    const response = await (await app({}, enrollDb(sent))).inject(enroll(body(code, token)));
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({
+      device: { id: DEVICE_PUBLIC_ID, name: 'dev3' },
+      account: { id: AGENT_PUBLIC_ID, displayName: '시험 AI', managedBy: { displayName: '책임지는 사람' } },
+      expiresAt: TOKEN_EXPIRES_AT.toISOString(),
+    });
+    // 부른 것은 등록 함수 하나다. 세션도 토큰도 찾지 않는다.
+    expect(sent).toHaveLength(1);
+    const [text, params] = sent[0]!;
+    expect(text).toContain('mandu.redeem_agent_enrollment');
+    expect((params[0] as Buffer).equals(createHash('sha256').update(code).digest())).toBe(true);
+    expect((params[1] as Buffer).equals(createHash('sha256').update(token).digest())).toBe(true);
+    expect(params.slice(2)).toEqual(['dev3.internal', '0.0.0+test']);
+    expect(JSON.stringify(sent)).not.toContain(code);
+    expect(response.body).not.toMatch(/mandu_enr_|mandu_agt_|tokenHash/);
+  });
+
+  it('DB가 받지 않은 코드는 사유와 상관없이 같은 401이고, 세션 쿠키나 토큰을 함께 실어도 읽지 않는다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const instance = await app({}, enrollDb(sent, 'none'));
+    const bodies = new Set<string>();
+    for (const headers of [{}, { cookie: SESSION_COOKIE }, bearer(newAgentToken()), { cookie: SESSION_COOKIE, ...bearer(newAgentToken()) }]) {
+      const response = await instance.inject(enroll(body(), headers));
+      expect(response.statusCode).toBe(401);
+      expect(parseMessage(response.json())).toMatchObject({ kind: 'error', code: 'unauthenticated' });
+      bodies.add(response.body);
+    }
+    expect(bodies.size).toBe(1);
+    expect(sent.every(([text]) => text.includes('mandu.redeem_agent_enrollment'))).toBe(true);
+    expect(sent).toHaveLength(4);
+  });
+
+  it('Origin이 실려 오면 Mandu 화면의 출처라도 DB를 부르지 않고 403으로 거절한다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const instance = await app({}, enrollDb(sent));
+    for (const origin of ['https://evil.example', 'https://mandu.example', 'null']) {
+      expect((await instance.inject(enroll(body(), { origin }))).statusCode, origin).toBe(403);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('질의 값, 정의하지 않은 칸(계정, 서버 이름, 토큰 원문), 형식이 다른 코드와 지문은 DB를 부르지 않고 400으로 거절한다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    // 형식 오류의 요청도 주소의 한도에 들어간다. 여기서는 형식만 보려고 한도를 넉넉히 둔다.
+    const instance = await app({ MANDU_ENROLL_RATE_LIMIT_PER_MINUTE: '100' }, enrollDb(sent));
+    const good = body();
+    expect((await instance.inject(enroll(good, {}, '10.1.1.1', `/worker/v1/enrollments?code=${good.code}`))).statusCode).toBe(400);
+    for (const payload of [
+      { ...good, accountId: AGENT_PUBLIC_ID },
+      { ...good, account: 'claude' },
+      { ...good, name: 'dev9' },
+      { ...good, token: newAgentToken() },
+      { ...good, code: good.code.slice(0, -1) },
+      { ...good, code: newAgentToken() },
+      { ...good, tokenHash: createHash('sha256').update('x').digest('hex') },
+      { ...good, tokenHash: newAgentToken() },
+      { ...good, host: 'a\nb' },
+      { ...good, host: 'h'.repeat(101) },
+      { ...good, clientVersion: '1.0 beta' },
+      { code: good.code },
+      {},
+    ]) {
+      const response = await instance.inject(enroll(payload));
+      expect(response.statusCode, JSON.stringify(Object.keys(payload))).toBe(400);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('같은 주소의 요청은 분당 10회까지다. 넘으면 기다릴 시간과 함께 429이고 다른 주소는 걸리지 않는다', async () => {
+    const instance = await app({}, enrollDb([], 'none'));
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 11; attempt += 1) statuses.push((await instance.inject(enroll(body(), {}, '10.2.2.2'))).statusCode);
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 401), 429]);
+    const limited = await instance.inject(enroll(body(), {}, '10.2.2.2'));
+    expect(limited.statusCode).toBe(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expect(parseMessage(limited.json())).toMatchObject({ kind: 'error', code: 'rate_limited' });
+    expect((await instance.inject(enroll(body(), {}, '10.2.2.3'))).statusCode).toBe(401);
+    // 등록 경로의 한도는 다른 경로와 따로 센다. 같은 주소의 다른 요청은 전역 한도만 받는다.
+    expect((await instance.inject({ method: 'GET', url: '/healthz', remoteAddress: '10.2.2.2' })).statusCode).toBe(200);
+  });
+
+  it('코드, 토큰과 그 지문은 성공, 거절, 형식 오류, 요청 수 초과의 어느 기록에도 남지 않고, 붙은 계정과 서버의 공개 id가 남는다', async () => {
+    const lines: string[] = [];
+    const [code, token, wrong] = [newEnrollmentCode(), newAgentToken(), newEnrollmentCode()];
+    const ok = await app({ MANDU_LOG_LEVEL: 'info', MANDU_ENROLL_RATE_LIMIT_PER_MINUTE: '3' }, enrollDb([]), { lines });
+    expect((await ok.inject(enroll(body(code, token)))).statusCode).toBe(201);
+    expect((await ok.inject(enroll(body(code, token), {}, '10.1.1.1', `/worker/v1/enrollments?code=${code}`))).statusCode).toBe(400);
+    expect((await ok.inject(enroll({ ...body(code, token), token }))).statusCode).toBe(400);
+    expect((await ok.inject(enroll(body(code, token)))).statusCode).toBe(429);
+    const none = await app({ MANDU_LOG_LEVEL: 'info' }, enrollDb([], 'none'), { lines });
+    expect((await none.inject(enroll(body(wrong, token)))).statusCode).toBe(401);
+    const failing = await app({ MANDU_LOG_LEVEL: 'info' }, fakePool((text) => { if (text.includes('redeem')) throw new Error('db failed'); return undefined; }), { lines });
+    expect((await failing.inject(enroll(body(code, token)))).statusCode).toBe(500);
+
+    const all = lines.join('');
+    expect(all).toContain('device enrolled');
+    expect(all).toContain('request failed');
+    for (const secret of [code, wrong, token, code.slice(10), wrong.slice(10), token.slice(10), 'mandu_enr_', 'mandu_agt_']) expect(all, secret).not.toContain(secret);
+    for (const value of [code, wrong, token]) {
+      const hash = createHash('sha256').update(value).digest();
+      for (const text of [hash.toString('hex'), hash.toString('base64'), hash.toString('base64url')]) expect(all).not.toContain(text);
+    }
+    const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(parsed.filter((line) => line.security === 'enrolled').map((line) => [line.user, line.device, line.via])).toEqual([[AGENT_PUBLIC_ID, DEVICE_PUBLIC_ID, 'enrollment-code']]);
+    expect(parsed.filter((line) => line.security === 'denied').map((line) => line.reason)).toEqual(['rate_limited', 'unauthenticated']);
+  });
+});
+
+describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
+  // 워커 주소에 있는 경로의 전부. 경로를 더하거나 빼면 이 목록과 docs/09의 표를 함께 고친다.
+  const WORKER_ROUTES = [
+    'GET /worker/v1/device',
+    'GET /worker/v1/me',
+    'GET /worker/v1/projects',
+    'GET /worker/v1/projects/{project}/tasks',
+    'GET /worker/v1/tasks/{task}',
+    'GET /worker/v1/waiting',
+    'PATCH /worker/v1/tasks/{task}',
+    'POST /worker/v1/change-requests/{request}/approve',
+    'POST /worker/v1/change-requests/{request}/cancel',
+    'POST /worker/v1/enrollments',
+    'POST /worker/v1/projects/{project}/tasks',
+    'POST /worker/v1/tasks/{task}/change-requests',
+    'POST /worker/v1/tasks/{task}/files',
+  ];
+
+  async function routes(): Promise<string[]> {
+    const instance = await app({ MANDU_API_DOCS: '1', MANDU_FILES_DIR: mkdtempSync(join(tmpdir(), 'mandu-routes-')) });
+    await instance.ready();
+    const paths = (instance as unknown as { swagger(): { paths: Record<string, Record<string, unknown>> } }).swagger().paths;
+    return Object.entries(paths).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`)).sort();
+  }
+
+  it('워커 주소의 경로는 정해 둔 목록과 같다. 등록 코드를 만들거나 서버를 끊는 경로는 워커 주소에 없다', async () => {
+    const all = await routes();
+    expect(all.filter((route) => route.includes('/worker/'))).toEqual(WORKER_ROUTES);
+    // 코드를 만드는 경로, 취소, 서버 끊기는 사람의 세션으로 부르는 /api/v1에만 있다.
+    expect(all.filter((route) => /agents|enrollments|devices/.test(route))).toEqual([
+      'GET /api/v1/agents',
+      'POST /api/v1/agents/{agent}/enrollments',
+      'POST /api/v1/devices/{device}/disconnect',
+      'POST /api/v1/enrollments/{enrollment}/cancel',
+      'POST /worker/v1/enrollments',
+    ]);
+  });
+
+  it('출처 확인의 예외를 얻는 것은 토큰 범위와 등록 범위의 경로뿐이다. 그 밖의 모든 쓰기 경로는 Origin 없이 보내면 403이다', async () => {
+    const all = await routes();
+    const instance = await app({ MANDU_FILES_DIR: mkdtempSync(join(tmpdir(), 'mandu-routes-')) });
+    const uuid = '99999999-9999-4999-8999-999999999999';
+    const writes = all.filter((route) => !route.startsWith('GET '));
+    expect(writes.length).toBeGreaterThan(20);
+    const exempt: string[] = [];
+    for (const route of writes) {
+      const [method, path] = route.split(' ') as ['POST' | 'PATCH', string];
+      const url = path.replace(/\{[a-z]+\}/g, uuid);
+      const response = await instance.inject({ method, url, headers: { cookie: SESSION_COOKIE, 'content-type': 'application/json' }, payload: createBody });
+      if (response.statusCode !== 403) exempt.push(route);
+    }
+    expect(exempt).toEqual(WORKER_ROUTES.filter((route) => !route.startsWith('GET ')));
+  });
+});
+
+describe('책임지는 사람이 서버를 붙이고 끊는 경로', () => {
+  const origin = { origin: 'https://mandu.example', 'content-type': 'application/json' };
+  const ENROLLMENT = { id: '88888888-8888-4888-8888-888888888888', deviceName: 'dev3', expiresAt: '2026-12-25T00:10:00.000Z' };
+  const empty = { update: { operationId: OPERATION, expectedVersion: 0 }, params: {} };
+
+  it('로그인하지 않았으면 401이고, AI 팀원의 세션으로는 DB 함수를 부르기 전에 고정된 사유로 거절한다', async () => {
+    const instance = await app();
+    const posts: Array<[string, object]> = [
+      [`/api/v1/agents/${AGENT_PUBLIC_ID}/enrollments`, { ...empty, params: { name: 'dev3' } }],
+      [`/api/v1/enrollments/${ENROLLMENT.id}/cancel`, empty],
+      [`/api/v1/devices/${DEVICE_PUBLIC_ID}/disconnect`, empty],
+    ];
+    expect((await instance.inject({ method: 'GET', url: '/api/v1/agents' })).statusCode).toBe(401);
+    for (const [url, payload] of posts) {
+      expect((await instance.inject({ method: 'POST', url, headers: origin, payload })).statusCode, url).toBe(401);
+      // 토큰으로는 인증되지 않는다. 기기 토큰으로 서버를 늘릴 수 없다.
+      expect((await instance.inject({ method: 'POST', url, headers: { ...origin, ...bearer(newAgentToken()) }, payload })).statusCode, url).toBe(401);
+    }
+
+    const seen: string[] = [];
+    const query = async (text: string) => {
+      seen.push(text);
+      return { rows: text.includes('mandu.find_session') ? [{ user_id: '9', public_id: AGENT_PUBLIC_ID, display_name: '시험 AI', is_install_admin: false, can_create_projects: false, kind: 'agent' }] : [] };
+    };
+    const agentSession = await app({}, { query, connect: async () => ({ query, release: () => undefined }) } as unknown as Pool);
+    for (const [url, payload] of posts) {
+      const response = await agentSession.inject({ method: 'POST', url, headers: { ...origin, cookie: SESSION_COOKIE }, payload });
+      expect(response.statusCode, url).toBe(400);
+      expect(response.json().message).toBe('session.read_only');
+    }
+    expect(seen.every((text) => text.includes('mandu.find_session'))).toBe(true);
+  });
+
+  it('코드의 원문은 응답에만 한 번 싣고, DB에는 지문만 넘기며 요청 번호 기록에도 남기지 않는다', async () => {
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const db = fakePool((text, params) => {
+      sent.push([text, params]);
+      return text.includes('mandu.create_agent_enrollment') ? [{ enrollment: ENROLLMENT }] : undefined;
+    });
+    const response = await (await app({}, db)).inject({
+      method: 'POST',
+      url: `/api/v1/agents/${AGENT_PUBLIC_ID}/enrollments`,
+      headers: { ...origin, cookie: SESSION_COOKIE },
+      payload: { ...empty, params: { name: 'dev3' } },
+    });
+    expect(response.statusCode).toBe(201);
+    const { enrollment } = response.json() as { enrollment: { code: string } & typeof ENROLLMENT };
+    expect(enrollment.code).toMatch(/^mandu_enr_[A-Za-z0-9_-]{43}$/);
+    expect(enrollment).toEqual({ ...ENROLLMENT, code: enrollment.code });
+
+    const created = sent.find(([text]) => text.includes('mandu.create_agent_enrollment'))!;
+    expect(created[1].slice(0, 3)).toEqual([AGENT_PUBLIC_ID, null, 'dev3']);
+    expect((created[1][3] as Buffer).equals(createHash('sha256').update(enrollment.code).digest())).toBe(true);
+    const stored = sent.find(([text]) => text.includes('insert into mandu.operations'))!;
+    expect(stored).toBeDefined();
+    expect(JSON.parse(stored[1][4] as string)).toEqual({ status: 201, body: { enrollment: ENROLLMENT } });
+    expect(JSON.stringify(sent)).not.toContain(enrollment.code);
+    expect(JSON.stringify(sent)).not.toContain('mandu_enr_');
+  });
+
+  it('붙일 계정이나 책임지는 사람을 본문으로 받지 않고, 이름과 다시 붙일 서버 가운데 하나만 받는다', async () => {
+    const seen: string[] = [];
+    const instance = await app({}, fakePool(() => undefined, seen));
+    const send = (params: object) =>
+      instance.inject({ method: 'POST', url: `/api/v1/agents/${AGENT_PUBLIC_ID}/enrollments`, headers: { ...origin, cookie: SESSION_COOKIE }, payload: { ...empty, params } });
+    for (const params of [{ name: 'dev3', accountId: AGENT_PUBLIC_ID }, { name: 'dev3', managedBy: AGENT_PUBLIC_ID }, { name: 'dev3', code: newEnrollmentCode() }, { name: 'dev3', deviceId: DEVICE_PUBLIC_ID }, {}, { deviceId: 'dev3' }, { name: '' }]) {
+      expect((await send(params)).statusCode, JSON.stringify(params)).toBe(400);
+    }
+    expect(seen.some((text) => text.includes('create_agent_enrollment'))).toBe(false);
+    // 주소의 AI가 UUID가 아니면 경로에서 거절한다.
+    expect((await instance.inject({ method: 'POST', url: '/api/v1/agents/claude/enrollments', headers: { ...origin, cookie: SESSION_COOKIE }, payload: { ...empty, params: { name: 'dev3' } } })).statusCode).toBe(400);
+  });
+
+  it('DB가 거절하면 없는 대상과 같은 403이나 고정된 사유의 400으로 답한다', async () => {
+    const db = fakePool((text) => {
+      if (text.includes('mandu.create_agent_enrollment')) throw dbError('MD400', 'agent.device_limit');
+      if (text.includes('mandu.disconnect_agent_device')) throw dbError('MD403', 'Not found or not allowed');
+      return undefined;
+    });
+    const instance = await app({}, db);
+    const limited = await instance.inject({ method: 'POST', url: `/api/v1/agents/${AGENT_PUBLIC_ID}/enrollments`, headers: { ...origin, cookie: SESSION_COOKIE }, payload: { ...empty, params: { name: 'dev6' } } });
+    expect(limited.statusCode).toBe(400);
+    expect(limited.json().message).toBe('agent.device_limit');
+    expect((await instance.inject({ method: 'POST', url: `/api/v1/devices/${DEVICE_PUBLIC_ID}/disconnect`, headers: { ...origin, cookie: SESSION_COOKIE }, payload: empty })).statusCode).toBe(403);
+  });
+});
+
+describe('묶은 mandu 명령을 내려 주는 경로', () => {
+  it('폴더를 정했으면 두 파일을 로그인 없이 주고, 그 밖의 이름은 주지 않는다. 정하지 않았으면 없는 경로다', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mandu-cli-'));
+    writeFileSync(join(dir, 'mandu.mjs'), '#!/usr/bin/env node\nconsole.log("mandu");\n');
+    writeFileSync(join(dir, 'mandu.mjs.sha256'), `${'a'.repeat(64)}  mandu.mjs\n`);
+    writeFileSync(join(dir, 'secret.txt'), 'not served');
+    const instance = await app({ MANDU_CLI_DIR: dir });
+    const file = await instance.inject({ method: 'GET', url: '/cli/mandu.mjs' });
+    expect(file.statusCode).toBe(200);
+    expect(file.headers['content-type']).toBe('text/javascript; charset=utf-8');
+    expect(file.headers['x-content-type-options']).toBe('nosniff');
+    expect(file.body).toContain('console.log("mandu")');
+    const sum = await instance.inject({ method: 'GET', url: '/cli/mandu.mjs.sha256' });
+    expect(sum.statusCode).toBe(200);
+    expect(sum.body).toBe(`${'a'.repeat(64)}  mandu.mjs\n`);
+    for (const url of ['/cli/secret.txt', '/cli/', '/cli', '/cli/..%2fsecret.txt', '/cli/mandu.mjs.map']) {
+      expect((await instance.inject({ method: 'GET', url })).statusCode, url).toBe(404);
+    }
+    expect((await (await app()).inject({ method: 'GET', url: '/cli/mandu.mjs' })).statusCode).toBe(404);
+  });
+
+  it('두 파일이 없는 폴더나 상대 경로를 주면 시작하지 않는다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mandu-cli-'));
+    expect(() => loadConfig({ ...env, MANDU_CLI_DIR: dir })).toThrow(/MANDU_CLI_DIR/);
+    expect(() => loadConfig({ ...env, MANDU_CLI_DIR: 'cli' })).toThrow(/MANDU_CLI_DIR/);
   });
 });

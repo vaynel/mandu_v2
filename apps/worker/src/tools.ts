@@ -186,11 +186,14 @@ export function createServer(client: ManduClient): McpServer {
     'mandu_whoami',
     {
       title: '내 계정',
-      description: '이 도구들이 쓰는 AI 팀원 계정과 그 계정을 책임지는 사람을 돌려줍니다. 처음에 한 번 불러 연결과 토큰이 살아 있는지 확인할 때 씁니다.',
+      description: '이 도구들이 쓰는 AI 팀원 계정, 그 계정을 책임지는 사람, 이 도구가 붙어 있는 서버의 이름을 돌려줍니다. 처음에 한 번 불러 연결과 토큰이 살아 있는지 확인할 때 씁니다.',
       inputSchema: z.strictObject({}),
       annotations: read,
     },
-    guard('read', async (_args: Record<string, never>, signal) => result(accountView(new Fence(), await myAccount(signal)))),
+    guard('read', async (_args: Record<string, never>, signal) => {
+      const me = responses.account.parse(await client.get('/worker/v1/me', undefined, signal));
+      return result(accountView(new Fence(), me.account, me.device));
+    }),
   );
 
   server.registerTool(

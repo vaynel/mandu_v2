@@ -78,6 +78,14 @@ export async function addSignedInUser(owner: Pool, label: string, sessionSecret:
   return { id: user.id, publicId: user.public_id, displayName, sessionToken };
 }
 
+/** 이미 있는 계정에 로그인한 세션을 하나 더 넣고 쿠키의 값을 돌려준다. 계정을 정지하면 세션이 지워지므로, 다시 켠 뒤 이어서 쓸 때 부른다. */
+export async function addSession(owner: Pool, userId: string, sessionSecret: string): Promise<string> {
+  const sessionToken = randomBytes(32).toString('base64url');
+  const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
+  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, userId]);
+  return sessionToken;
+}
+
 /** 개발 서버가 AI 팀원 계정에 쓰는 발급자. infra/dev-host/agent-session.mjs와 같은 값이다. */
 export const AGENT_ISSUER = 'urn:mandu:dev-host:agent';
 
@@ -99,12 +107,30 @@ export async function addSignedInAgent(owner: Pool, label: string, sessionSecret
 }
 
 /**
+ * AI 팀원 계정의 서버 행을 찾거나 만들어 내부 번호를 돌려준다. 운영자 명령을 거치지 않고 행을 직접 넣는다.
+ * 같은 이름의 끊지 않은 서버가 있으면 그 서버다. 사람 계정의 번호를 주면 외래 키가 거절한다.
+ */
+export async function addAgentDevice(owner: Pool, userId: string, name = 'dev-host'): Promise<string> {
+  const found = await owner.query<{ id: string }>('select id from mandu.agent_devices where user_id = $1 and disconnected_at is null and lower(name) = lower($2)', [userId, name]);
+  if (found.rows[0] !== undefined) return found.rows[0].id;
+  const { rows } = await owner.query<{ id: string }>('insert into mandu.agent_devices (user_id, name) values ($1, $2) returning id', [userId, name]);
+  return rows[0]!.id;
+}
+
+/**
  * AI 팀원 계정에 토큰 한 개를 넣고 원문을 돌려준다. 운영자 명령을 거치지 않고 행을 직접 넣는다(살아 있는 토큰의 수 제한을 받지 않는다).
+ * 토큰은 device 이름의 서버에 붙고, 이미 쓰던 토큰으로 넣는다(처음 쓸 때 같은 서버의 다른 토큰을 회수하지 않는다).
  * 지문은 서버와 같은 방법(SHA-256)으로 만든다. 사람 계정의 번호를 주면 외래 키가 거절한다.
  */
-export async function addAgentToken(owner: Pool, userId: string): Promise<string> {
+export async function addAgentToken(owner: Pool, userId: string, device = 'dev-host'): Promise<string> {
   const token = newAgentToken();
-  await owner.query("insert into mandu.agent_tokens (token_hash, user_id, note, expires_at) values ($1, $2, '시험', now() + interval '30 days')", [agentTokenHash(token), userId]);
+  // 사람 계정이면 서버 행이 아니라 토큰 행의 외래 키가 거절하게, 서버 없이 넣어 본다.
+  const kind = await owner.query<{ kind: string }>('select kind from mandu.users where id = $1', [userId]);
+  const deviceId = kind.rows[0]?.kind === 'agent' ? await addAgentDevice(owner, userId, device) : null;
+  await owner.query(
+    "insert into mandu.agent_tokens (token_hash, user_id, device_id, note, expires_at, first_used_at) values ($1, $2, coalesce($3, (select max(id) from mandu.agent_devices)), '시험', now() + interval '30 days', now())",
+    [agentTokenHash(token), userId, deviceId],
+  );
   return token;
 }
 

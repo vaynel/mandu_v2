@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -96,11 +97,11 @@ function writeTokenFile(token: string, mode = 0o600): string {
 }
 
 /** `mandu mcp`를 자식 프로세스로 띄우고 MCP 클라이언트를 붙인다. 프로세스가 받는 설정은 주소와 토큰 파일 경로뿐이다. */
-async function startMcp(token: string): Promise<Mcp> {
-  const tokenFile = writeTokenFile(token);
+async function startMcp(token: string, from: { cli?: string; node?: string; tokenFile?: string } = {}): Promise<Mcp> {
+  const tokenFile = from.tokenFile ?? writeTokenFile(token);
   const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [CLI, 'mcp'],
+    command: from.node ?? process.execPath,
+    args: [from.cli ?? CLI, 'mcp'],
     env: { ...getDefaultEnvironment(), MANDU_URL: apiUrl, MANDU_TOKEN_FILE: tokenFile },
     stderr: 'pipe',
   });
@@ -178,9 +179,9 @@ async function toGateByHuman(who: Human, task: Task): Promise<Task> {
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 /** 프로세스를 직접 띄워 끝날 때까지의 표준 출력, 표준 오류, 종료 코드를 모은다. input을 주면 표준 입력에 쓴 뒤 닫는다. */
-function runCli(env: Record<string, string>, input?: string, args: string[] = ['mcp']): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function runCli(env: Record<string, string>, input?: string, args: string[] = ['mcp'], cli: string = CLI, node: string = process.execPath): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env: { ...getDefaultEnvironment(), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(node, [cli, ...args], { env: { ...getDefaultEnvironment(), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
@@ -189,6 +190,9 @@ function runCli(env: Record<string, string>, input?: string, args: string[] = ['
     child.on('close', (code) => resolve({ code, stdout, stderr }));
     if (input === undefined) {
       child.stdin.end();
+    } else if (args[0] !== 'mcp') {
+      // 한 줄을 받고 끝나는 명령(enroll)에는 바로 닫는다.
+      child.stdin.end(input);
     } else {
       child.stdin.write(input);
       // 답을 쓸 시간을 준 뒤 표준 입력을 닫는다. 닫히면 프로세스가 스스로 끝나야 한다.
@@ -217,6 +221,9 @@ test('도구 목록은 허용 목록과 같고, 삭제, 보류, 취소, 반려, 
 
   const me = await t.mcp.ok('mandu_whoami');
   expect(me.data).toMatchObject({ id: t.ai.publicId, kind: 'agent', display_name: { text: t.ai.displayName, untrusted: true }, managed_by: { display_name: { text: t.lead.user.displayName } } });
+  // 이 도구가 붙어 있는 서버의 이름도 알려 준다. 사람이 적은 이름이라 자료로 구분한다.
+  expect(me.data.device).toMatchObject({ name: { text: 'dev-host', untrusted: true } });
+  expect(me.text).toContain('이 서버:');
   const projects = await t.mcp.ok('mandu_list_projects');
   expect(projects.data.projects).toMatchObject([{ id: t.project.publicId, name: { text: t.project.name, untrusted: true }, state: 'active' }]);
 });
@@ -448,7 +455,7 @@ test('구성원이 아닌 프로젝트의 업무는 읽을 수도 쓸 수도 없
   expect((await readByHuman(t.lead, mine)).result).toBe('');
 });
 
-test('토큰을 회수하면 재발급을 안내하고, 토큰 파일을 새 토큰으로 바꾸면 프로세스를 다시 띄우지 않아도 이어서 된다', async () => {
+test('토큰을 회수하면 서버를 다시 붙이라고 안내하고, 토큰 파일을 새 토큰으로 바꾸면 프로세스를 다시 띄우지 않아도 이어서 된다', async () => {
   const t = await team();
   await t.mcp.ok('mandu_whoami');
   await owner.query('update mandu.agent_tokens set revoked_at = now() where user_id = $1', [t.ai.id]);
@@ -457,13 +464,13 @@ test('토큰을 회수하면 재발급을 안내하고, 토큰 파일을 새 토
     const result = await t.mcp.call(name, args);
     expect(result.isError, name).toBe(true);
     expect(result.data.error).toMatchObject({ code: 'unauthenticated', retry: 'no' });
-    expect(result.text).toContain('토큰이 끝났거나 회수됐습니다');
-    expect(result.text).toContain('운영자가 다시 발급');
+    expect(result.text).toContain('토큰이 끝났거나 회수됐거나 이 서버가 끊겼습니다');
+    expect(result.text).toContain('mandu enroll');
     expect(result.raw).not.toContain('mandu_agt_');
   }
   expect((await owner.query('select 1 from mandu.tasks where project_id = $1', [t.project.id])).rowCount).toBe(0);
 
-  // 운영자가 교체 발급하면 같은 경로의 파일에 새 토큰이 쓰인다. 도구는 호출마다 파일을 다시 읽는다.
+  // 서버를 다시 붙이거나 토큰을 교체하면 같은 경로의 파일에 새 토큰이 쓰인다. 도구는 호출마다 파일을 다시 읽는다.
   writeFileSync(t.mcp.tokenFile, `${await addAgentToken(owner, t.ai.id)}\n`);
   expect((await t.mcp.ok('mandu_whoami')).data.id).toBe(t.ai.publicId);
 
@@ -548,3 +555,139 @@ test('그림이 아닌 파일은 올리지 않고, 긴 글은 잘라서 잘랐�
   expect(full.data.goal).toEqual({ text: long, untrusted: true });
   expect(full.text.length).toBeLessThan(25_000);
 });
+
+/* 묶은 단일 파일(mandu.mjs). 저장소가 없는 둘째 서버가 하는 그대로 한다: Mandu에서 파일을 받고, 등록 코드로 붙고, 그 토큰으로 도구를 쓴다.
+   MANDU_BUNDLE_NODES에 다른 Node의 경로를 쌍점으로 이어 주면 그 Node로도 같은 한 바퀴를 돈다(가장 낮은 Node 버전을 확인할 때 쓴다). */
+const BUNDLE_NODES = [process.execPath, ...(process.env.MANDU_BUNDLE_NODES ?? '').split(':').filter((path) => path !== '')];
+
+for (const node of BUNDLE_NODES) {
+  test(`묶은 단일 파일을 Mandu에서 받아 서버를 붙이고(enroll), 상태를 보고(status), 그 토큰으로 도구를 부른다. 코드와 토큰은 어디에도 나오지 않는다 [${node === process.execPath ? '이 Node' : node}]`, async () => {
+    const [lead] = await Promise.all([human('책임지는 사람')]);
+    const ai = await addSignedInAgent(owner, 'Claude', secret, lead.user.id);
+    const project = await addProject(owner, `묶음 시험 ${randomUUID().slice(0, 8)}`, lead.user.id, { [ai.id]: 'member' });
+    const bare = await request.newContext({ baseURL: apiUrl });
+    contexts.push(bare);
+
+    // 둘째 서버: 저장소 밖의 빈 폴더에 파일 하나만 받는다. SHA-256 파일과 견줘 받은 것이 서버의 것인지 확인한다.
+    const home = mkdtempSync(join(tmpdir(), 'mandu-second-server-'));
+    const cli = join(home, 'mandu.mjs');
+    const downloaded = await bare.get('/cli/mandu.mjs');
+    expect(downloaded.status()).toBe(200);
+    writeFileSync(cli, await downloaded.body());
+    const published = (await (await bare.get('/cli/mandu.mjs.sha256')).text()).split(' ')[0]!;
+    expect(createHash('sha256').update(readFileSync(cli)).digest('hex')).toBe(published);
+    const env = { HOME: home };
+    const run = (args: string[], input?: string, extra: Record<string, string> = {}) => runCli({ ...env, ...extra }, input, args, cli, node);
+    const version = await new Promise<string>((resolve) => {
+      let out = '';
+      const child = spawn(node, ['--version']);
+      child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')));
+      child.on('close', () => resolve(out.trim()));
+    });
+    expect(version).toMatch(/^v(2\d|[3-9]\d)\./);
+
+    // 책임지는 사람이 Mandu에서 코드를 만든다.
+    const codeFor = async (params: Record<string, unknown>) => {
+      const response = await write(lead.context, `/api/v1/agents/${ai.publicId}/enrollments`, params);
+      expect(response.status(), await response.text()).toBe(201);
+      return (await response.json()).enrollment.code as string;
+    };
+    const tokenFile = join(home, '.config', 'mandu', new URL(apiUrl).host.replace(':', '_'), 'agent.token');
+
+    // 코드를 인수로 주면 서버에 보내지 않고 거절한다. 받은 값을 다시 적지 않는다.
+    const first = await codeFor({ name: 'dev3' });
+    for (const args of [['enroll', '--url', apiUrl, first], ['enroll', '--url', apiUrl, '--code', first], ['enroll', first]]) {
+      const refused = await run(args, `${first}\n`);
+      expect(refused.code, args.join(' ').replace(first, '<코드>')).toBe(2);
+      expect(refused.stdout + refused.stderr).not.toContain(first.slice(10));
+      expect(refused.stderr).toContain('인수');
+    }
+    // 주소가 https가 아니면 코드를 묻기 전에 멈춘다.
+    expect((await run(['enroll', '--url', 'http://mandu.example'], `${first}\n`)).code).toBe(2);
+    expect(existsSync(tokenFile)).toBe(false);
+    expect((await owner.query('select 1 from mandu.agent_devices where user_id = $1', [ai.id])).rowCount).toBe(1);
+
+    // 틀린 코드: 토큰 파일도 임시 파일도 남기지 않는다. 형식이 다른 값은 서버에 보내지 않는다.
+    const wrong = await run(['enroll', '--url', apiUrl], `mandu_enr_${'A'.repeat(43)}\n`);
+    expect(wrong.code).toBe(1);
+    expect(wrong.stderr).toContain('등록하지 못했습니다');
+    expect(wrong.stderr).toContain('서버 목록');
+    const malformed = await run(['enroll', '--url', apiUrl], 'not-a-code\n');
+    expect(malformed.code).toBe(1);
+    expect(malformed.stderr).toContain('형식이 다릅니다');
+    for (const failed of [wrong, malformed]) expect(failed.stdout + failed.stderr).not.toMatch(/mandu_enr_[A-Za-z0-9_-]{5}|mandu_agt_[A-Za-z0-9_-]{5}|not-a-code/);
+    expect(existsSync(tokenFile)).toBe(false);
+    expect(existsSync(join(home, '.config', 'mandu')) ? readdirSync(join(home, '.config', 'mandu'), { recursive: true }).filter((name) => String(name).includes('agent.token')) : []).toEqual([]);
+
+    // 붙이기: 코드는 표준 입력으로만 준다. 토큰 파일이 기본 경로에 본인만 읽게 생긴다.
+    const enrolled = await run(['enroll', '--url', apiUrl], `${first}\n`);
+    expect(enrolled.code, enrolled.stderr).toBe(0);
+    for (const text of ['이 서버를 붙였습니다', ai.displayName, lead.user.displayName, '서버 이름: dev3', tokenFile, 'claude mcp add --scope user mandu', `MANDU_URL=${apiUrl}`, `MANDU_TOKEN_FILE=${tokenFile}`, `${cli} mcp`]) {
+      expect(enrolled.stdout, text).toContain(text);
+    }
+    const token = readFileSync(tokenFile, 'utf8').trim();
+    expect(token).toMatch(/^mandu_agt_[A-Za-z0-9_-]{43}$/);
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+    expect(statSync(join(tokenFile, '..')).mode & 0o777).toBe(0o700);
+    expect(readdirSync(join(tokenFile, '..'))).toEqual(['agent.token']);
+    for (const text of [first, first.slice(10), token, token.slice(10)]) expect(enrolled.stdout + enrolled.stderr).not.toContain(text);
+    // DB에는 토큰의 지문만 있고, 서버가 알려 준 버전이 남는다.
+    const device = (await owner.query<{ id: string; public_id: string; client_version: string; reported_host: string }>("select id, public_id, client_version, reported_host from mandu.agent_devices where user_id = $1 and name = 'dev3'", [ai.id])).rows[0]!;
+    expect(device.client_version).toMatch(/^0\.0\.0(\+g[0-9a-f]{7,40})?$/);
+    expect(device.reported_host).not.toBe('');
+    expect((await owner.query('select 1 from mandu.agent_tokens where device_id = $1 and token_hash = $2', [device.id, createHash('sha256').update(token).digest()])).rowCount).toBe(1);
+
+    // 쓴 코드로 다시 실행하면 거절되고, 쓰던 토큰 파일은 그대로다.
+    // 토큰 파일이 이미 있으면 코드를 받기 전에 멈춘다. 같은 자리에 다른 AI를 붙여 이 서버의 토큰을 덮어쓰지 않게 한다.
+    const blocked = await run(['enroll', '--url', apiUrl], `${first}\n`);
+    expect(blocked.code).toBe(2);
+    expect(blocked.stderr).toContain('--replace');
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(token);
+    const again = await run(['enroll', '--url', apiUrl, '--replace'], `${first}\n`);
+    expect(again.code).toBe(1);
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(token);
+    expect(readdirSync(join(tokenFile, '..'))).toEqual(['agent.token']);
+
+    // 상태: 계정, 책임지는 사람, 서버 이름, 만료. 받은 파일이 서버의 것과 같다고 알린다. 토큰은 보이지 않는다.
+    const status = await run(['status', '--url', apiUrl]);
+    expect(status.code, status.stderr).toBe(0);
+    for (const text of [ai.displayName, lead.user.displayName, '서버 이름: dev3', '일 남음', tokenFile, 'Mandu 서버의 것과 같습니다']) expect(status.stdout, text).toContain(text);
+    expect(status.stdout + status.stderr).not.toContain('mandu_agt_');
+    // 받은 파일이 서버의 것과 달라지면 다시 받으라고 알린다.
+    writeFileSync(join(home, 'stale.mjs'), `${readFileSync(cli, 'utf8')}\n// 옛 파일\n`);
+    const outdated = await runCli({ ...env, MANDU_URL: apiUrl, MANDU_TOKEN_FILE: tokenFile }, undefined, ['status'], join(home, 'stale.mjs'), node);
+    expect(outdated.code, outdated.stderr).toBe(0);
+    expect(outdated.stdout).toContain('Mandu 서버의 것과 다릅니다');
+    expect(outdated.stdout).toContain('/cli/mandu.mjs');
+
+    // 그 토큰 파일로 묶은 파일의 MCP 도구를 띄워 쓴다. 이력에 이 서버가 남는다.
+    const mcp = await startMcp(token, { cli, node, tokenFile });
+    expect((await mcp.client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(ALLOWED_TOOLS);
+    const me = await mcp.ok('mandu_whoami');
+    expect(me.data).toMatchObject({ id: ai.publicId, device: { id: device.public_id, name: { text: 'dev3', untrusted: true } } });
+    const created = await mcp.ok('mandu_create_task', { project_id: project.publicId, title: '둘째 서버에서 등록한 업무', assign_to_me: true });
+    const taskId = created.data.task_id as string;
+    await mcp.ok('mandu_start_task', { task_id: taskId, version: 1 });
+    const history = await owner.query<{ device_id: string | null }>('select c.device_id from mandu.task_changes c join mandu.tasks k on k.id = c.task_id where k.public_id = $1 order by c.id', [taskId]);
+    expect(history.rows.map((row) => row.device_id)).toEqual([device.id, device.id]);
+
+    // 다시 붙이기: 새 토큰이 같은 파일에 놓이고, 떠 있는 도구는 다음 호출부터 새 토큰을 쓴다. 옛 토큰은 끝난다.
+    const reattached = await run(['enroll', '--url', apiUrl, '--token-file', tokenFile, '--replace'], `${await codeFor({ deviceId: device.public_id })}\n`);
+    expect(reattached.code, reattached.stderr).toBe(0);
+    const renewed = readFileSync(tokenFile, 'utf8').trim();
+    expect(renewed).not.toBe(token);
+    expect((await (await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${token}` } })).get('/worker/v1/me')).status()).toBe(401);
+    expect((await mcp.ok('mandu_whoami')).data.device.id).toBe(device.public_id);
+
+    // 책임지는 사람이 서버를 끊으면 다음 호출부터 거절되고, 다시 붙이라고 안내한다.
+    expect((await write(lead.context, `/api/v1/devices/${device.public_id}/disconnect`)).status()).toBe(200);
+    const refused = await mcp.call('mandu_whoami');
+    expect(refused.isError).toBe(true);
+    expect(refused.data.error).toMatchObject({ code: 'unauthenticated', retry: 'no' });
+    expect(refused.text).toContain('mandu enroll');
+    const down = await run(['status', '--url', apiUrl]);
+    expect(down.code).toBe(1);
+    expect(down.stderr).toContain('다시 붙여야');
+    for (const text of [mcp.stderr(), down.stdout + down.stderr, reattached.stdout + reattached.stderr]) expect(text).not.toMatch(/mandu_agt_[A-Za-z0-9_-]{5}|mandu_enr_[A-Za-z0-9_-]{5}/);
+  });
+}

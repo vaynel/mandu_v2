@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, readToken, redact } from '../src/config.js';
+import { ConfigError, defaultTokenFile, loadConfig, parseOrigin, readToken, redact } from '../src/config.js';
 
 const TOKEN = `mandu_agt_${'A'.repeat(43)}`;
 const dir = mkdtempSync(join(tmpdir(), 'mandu-worker-config-'));
@@ -101,5 +101,31 @@ describe('redact', () => {
   it('글에 든 토큰 모양의 값을 가린다', () => {
     expect(redact(`오류: ${TOKEN} 끝`)).toBe('오류: mandu_agt_[가림] 끝');
     expect(redact('토큰 없음')).toBe('토큰 없음');
+  });
+
+  it('등록 코드 모양의 값도 가린다', () => {
+    expect(redact(`받은 값 mandu_enr_${'C'.repeat(43)} 과 ${TOKEN}`)).toBe('받은 값 mandu_enr_[가림] 과 mandu_agt_[가림]');
+  });
+});
+
+describe('주소와 토큰 파일의 기본 경로', () => {
+  it('옵션으로 받은 주소도 같은 확인을 거치고, 오류 글에는 옵션의 이름만 적는다', () => {
+    expect(parseOrigin('https://mandu.example/', '--url')).toBe('https://mandu.example');
+    for (const url of ['http://mandu.example', 'https://user:secret-pw@mandu.example', 'https://mandu.example/?code=abc', undefined]) {
+      let message = '';
+      try {
+        parseOrigin(url, '--url');
+      } catch (error) {
+        expect(error).toBeInstanceOf(ConfigError);
+        message = (error as Error).message;
+      }
+      expect(message).toContain('--url');
+      expect(message).not.toMatch(/secret-pw|code=abc|mandu\.example/);
+    }
+  });
+
+  it('기본 경로는 홈 아래 Mandu 호스트별 폴더의 agent.token이다. 포트의 쌍점은 폴더 이름에 쓰지 않는다', () => {
+    expect(defaultTokenFile('https://mandu.example', '/home/me')).toBe('/home/me/.config/mandu/mandu.example/agent.token');
+    expect(defaultTokenFile('http://127.0.0.1:53000', '/home/me')).toBe('/home/me/.config/mandu/127.0.0.1_53000/agent.token');
   });
 });

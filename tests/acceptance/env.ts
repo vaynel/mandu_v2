@@ -57,6 +57,7 @@ export const apiServerEnv: Record<string, string> = {
   // 여러 시험이 같은 주소에서 로그인하므로 한도를 넉넉히 둔다. 한도 자체는 단위 시험에서 확인한다.
   MANDU_RATE_LIMIT_PER_MINUTE: '100000',
   MANDU_AUTH_RATE_LIMIT_PER_MINUTE: '100000',
+  MANDU_ENROLL_RATE_LIMIT_PER_MINUTE: '100000',
   // 시험 환경은 http로 뜬다. 운영에서는 켜지 않는다.
   MANDU_ALLOW_INSECURE_HTTP: '1',
   MANDU_LOG_LEVEL: 'error',

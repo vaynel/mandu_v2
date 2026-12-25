@@ -512,11 +512,11 @@ export async function attachTaskFile(
   pool: Pool,
   store: FileStore | null,
   request: FastifyRequest<{ Body: unknown; Querystring: { name: string } }>,
-  who: { userId: string; channel?: 'worker' },
+  who: { userId: string; channel?: 'worker'; deviceId?: string },
 ): Promise<Detail> {
   if (store === null) throw new HttpError(404, 'invalid_request', 'Unknown path');
   const { task } = request.params as { task: string };
-  const scope = who.channel === undefined ? { userId: who.userId } : { userId: who.userId, channel: who.channel };
+  const scope = { userId: who.userId, ...(who.channel === undefined ? {} : { channel: who.channel }), ...(who.deviceId === undefined ? {} : { deviceId: who.deviceId }) };
   // 저장소에 쓰기 전에, 이 사람이 이 업무에 붙일 수 있는지 DB에 먼저 묻는다. 거절되면 디스크에 아무것도 쓰지 않는다.
   // 여기서 통과해도 붙이는 순간에 mandu.add_task_file이 다시 판단한다(그 사이에 권한이나 업무가 바뀔 수 있다).
   await withScope(pool, scope, (tx) => tx.query('select mandu.check_task_attach($1)', [task]));

@@ -26,12 +26,16 @@ export interface Config {
     workerPerMinute: number;
     /** 그 가운데 쓰기 요청 수. 읽기보다 낮게 둔다. */
     workerWritePerMinute: number;
+    /** 등록 경로(POST /worker/v1/enrollments)에 같은 주소가 1분 동안 보낼 수 있는 요청 수. 인증 전의 경로라 주소로 세고 낮게 둔다. */
+    enrollPerMinute: number;
   };
   logLevel: string;
   /** API 문서(/api/docs)를 제공할지. 개발 서버에서만 켠다. 켜도 로그인한 사람에게만 보인다. */
   apiDocs: boolean;
   /** 업무에 붙이는 그림을 두는 비공개 폴더. 화면 파일 폴더와 달라야 한다. 비워 두면 그림을 올릴 수 없다. */
   filesDir?: string;
+  /** 묶은 `mandu` 명령(mandu.mjs)과 그 SHA-256 파일이 있는 폴더. 지정하면 /cli/ 아래로 내려 준다. 비워 두면 내려 주지 않는다. */
+  cliDir?: string;
   /** 빌드한 화면 파일이 있는 폴더. 지정하면 API가 화면도 함께 제공한다. 프록시가 따로 제공하면 비워 둔다. */
   webDir?: string;
 }
@@ -98,6 +102,10 @@ export function loadConfig(env: Env = process.env): Config {
   if (webDir !== undefined && (!isAbsolute(webDir) || !existsSync(join(webDir, 'index.html')))) {
     throw new ConfigError('MANDU_WEB_DIR', 'must be an absolute path to a folder that contains index.html');
   }
+  const cliDir = env.MANDU_CLI_DIR === undefined || env.MANDU_CLI_DIR === '' ? undefined : env.MANDU_CLI_DIR;
+  if (cliDir !== undefined && (!isAbsolute(cliDir) || !existsSync(join(cliDir, 'mandu.mjs')) || !existsSync(join(cliDir, 'mandu.mjs.sha256')))) {
+    throw new ConfigError('MANDU_CLI_DIR', 'must be an absolute path to a folder that contains mandu.mjs and mandu.mjs.sha256');
+  }
   const sessionSecret = required(env, 'MANDU_SESSION_SECRET');
   if (sessionSecret.length < 32) throw new ConfigError('MANDU_SESSION_SECRET', 'must be at least 32 characters');
   return {
@@ -118,10 +126,12 @@ export function loadConfig(env: Env = process.env): Config {
       authPerMinute: integer(env, 'MANDU_AUTH_RATE_LIMIT_PER_MINUTE', 30, 1, 100_000),
       workerPerMinute: integer(env, 'MANDU_WORKER_RATE_LIMIT_PER_MINUTE', 300, 1, 100_000),
       workerWritePerMinute: integer(env, 'MANDU_WORKER_WRITE_RATE_LIMIT_PER_MINUTE', 60, 1, 100_000),
+      enrollPerMinute: integer(env, 'MANDU_ENROLL_RATE_LIMIT_PER_MINUTE', 10, 1, 100_000),
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
     apiDocs: flag(env, 'MANDU_API_DOCS'),
     ...(filesDir === undefined ? {} : { filesDir }),
+    ...(cliDir === undefined ? {} : { cliDir }),
     ...(webDir === undefined ? {} : { webDir }),
   };
 }
