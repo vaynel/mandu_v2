@@ -15,6 +15,11 @@
 #   infra/dev-host/dev-host.sh agent-token revoke <이름> [토큰 번호]   토큰 하나, 또는 그 계정의 토큰 전부를 회수
 #   infra/dev-host/dev-host.sh agent-token check <이름>           토큰 파일로 워커 주소가 인증되는지 확인(API에 직접, 그리고 도메인을 거쳐)
 #       이름은 agent-session 에 준 이름이나 AI 계정 코드. 토큰 파일은 ~/.config/mandu-dev-host/agent-<이름>.token
+#       이 서버의 토큰은 그 계정의 dev-host 서버에 묶인다. 다시 발급해도 다른 서버의 토큰은 그대로다
+#   infra/dev-host/dev-host.sh agent-device list [이름]           AI 팀원이 붙은 서버의 번호, 이름과 상태
+#   infra/dev-host/dev-host.sh agent-device disconnect <이름> <서버 번호나 이름>   서버 하나를 끊는다(그 서버의 토큰만 끝난다)
+#   infra/dev-host/dev-host.sh agent-enroll-code <이름> new <새 서버의 이름>        다른 서버를 붙이는 일회용 등록 코드(10분, 한 번)를 한 번만 보여 준다
+#   infra/dev-host/dev-host.sh agent-enroll-code <이름> reattach <서버 번호나 이름>  붙어 있는 서버를 다시 붙이는 코드
 #   infra/dev-host/dev-host.sh mcp <이름>                         AI 도구에 MCP 업무 도구(mandu mcp)를 등록하는 명령을 보여 준다(실행하지 않는다)
 #
 # MCP 업무 도구의 등록(Claude Code). AI 팀원은 이 도구로만 Mandu의 업무를 읽고 쓴다. DB 함수나 DB를 직접 다루지 않는다.
@@ -30,6 +35,13 @@
 #            "env": { "MANDU_URL": "https://<Mandu 주소>", "MANDU_TOKEN_FILE": "<토큰 파일의 절대 경로>" } } } }
 #   명령과 설정에는 토큰 파일의 경로만 적는다. 토큰의 값은 어디에도 적지 않는다(프로세스 목록과 설정 파일에 남는다).
 #   mandu mcp 는 주소가 https 가 아니거나 토큰 파일의 권한이 600 이 아니면 시작하지 않는다.
+#
+# 다른 서버를 붙이는 순서. 그 서버에는 저장소도 DB 계정도 필요 없고 Node(20.19 이상)만 있으면 된다.
+#   1. (이 서버) dev-host.sh agent-enroll-code <이름> new <새 서버의 이름>     등록 코드가 한 번 나온다
+#   2. (새 서버) mkdir -p ~/.local/share/mandu && curl -fsS https://<Mandu 주소>/cli/mandu.mjs -o ~/.local/share/mandu/mandu.mjs
+#   3. (새 서버) node ~/.local/share/mandu/mandu.mjs enroll --url https://<Mandu 주소>   코드는 물어볼 때 붙여 넣는다(인수로 주지 않는다)
+#   4. (새 서버) 출력된 claude mcp add --scope user ... 한 줄을 실행한다. 확인은 node ~/.local/share/mandu/mandu.mjs status --url https://<Mandu 주소>
+#   끊을 때는 dev-host.sh agent-device disconnect <이름> <서버 이름>. 다음 요청부터 그 서버만 거절된다.
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
 # ~/.config/mandu-dev-host/site.env 에서 읽는다. 비밀값도 그 폴더에만 둔다.
@@ -116,8 +128,10 @@ cmd_setup() {
   echo "DB 시작"
   compose up --detach --wait
 
+  # 빌드는 묶은 mandu 명령(apps/worker/dist/mandu.mjs)과 그 SHA-256 파일도 만든다.
   echo "빌드"
   (cd "$REPO" && npm run build >/dev/null)
+  [ -f "$REPO/apps/worker/dist/mandu.mjs" ] && [ -f "$REPO/apps/worker/dist/mandu.mjs.sha256" ] || die "묶은 mandu 명령이 없습니다(apps/worker/dist/mandu.mjs)."
 
   mkdir -p "$STATE/files"
   chmod 700 "$STATE/files"
@@ -128,6 +142,16 @@ cmd_setup() {
   rm -rf "$STATE/web.old"
   if [ -d "$STATE/web" ]; then mv "$STATE/web" "$STATE/web.old"; fi
   mv "$STATE/web.new" "$STATE/web"
+  # 묶은 mandu 명령도 같은 이유로 사본을 제공한다. 다른 서버가 https://<Mandu 주소>/cli/mandu.mjs 로 받는다.
+  rm -rf "$STATE/cli.new"
+  mkdir -p "$STATE/cli.new"
+  cp "$REPO/apps/worker/dist/mandu.mjs" "$REPO/apps/worker/dist/mandu.mjs.sha256" "$STATE/cli.new/"
+  (cd "$STATE/cli.new" && sha256sum --check --quiet mandu.mjs.sha256) || die "묶은 mandu 명령의 SHA-256이 맞지 않습니다."
+  chmod 755 "$STATE/cli.new"
+  chmod 644 "$STATE/cli.new/mandu.mjs" "$STATE/cli.new/mandu.mjs.sha256"
+  rm -rf "$STATE/cli.old"
+  if [ -d "$STATE/cli" ]; then mv "$STATE/cli" "$STATE/cli.old"; fi
+  mv "$STATE/cli.new" "$STATE/cli"
 
   echo "마이그레이션"
   (cd "$REPO" && PGHOST=127.0.0.1 PGPORT=$MANDU_DB_PORT PGDATABASE=mandu PGUSER=mandu_migrator \
@@ -156,6 +180,8 @@ cmd_setup() {
     echo "MANDU_FILES_DIR=$STATE/files"
     # 빌드한 화면도 API가 함께 제공한다.
     echo "MANDU_WEB_DIR=$STATE/web"
+    # 묶은 mandu 명령을 /cli/ 아래로 내려 준다.
+    echo "MANDU_CLI_DIR=$STATE/cli"
     echo "PGHOST=127.0.0.1"
     echo "PGPORT=${MANDU_DB_PORT}"
     echo "PGDATABASE=mandu"
@@ -254,7 +280,8 @@ cmd_agent_session() {
     node infra/dev-host/agent-session.mjs "$name" "$label" "$MANDU_HOST" "$CONFIG/agent-$name.state.json" "$manager")
 }
 
-# AI 팀원 토큰. AI 팀원은 이 토큰으로 워커 주소(/worker/v1)를 쓴다. 워커의 등록 인증서가 생기기 전까지의 임시 방식이다.
+# AI 팀원 토큰. AI 팀원은 이 토큰으로 워커 주소(/worker/v1)를 쓴다. 토큰은 서버에 묶이고, 이 명령의 토큰은 그 계정의 dev-host 서버에 묶인다.
+#   - 다른 서버는 등록 코드로 붙인다(agent-enroll-code 와 그 서버의 mandu enroll). 이 명령은 Mandu 가 도는 이 서버와, 화면을 쓸 수 없을 때의 수단이다.
 #   - 토큰은 운영자 명령(마이그레이션 계정)이 만든다. 명령의 인수나 환경 변수로 넘기지 않고 화면에도 내보내지 않는다.
 #   - 본인만 읽는 파일($CONFIG/agent-<이름>.token, 0600)에만 쓴다. DB에는 지문만 남는다.
 #   - 같은 OS 계정의 다른 프로세스는 이 파일을 읽을 수 있다(받아들인 가정. docs/14의 AI-2).
@@ -268,9 +295,10 @@ cmd_agent_token() {
   local file="$CONFIG/agent-$name.token"
   case "$action" in
     issue)
-      # 이 서버에는 계정마다 토큰 파일이 하나뿐이다. 새 토큰을 파일에 쓴 뒤 전에 쓰던 토큰을 모두 회수한다(--replace).
+      # 이 서버에는 계정마다 토큰 파일이 하나뿐이다. 새 토큰을 파일에 쓴 뒤 이 서버(dev-host)에서 전에 쓰던 토큰을 회수한다(--replace).
+      # 같은 계정의 다른 서버에 붙은 토큰은 건드리지 않는다.
       if [ -n "${3:-}" ]; then admin agent token issue "$name" --out "$file" --replace --note "$3"; else admin agent token issue "$name" --out "$file" --replace; fi
-      echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 전에 쓰던 토큰은 회수했습니다."
+      echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 이 서버에서 전에 쓰던 토큰은 회수했습니다."
       echo "이미 등록한 MCP 는 다시 등록하지 않아도 됩니다(호출마다 이 파일을 다시 읽습니다). 처음이면: dev-host.sh mcp $name"
       ;;
     list) if [ -n "$name" ]; then admin agent token list "$name"; else admin agent token list; fi ;;
@@ -286,12 +314,48 @@ cmd_agent_token() {
         code=$(printf '%s\n' "$header" | curl -sS -m 10 -o /dev/null -w '%{http_code}' -H @- "$url" || true)
         case "$code" in
           200) echo "인증됨(200): $url" ;;
-          401) echo "거절됨(401): $url  토큰이 끝났거나 회수됐거나, 앞단의 프록시가 Authorization 헤더를 넘기지 않습니다." ;;
+          401) echo "거절됨(401): $url  토큰이 끝났거나 회수됐거나 서버가 끊겼거나, 앞단의 프록시가 Authorization 헤더를 넘기지 않습니다." ;;
           *) echo "응답 $code: $url" ;;
         esac
       done
       ;;
   esac
+}
+
+# AI 팀원이 붙은 서버를 보고 끊는다. 끊으면 그 서버의 토큰만 끝나고 다른 서버는 그대로다.
+cmd_agent_device() {
+  local action=${1:-} name=${2:-}
+  case "$action" in
+    list)
+      [ -z "$name" ] || [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드가 아닙니다."
+      if [ -n "$name" ]; then admin agent device list "$name"; else admin agent device list; fi
+      ;;
+    disconnect)
+      [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: agent-device disconnect claude dev3"
+      [ -n "${3:-}" ] || die "끊을 서버의 번호나 이름을 주세요. 목록은 agent-device list $name"
+      admin agent device disconnect "$name" "$3"
+      ;;
+    *) die "사용법: agent-device list [이름] | disconnect <이름> <서버 번호나 이름>" ;;
+  esac
+}
+
+# 다른 서버를 붙이는 일회용 등록 코드를 만든다(10분, 한 번). 화면이 생기기 전의 수단이다.
+#   - 코드는 이 명령이 만들어 한 번만 보여 준다. 명령의 인수나 환경 변수로 넘기지 않는다. DB에는 지문만 남는다.
+#   - 붙일 서버의 mandu enroll 이 물어볼 때 붙여 넣는다. 화면 기록에 남기지 않는다.
+cmd_agent_enroll_code() {
+  local name=${1:-} mode=${2:-} target=${3:-}
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: agent-enroll-code claude new dev3"
+  [ -n "$target" ] || die "사용법: agent-enroll-code <이름> new <새 서버의 이름> | reattach <서버 번호나 이름>"
+  load_site
+  case "$mode" in
+    new) admin agent enroll-code "$name" --name "$target" ;;
+    reattach) admin agent enroll-code "$name" --device "$target" ;;
+    *) die "사용법: agent-enroll-code <이름> new <새 서버의 이름> | reattach <서버 번호나 이름>" ;;
+  esac
+  echo
+  echo "붙일 서버에서(Node 20.19 이상):"
+  echo "  mkdir -p ~/.local/share/mandu && curl -fsS https://${MANDU_HOST}/cli/mandu.mjs -o ~/.local/share/mandu/mandu.mjs"
+  echo "  node ~/.local/share/mandu/mandu.mjs enroll --url https://${MANDU_HOST}"
 }
 
 # MCP 업무 도구(mandu mcp)를 Claude Code 에 등록하는 명령을 보여 준다. 등록을 대신 하지 않고, 토큰 파일을 읽지도 않는다.
@@ -317,11 +381,13 @@ case "${1:-}" in
   mcp) shift; cmd_mcp "$@" ;;
   agent-session) shift; cmd_agent_session "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
+  agent-device) shift; cmd_agent_device "$@" ;;
+  agent-enroll-code) shift; cmd_agent_enroll_code "$@" ;;
   accounts) admin accounts ;;
   grant) shift; admin grant "$@" ;;
   agent-manager) shift; admin agent set-manager "$@" ;;
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
