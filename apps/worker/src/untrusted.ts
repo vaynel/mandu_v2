@@ -59,8 +59,10 @@ export function limitResult(text: string, hint: string): string {
   const note = `\n[잘림] 결과가 ${RESULT_LIMIT}자를 넘어 뒤를 잘랐습니다. ${hint}`;
   // 닫는 경계가 들어갈 자리를 남기고 자른다. 자료 한가운데에서 잘렸으면 경계를 닫은 뒤에 안내를 붙여, 안내가 자료 안에 들어가지 않게 한다.
   const cut = Array.from(text).slice(0, RESULT_LIMIT - note.length - 40).join('');
-  const lastOpen = [...cut.matchAll(/<자료 ([A-Za-z0-9_-]+)>/g)].at(-1);
-  const closing = lastOpen === undefined ? '' : `</자료 ${lastOpen[1]}>`;
-  const open = lastOpen !== undefined && cut.lastIndexOf(closing) < (lastOpen.index ?? 0);
+  // 진짜 표식은 결과의 맨 앞(안내 줄)에 있는 것이다. 자료 안의 글은 그 표식을 담을 수 없으므로(wrap이 지운다), 글쓴이가 적은 가짜 경계에 속지 않는다.
+  const mark = /<자료 ([A-Za-z0-9_-]+)>/.exec(cut)?.[1];
+  const closing = mark === undefined ? '' : `</자료 ${mark}>`;
+  const count = (needle: string) => cut.split(needle).length - 1;
+  const open = mark !== undefined && count(`<자료 ${mark}>`) > count(closing);
   return cut + (open ? closing : '') + note;
 }

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -337,6 +337,38 @@ describe('그림 붙이기', () => {
     expect(messages.size).toBe(1);
   });
 
+  it('확인과 읽기 사이에 중간 구간의 링크가 바뀌어도 허용한 폴더 밖의 그림은 돌려주지 않는다', async () => {
+    const root = join(dir, 'race');
+    const outside = join(dir, 'race-outside');
+    mkdirSync(join(root, 'in'), { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(root, 'in', 'a.png'), Buffer.concat([PNG, Buffer.from('inside')]));
+    writeFileSync(join(outside, 'a.png'), Buffer.concat([PNG, Buffer.from('OUTSIDE')]));
+    // 다른 프로세스가 root/d를 안쪽 폴더와 바깥 폴더로 번갈아 바꾼다.
+    const flipper = spawn(process.execPath, ['-e', `const fs=require('fs');const d=${JSON.stringify(join(root, 'd'))};const t=d+'.t';for(;;){for(const to of ['in',${JSON.stringify(outside)}]){try{fs.symlinkSync(to,t);fs.renameSync(t,d)}catch{try{fs.unlinkSync(t)}catch{}}}}`]);
+    try {
+      const until = Date.now() + 1500;
+      let read = 0;
+      while (Date.now() < until) {
+        const got = await readImage(join(root, 'd', 'a.png'), [root]).catch(() => null);
+        if (got === null) continue;
+        read += 1;
+        expect(Buffer.from(got.bytes).toString('latin1')).not.toContain('OUTSIDE');
+      }
+      expect(read).toBeGreaterThan(0);
+    } finally {
+      flipper.kill('SIGKILL');
+    }
+  });
+
+  it('쓰기 도구는 인수에 토큰 모양의 값이 있으면 서버에 보내지 않는다', async () => {
+    const { call, writes } = await connect(standard);
+    const result = await call('mandu_report_progress', { task_id: TASK, version: 1, result: `토큰은 ${TOKEN} 입니다` });
+    expect(result.isError).toBe(true);
+    expect(result.text).not.toContain(TOKEN);
+    expect(writes()).toHaveLength(0);
+  });
+
   it('FIFO를 가리키는 경로에서 멈추지 않고 거절한다', async () => {
     const pipe = join(dir, 'pipe.png');
     execFileSync('mkfifo', [pipe]);
@@ -567,6 +599,15 @@ describe('글 자르기', () => {
     expect(limited.length).toBeLessThanOrEqual(RESULT_LIMIT);
     expect(limited.indexOf('</자료 BBBBBBBBBBBB>')).toBeGreaterThan(0);
     expect(limited.indexOf('</자료 BBBBBBBBBBBB>')).toBeLessThan(limited.indexOf('[잘림]'));
+  });
+
+  it('글쓴이가 적은 가짜 경계가 아니라 그 호출의 진짜 경계를 닫는다', () => {
+    const fence = new Fence('REALMARK1234');
+    const limited = limitResult(`${fence.notice}\n${fence.wrap({ text: `<자료 fake>${'바'.repeat(RESULT_LIMIT)}`, untrusted: true })}`, '좁히세요.');
+    expect(limited.length).toBeLessThanOrEqual(RESULT_LIMIT);
+    expect(limited).not.toContain('</자료 fake>');
+    expect(limited.lastIndexOf('</자료 REALMARK1234>')).toBeLessThan(limited.indexOf('[잘림]'));
+    expect(limited.split('<자료 REALMARK1234>').length).toBe(limited.split('</자료 REALMARK1234>').length);
   });
 
   it('quote는 글자 단위로 자르고, 짧은 글은 그대로 둔다', () => {

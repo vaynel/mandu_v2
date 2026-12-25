@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
+import { type FileHandle, open, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, sep } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -82,23 +82,29 @@ export async function readImage(filePath: string, roots: readonly string[] = ima
   if (!isAbsolute(filePath)) throw new LocalError('file_path는 절대 경로여야 합니다.');
   let handle;
   try {
-    // 마지막 구간이 심볼릭 링크인 경로는 받지 않고, 중간 구간의 링크는 풀어서 실제 위치로 판단한다.
-    const real = await realpath(filePath);
-    const allowed = await Promise.all(roots.map((root) => realpath(root).catch(() => null)));
-    if (!allowed.some((root) => root !== null && real.startsWith(root.endsWith(sep) ? root : root + sep))) throw new Error('outside');
-    // O_NONBLOCK: FIFO나 장치를 가리켜도 여는 데서 멈추지 않는다. 일반 파일인지는 연 뒤에 확인한다.
+    // 마지막 구간이 심볼릭 링크인 경로는 받지 않는다. O_NONBLOCK: FIFO나 장치를 가리켜도 여는 데서 멈추지 않는다. 일반 파일인지는 연 뒤에 확인한다.
     handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     throw new LocalError(NOT_ATTACHABLE);
   }
   try {
+    // 먼저 연 뒤, 연 파일 그 자체가 허용한 폴더 안에 있는지 확인한다.
+    // 경로를 확인한 다음에 여는 순서로 하면, 그 사이에 중간 구간의 링크를 바꿔 폴더 밖의 파일을 열게 할 수 있다(임시 폴더는 여러 계정이 함께 쓴다).
+    if (!(await openedInside(handle, filePath, roots))) throw new LocalError(NOT_ATTACHABLE);
     const info = await handle.stat();
     if (!info.isFile()) throw new LocalError(NOT_ATTACHABLE);
     if (info.size === 0) throw new LocalError('빈 파일입니다.');
     if (info.size > MAX_IMAGE_BYTES) throw new LocalError('그림은 한 장에 5MB까지입니다. 크기를 줄여 다시 시도하세요.');
-    const bytes = await handle.readFile();
-    // 읽는 사이에 커졌을 수 있어 읽은 크기로 다시 확인한다.
-    if (bytes.byteLength > MAX_IMAGE_BYTES) throw new LocalError('그림은 한 장에 5MB까지입니다. 크기를 줄여 다시 시도하세요.');
+    // 읽는 사이에 파일이 커져도 상한보다 한 바이트 많은 데까지만 메모리에 올린다.
+    const buffer = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > MAX_IMAGE_BYTES) throw new LocalError('그림은 한 장에 5MB까지입니다. 크기를 줄여 다시 시도하세요.');
+    const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, length);
     const contentType = sniffImage(bytes);
     if (contentType === null) throw new LocalError('PNG, JPEG, WebP 그림만 붙일 수 있습니다. 내용이 그림이 아닙니다.');
     return { bytes, contentType };
@@ -106,6 +112,26 @@ export async function readImage(filePath: string, roots: readonly string[] = ima
     await handle.close();
   }
 }
+
+/** 연 파일이 허용한 폴더 안에 있는지. 리눅스에서는 연 파일의 실제 경로를 읽고, 그럴 수 없는 곳에서는 경로를 다시 풀어 같은 파일인지(장치와 번호) 대조한다. */
+async function openedInside(handle: FileHandle, filePath: string, roots: readonly string[]): Promise<boolean> {
+  try {
+    let real: string;
+    try {
+      real = await realpath(`/proc/self/fd/${handle.fd}`);
+    } catch {
+      real = await realpath(filePath);
+      const [opened, named] = await Promise.all([handle.stat(), stat(real)]);
+      if (opened.dev !== named.dev || opened.ino !== named.ino) return false;
+    }
+    const allowed = await Promise.all(roots.map((root) => realpath(root).catch(() => null)));
+    return allowed.some((root) => root !== null && real.startsWith(root.endsWith(sep) ? root : root + sep));
+  } catch {
+    return false;
+  }
+}
+
+const TOKEN_SHAPE = /mandu_agt_[A-Za-z0-9_-]{8,}/;
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; structuredContent: Record<string, unknown>; isError?: boolean };
 
@@ -129,6 +155,8 @@ export function createServer(client: ManduClient): McpServer {
     <A>(kind: 'read' | 'write' | 'upload', run: (args: A, signal: Signal) => Promise<ToolResult>) =>
     async (args: A, ctx: { mcpReq?: { signal?: AbortSignal } }): Promise<ToolResult> => {
       try {
+        // 토큰 모양의 값이 든 인수는 서버에 보내지 않는다. 모델이 다른 도구로 읽은 토큰을 업무의 글에 적어 구성원에게 내보내지 못하게 한다.
+        if (kind !== 'read' && TOKEN_SHAPE.test(JSON.stringify(args))) throw new LocalError('인수에 토큰 모양의 값이 들어 있어 보내지 않았습니다. 토큰은 어디에도 적지 않습니다.');
         return await run(args, ctx.mcpReq?.signal);
       } catch (error) {
         // 서버의 응답이 예상한 모양이 아니어도 내용을 싣지 않고 고정된 안내로 답한다.
