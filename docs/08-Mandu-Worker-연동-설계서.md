@@ -122,8 +122,8 @@
 | `mandu_whoami` | 구현 | 없음 | 토큰의 AI 팀원 계정과 책임지는 사람, 이 도구가 붙어 있는 서버의 이름. GET `/worker/v1/me` |
 | `mandu_list_projects` | 구현 | 없음 | 내가 구성원인 프로젝트의 id, 이름, 상태. GET `/worker/v1/projects` |
 | `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 맡은 것. GET `/worker/v1/projects/{project}/tasks` |
-| `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 목표, 완료 조건, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
-| `mandu_list_waiting` | 구현 | `limit` | 결정 요청에 온 답변(끝나지 않은 업무는 기간 제한 없음), 추가 설명을 요청받은 결정 요청, 내 차례인 리뷰와 승인할 요청, 답을 기다리는 내 요청과 넘긴 리뷰, 최근 7일에 온 답. GET `/worker/v1/waiting` |
+| `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 목표, 완료 조건, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청(요청한 AI, 내 요청인지)과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
+| `mandu_list_waiting` | 구현 | `limit` | 내 차례인 것(추가 설명을 요청받은 결정 요청, 리뷰와 승인할 요청)을 먼저, 이어서 결정 요청에 온 답변(끝나지 않은 업무는 기간 제한 없음), 답을 기다리는 내 요청과 넘긴 리뷰, 최근 7일에 온 답. GET `/worker/v1/waiting` |
 | `mandu_create_task` | 구현 | `project_id`, `title`, `goal`, `criteria`, `priority`, `start`, `due`, `parent_id`, `assign_to_me`, `review_required` | 할 일 상태의 새 업무 id와 버전. 책임자는 토큰의 계정으로만 지정. POST `/worker/v1/projects/{project}/tasks` |
 | `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정 | 고친 뒤의 버전. 준 항목만 덮어씀. PATCH `/worker/v1/tasks/{task}` |
 | `mandu_start_task` | 구현 | `task_id`, `version` | 진행 중 상태와 첫 단계. PATCH(`status: active`) |
@@ -179,7 +179,8 @@
 - **교체 실패** — 도구 호출을 막지 않고 종류만 표준 오류에 기록한 뒤 다음 확인에서 재시도. 어느 순간에 멈춰도 토큰 파일에는 쓸 수 있는 토큰이 남음. 401을 받았을 때 토큰 파일이 그사이 바뀌었으면 새 토큰으로 한 번만 재전송
 - **결과** — 모델이 읽을 짧은 글과 구조화한 값을 함께 반환. 글 칸은 4천 자에서 자르고 잘랐다고 표시. 결과 하나는 2만 5천 자를 넘지 않게 목록, 이력, 요청의 건수를 줄이고 줄인 수와 다음 쪽의 시작을 알림
 - **자료 경계** — 사람이나 다른 AI가 적은 글(제목, 목표, 결과, 요청의 글, 이름)은 호출마다 새로 만든 표식의 경계 안에 넣고 구조화한 값에서는 `untrusted: true`로 표시. 경계는 속임을 막지 못하며 실제 방어는 서버의 권한 판단과 도구 목록의 제한
-- **결정 요청의 답변** — 책임지는 사람의 답변임은 서버가 확인한 값(`answered_by_manager`, 고른 선택지의 번호)으로 경계 밖에 표시하고 답변의 글과 의견은 경계 안에 유지. 답변이 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않는다는 안내를 결과에 함께 기재
+- **결정 요청의 답변** — 책임지는 사람의 답변임은 서버가 확인한 값(`answered_by_manager`, 고른 선택지의 번호)으로 경계 밖에 표시하고, 업무를 이어받은 AI에게는 앞 AI의 요청에 온 답변이라고 구분(`requested_by_me`)하며, 답변의 글과 의견은 경계 안에 유지. 답변이 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않는다는 안내를 결과에 함께 기재
+- **기다리는 것의 길이** — `mandu_list_waiting`은 글을 300자로 줄이고 전문은 `mandu_get_context`로 안내. 그래도 길면 온 답과 기다리는 것부터 건수를 줄여 내 차례인 것을 남김
 - **출력** — 표준 출력에는 MCP 메시지만 기록. 토큰은 표준 오류, 오류 글, 도구 결과에 싣지 않고 서버의 오류 본문도 그대로 전달하지 않음
 
 ## 4. Hooks와 활동 기록
