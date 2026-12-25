@@ -5,6 +5,7 @@ import type { Pool } from '@mandu/db';
 
 export const SESSION_COOKIE = `__Host-mandu_session=${'a'.repeat(43)}`;
 export const USER_PUBLIC_ID = '11111111-1111-4111-8111-111111111111';
+export const AGENT_PUBLIC_ID = '22222222-2222-4222-8222-222222222222';
 
 /** DB 함수가 거절할 때 던지는 오류와 같은 모양. */
 export function dbError(code: 'MD400' | 'MD403' | 'MD409', message: string): Error {
@@ -22,6 +23,11 @@ export function fakePool(answer: Answer, seen: string[] = []): Pool {
     seen.push(text);
     if (text.includes('mandu.find_session')) {
       return { rows: [{ user_id: '7', public_id: USER_PUBLIC_ID, display_name: '시험 계정', is_install_admin: false, can_create_projects: false, kind: 'human' }] };
+    }
+    if (text.includes('mandu.find_agent_token')) {
+      // 지문마다 다른 AI 계정으로 답한다. 같은 토큰은 같은 계정이다.
+      const hash = (params[0] as Buffer).toString('hex');
+      return { rows: [{ user_id: String(1000 + (parseInt(hash.slice(0, 6), 16) % 1000)), public_id: AGENT_PUBLIC_ID, display_name: '시험 AI' }] };
     }
     return { rows: answer(text, params) ?? [] };
   };

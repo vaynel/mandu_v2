@@ -176,7 +176,8 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
         />
       ) : null}
 
-      {project.role === 'owner' ? null : (
+      {/* 나갈 수 있는지는 서버가 알려 준다(소유자와 AI 팀원은 나갈 수 없다). 화면이 역할이나 계정의 종류로 스스로 판단하지 않는다. */}
+      {!project.canLeave ? null : (
         <div>
           <Button variant="quietDanger" disabled={busy} onClick={() => void leave()}>
             {t('members.leave')}

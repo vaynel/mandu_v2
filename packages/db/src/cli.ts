@@ -7,9 +7,15 @@
 //       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
 //   node dist/cli.js agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>
 //       AI 팀원 계정을 책임지는 사람을 정한다. 정하기 전에는 그 계정의 요청이 모두 거절된다.
+//   node dist/cli.js agent token issue <AI 계정 코드나 이름> [--out <파일의 절대 경로>] [--note <메모>]
+//       AI 팀원 토큰을 발급한다(30일, 14일 동안 쓰지 않으면 끝남). --out을 주면 본인만 읽는 파일(0600)에만 쓰고 화면에 내보내지 않는다.
+//       주지 않으면 토큰을 한 번만 출력한다. 계정마다 살아 있는 토큰은 둘까지다.
+//   node dist/cli.js agent token list [<AI 계정 코드나 이름>]      발급한 토큰의 번호와 상태(값은 나오지 않는다)
+//   node dist/cli.js agent token revoke <AI 계정 코드나 이름> [<토큰 번호>]   토큰 하나, 또는 그 계정의 토큰 전부를 회수
 import { listAccounts, setAccountRights, setAgentManager } from './accounts.js';
 import { GRANT_ITEMS, parseGrantItems } from './grant.js';
 import { migrate } from './migrate.js';
+import { runTokenCommand, TOKEN_USAGE, UsageError } from './token-command.js';
 
 const [command = 'migrate', ...args] = process.argv.slice(2);
 
@@ -37,10 +43,19 @@ if (command === 'migrate') {
   }
   await setAccountRights({}, accountId, rights);
   console.log('변경했습니다.');
+} else if (command === 'agent' && args[0] === 'token') {
+  try {
+    await runTokenCommand({}, args.slice(1), (line) => console.log(line));
+  } catch (error) {
+    // 오류 글에는 토큰이 없다. 사용법이 틀린 경우에만 사용법을 함께 보인다.
+    console.error(error instanceof Error ? error.message : error);
+    if (error instanceof UsageError) console.error(TOKEN_USAGE);
+    process.exit(error instanceof UsageError ? 2 : 1);
+  }
 } else if (command === 'agent') {
   const [action, agentId, managerId] = args;
   if (action !== 'set-manager' || agentId === undefined || managerId === undefined) {
-    console.error('사용법: agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>');
+    console.error(`사용법: agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>\n${TOKEN_USAGE}`);
     process.exit(2);
   }
   await setAgentManager({}, agentId, managerId);

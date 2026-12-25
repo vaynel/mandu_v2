@@ -1,0 +1,376 @@
+import { type Pool, type Transaction, withScope } from '@mandu/db';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { DECISION_LIMIT, decisionGroupSchema } from '../decisions/routes.js';
+import { rateLimited } from '../errors.js';
+import { type Outcome, runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
+import { kindSchema, myProjects, personSchema as person, projectParams, projectSummarySchema, wrap } from '../projects/routes.js';
+import { MAX_FILE_BYTES } from '../tasks/files.js';
+import {
+  acceptImagesOnly,
+  attachTaskFile,
+  cardSchema,
+  type Detail,
+  detailOf,
+  detailSchema,
+  fields,
+  fileStoreOf,
+  requestable,
+  requestParams,
+  taskParams,
+  type TaskRouteDeps,
+  uploadSchema,
+} from '../tasks/routes.js';
+import { agentOf, authenticateAgent } from './auth.js';
+
+/* 워커 주소(/worker/v1). AI 팀원이 토큰으로 쓰는 업무 경로다. `mandu mcp`의 도구가 이 경로를 부른다.
+   - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
+   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
+   - 허용 여부는 /api/v1과 같은 DB 함수가 판단한다. 여기서는 형식을 확인해 넘길 뿐이고 역할을 비교하지 않는다.
+   - 사람이 적은 글(제목, 목표, 결과, 요청의 글)은 그대로 준다. 자료임을 표시해 모델에 넘기는 것은 MCP 쪽이 한다. */
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** 토큰으로만 인증하는 경로(워커 주소). 이 표시가 있는 경로만 출처 확인에서 빠진다. 쿠키를 읽는 경로에는 붙이지 않는다. */
+    tokenAuth?: boolean;
+  }
+}
+
+const WORKER_PREFIX = '/worker/v1/';
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** 업무 맥락에 싣는 이력의 기본 건수. 더 보려면 history로 100건까지 요청한다. */
+const HISTORY_DEFAULT = 10;
+const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
+// 질의 값을 받지 않는 경로. 토큰을 주소에 실어 보내는 것 같은 실수를 조용히 받아 주지 않는다.
+const noQuery = { type: 'object', additionalProperties: false, properties: {} } as const;
+const count = (max: number) => ({ type: 'string', pattern: max >= 100 ? '^(0|[1-9][0-9]?|100)$' : '^(0|[1-9]|[1-4][0-9]|50)$' });
+
+const accountSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'displayName', 'kind', 'managedBy'],
+  properties: {
+    id: { type: 'string' },
+    displayName: { type: 'string' },
+    kind: kindSchema,
+    // 이 AI 팀원을 책임지는 사람. 이름만 싣는다.
+    managedBy: nullable({ type: 'object', additionalProperties: false, required: ['displayName'], properties: { displayName: { type: 'string' } } }),
+  },
+} as const;
+
+// 쪽을 나눈 업무 목록. 전체 건수와 다음 쪽의 시작을 함께 알린다.
+const taskPageSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['tasks', 'total', 'limit', 'offset', 'hasMore', 'nextOffset'],
+  properties: {
+    tasks: { type: 'array', maxItems: 50, items: cardSchema },
+    total: { type: 'integer' },
+    limit: { type: 'integer' },
+    offset: { type: 'integer' },
+    hasMore: { type: 'boolean' },
+    nextOffset: nullable({ type: 'integer' }),
+  },
+} as const;
+
+const projectRef = { type: 'object', additionalProperties: false, required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } } as const;
+const taskRef = { type: 'object', additionalProperties: false, required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string' } } } as const;
+const stepRef = { type: 'object', additionalProperties: false, required: ['key', 'label'], properties: { key: { type: 'string' }, label: { type: 'string' } } } as const;
+const group = (item: object) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['total', 'items'],
+  properties: { total: { type: 'integer' }, items: { type: 'array', maxItems: 50, items: item } },
+});
+
+const waitingSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['review', 'request', 'sent', 'submitted', 'answered', 'reviewed'],
+  properties: {
+    // 내 결정함과 같은 세 묶음: 내가 통과시키거나 되돌릴 수 있는 리뷰, 내가 승인할 수 있는 수정 요청, 내가 올려 답을 기다리는 요청.
+    review: decisionGroupSchema,
+    request: decisionGroupSchema,
+    sent: decisionGroupSchema,
+    // 내가 판단 단계로 넘겨 남의 판단을 기다리는 업무.
+    submitted: group({
+      type: 'object',
+      additionalProperties: false,
+      required: ['project', 'task', 'step', 'owner', 'onHold', 'at'],
+      properties: { project: projectRef, task: taskRef, step: stepRef, owner: nullable(person), onHold: { type: 'boolean' }, at: { type: 'string' } },
+    }),
+    // 내가 올린 수정 요청 가운데 최근 7일에 답이 온 것. 결정한 사람이 남긴 글을 함께 싣는다.
+    answered: group({
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'project', 'task', 'state', 'by', 'note', 'at'],
+      properties: {
+        id: { type: 'string' },
+        project: projectRef,
+        task: taskRef,
+        state: { enum: ['approved', 'rejected'] },
+        by: nullable(person),
+        note: nullable({ type: 'string' }),
+        at: { type: 'string' },
+      },
+    }),
+    // 내가 맡았거나 만든 업무의 판단 단계를 최근 7일에 남이 통과시키거나 되돌린 것.
+    reviewed: group({
+      type: 'object',
+      additionalProperties: false,
+      required: ['project', 'task', 'outcome', 'step', 'by', 'at'],
+      properties: { project: projectRef, task: taskRef, outcome: { enum: ['passed', 'returned'] }, step: nullable(stepRef), by: nullable(person), at: { type: 'string' } },
+    }),
+  },
+} as const;
+
+/** 업무 상세의 이력을 최근 것부터 정한 건수로 줄인다. 한 번의 응답이 모델의 맥락을 채우지 않게 한다. */
+function shorten(detail: Detail, history: number = HISTORY_DEFAULT): Detail {
+  return Array.isArray(detail.history) ? { ...detail, history: detail.history.slice(0, history) } : detail;
+}
+
+export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRouteDeps): Promise<void> {
+  const { config, pool } = deps;
+  const store = fileStoreOf(deps);
+
+  await app.register(async (worker) => {
+    // 토큰을 확인한 뒤에는 보낸 주소가 아니라 AI 팀원 계정으로 요청 수를 센다. 쓰기는 더 낮은 한도를 따로 센다.
+    // 토큰을 확인하기 전의 요청(틀린 토큰 포함)은 앱 전체의 주소 기준 제한에 걸린다(app.ts).
+    const key = (request: FastifyRequest) => `agent:${agentOf(request).id}`;
+    const allRequests = worker.createRateLimit({ max: config.rateLimit.workerPerMinute, timeWindow: 60_000, keyGenerator: key });
+    const writeRequests = worker.createRateLimit({ max: config.rateLimit.workerWritePerMinute, timeWindow: 60_000, keyGenerator: key });
+
+    // 이 범위에 등록하는 경로에만 "토큰으로만 인증함" 표시를 붙인다. 출처 확인의 예외(app.ts)는 이 표시를 보므로,
+    // 아래의 토큰 확인을 지나지 않는 경로가 예외를 얻는 일이 없다. 워커 주소가 아닌 경로를 이 범위에 등록하면 시작하지 않는다.
+    worker.addHook('onRoute', (route) => {
+      if (!route.url.startsWith(WORKER_PREFIX)) throw new Error(`Only ${WORKER_PREFIX} routes can be registered in the worker scope: ${route.url}`);
+      route.config = { ...route.config, tokenAuth: true };
+    });
+
+    // 본문을 읽기 전에 토큰을 확인한다. 인증하지 않은 요청의 본문(그림은 5MB까지)을 메모리로 읽지 않는다.
+    // 이 범위에 등록한 모든 경로에 걸리므로 새 경로가 인증을 빠뜨릴 수 없다.
+    worker.addHook('preParsing', async (request, reply, payload) => {
+      await authenticateAgent(pool, request);
+      for (const limit of READ_METHODS.has(request.method) ? [allRequests] : [allRequests, writeRequests]) {
+        const result = await limit(request);
+        if (!result.isAllowed && result.isExceeded) {
+          const seconds = Math.max(1, result.ttlInSeconds);
+          void reply.header('retry-after', seconds);
+          throw rateLimited(seconds);
+        }
+      }
+      return payload;
+    });
+
+    const read = <T>(request: FastifyRequest, run: (tx: Transaction) => Promise<T>): Promise<T> =>
+      withScope(pool, { userId: agentOf(request).id, channel: 'worker' }, run);
+
+    /**
+     * 워커 주소의 모든 쓰기가 지나는 한 곳. /api/v1과 같은 쓰기 규약(요청 번호, 예상 버전, 재전송 처리)을 쓴다.
+     * 실행권과 업무 연결의 확인은 아직 없다. 넣을 때 여기에 넣는다. 지금은 업무 버전의 대조(version_conflict)가 그 자리를 대신한다.
+     */
+    const write = <P>(request: FastifyRequest, action: string, target: unknown, body: WriteBody<P>, run: (tx: Transaction) => Promise<Outcome>): Promise<Outcome> =>
+      withScope(pool, { userId: agentOf(request).id, access: 'write', channel: 'worker' }, (tx) => runOperation(tx, body.update, action, target, body.params, () => run(tx)));
+
+    // 내 계정과 이 계정을 책임지는 사람.
+    worker.get('/worker/v1/me', { schema: { querystring: noQuery, response: { 200: wrap('account', accountSchema) } } }, async (request) => {
+      const account = await read(request, async (tx) => (await tx.query<{ account: unknown }>('select mandu.my_account() as account')).rows[0]!.account);
+      return { account };
+    });
+
+    // 내가 구성원인 프로젝트.
+    worker.get('/worker/v1/projects', { schema: { querystring: noQuery, response: { 200: wrap('projects', { type: 'array', items: projectSummarySchema }) } } }, async (request) => {
+      return { projects: await read(request, myProjects) };
+    });
+
+    // 한 프로젝트의 업무. 내가 맡은 것만 보기가 기본이다. 한 번에 많아야 50건.
+    worker.get(
+      '/worker/v1/projects/:project/tasks',
+      {
+        schema: {
+          params: projectParams,
+          querystring: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              scope: { enum: ['mine', 'all'] },
+              status: { enum: ['todo', 'active', 'review', 'done', 'canceled'] },
+              query: { type: 'string', minLength: 1, maxLength: 200 },
+              limit: count(50),
+              offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,5})$' },
+            },
+          },
+          response: { 200: taskPageSchema },
+        },
+      },
+      async (request) => {
+        const { project } = request.params as { project: string };
+        const query = request.query as { scope?: string; status?: string; query?: string; limit?: string; offset?: string };
+        const page = await read(request, async (tx) => {
+          const { rows } = await tx.query<{ page: { total: number; limit: number; offset: number; items: unknown[] } }>(
+            'select mandu.project_task_page($1, $2, $3, $4, $5, $6) as page',
+            [project, query.scope !== 'all', query.status ?? null, query.query ?? null, query.limit === undefined ? null : Number(query.limit), Number(query.offset ?? '0')],
+          );
+          return rows[0]!.page;
+        });
+        const next = page.offset + page.items.length;
+        const hasMore = next < page.total;
+        return { tasks: page.items, total: page.total, limit: page.limit, offset: page.offset, hasMore, nextOffset: hasMore ? next : null };
+      },
+    );
+
+    // 업무 하나의 맥락: 목표, 완료 조건, 결과, 흐름과 지금 단계, 이어진 업무, 수정 요청, 최근 이력, 붙은 그림, 내가 할 수 있는 것.
+    worker.get(
+      '/worker/v1/tasks/:task',
+      {
+        schema: {
+          params: taskParams,
+          querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request) => {
+        const { task } = request.params as { task: string };
+        const { history } = request.query as { history?: string };
+        return { task: shorten(await read(request, (tx) => detailOf(tx, task)), history === undefined ? HISTORY_DEFAULT : Number(history)) };
+      },
+    );
+
+    // 내가 기다리는 것과 내 차례인 것.
+    worker.get(
+      '/worker/v1/waiting',
+      { schema: { querystring: { type: 'object', additionalProperties: false, properties: { limit: count(50) } }, response: { 200: wrap('waiting', waitingSchema) } } },
+      async (request) => {
+        const limit = Number((request.query as { limit?: string }).limit ?? '30');
+        const waiting = await read(request, async (tx) => {
+          const { rows } = await tx.query<{ decisions: object; waiting: object }>('select mandu.my_decisions($1) as decisions, mandu.my_waiting($2) as waiting', [
+            Math.min(limit, DECISION_LIMIT),
+            limit,
+          ]);
+          return { ...rows[0]!.decisions, ...rows[0]!.waiting };
+        });
+        return { waiting };
+      },
+    );
+
+    // 업무 등록. 할 일 상태로 생긴다.
+    worker.post<{ Body: WriteBody<Record<string, unknown>> }>(
+      '/worker/v1/projects/:project/tasks',
+      {
+        schema: {
+          params: projectParams,
+          body: writeBody('create', { required: ['title'], properties: { ...fields, parentId: { type: 'string', pattern: UUID } } }),
+          response: { 201: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const { project } = request.params as { project: string };
+        const outcome = await write(request, 'create_task', project, request.body, async (tx) => {
+          const created = await tx.query<{ id: string }>('select mandu.create_task($1, $2) as id', [project, JSON.stringify(request.body.params)]);
+          return { status: 201, body: { task: shorten(await detailOf(tx, created.rows[0]!.id)) }, project };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 내 업무 고치기, 시작(status), 작업 결과 적기(result), 다음 단계로 넘기기와 남의 리뷰 통과(step: next), 되돌리기(step: back).
+    // 칸반의 순서 바꾸기와 리뷰 필수 여부는 받지 않는다.
+    const { reviewRequired: _reviewRequired, docsRequired: _docsRequired, ...editable } = fields;
+    worker.patch<{ Body: WriteBody<Record<string, unknown>> }>(
+      '/worker/v1/tasks/:task',
+      {
+        schema: {
+          params: taskParams,
+          body: {
+            ...writeBody('change'),
+            properties: {
+              ...writeBody('change').properties,
+              params: {
+                type: 'object',
+                additionalProperties: false,
+                minProperties: 1,
+                properties: { ...editable, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] } },
+              },
+            },
+          },
+          response: { 200: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const { task } = request.params as { task: string };
+        const outcome = await write(request, 'update_task', task, request.body, async (tx) => {
+          await tx.query('select mandu.update_task($1, $2, $3)', [task, request.body.update.expectedVersion, JSON.stringify(request.body.params)]);
+          const detail = shorten(await detailOf(tx, task));
+          return { status: 200, body: { task: detail }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 남의 업무에 수정 요청 올리기. 새로 만드는 요청이라 예상 버전은 0이다.
+    worker.post<{ Body: WriteBody<{ changes: Record<string, unknown>; note?: string }> }>(
+      '/worker/v1/tasks/:task/change-requests',
+      {
+        schema: {
+          params: taskParams,
+          body: writeBody('create', {
+            required: ['changes'],
+            properties: {
+              changes: { type: 'object', additionalProperties: false, minProperties: 1, properties: requestable },
+              note: { type: 'string', maxLength: 2000 },
+            },
+          }),
+          response: { 201: wrap('task', detailSchema) },
+        },
+      },
+      async (request, reply) => {
+        const { task } = request.params as { task: string };
+        const { params } = request.body;
+        const outcome = await write(request, 'request_task_change', task, request.body, async (tx) => {
+          await tx.query('select mandu.request_task_change($1, $2, $3)', [task, JSON.stringify(params.changes), params.note ?? '']);
+          const detail = shorten(await detailOf(tx, task));
+          return { status: 201, body: { task: detail }, project: detail.projectId };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      },
+    );
+
+    // 내가 올린 요청 거두기와, 내 업무에 온 요청 승인. 반려하는 경로는 두지 않는다(반려는 사람이 한다).
+    for (const [verb, sql] of [
+      ['approve', 'select mandu.decide_task_change($1, true, $2) as task'],
+      ['cancel', 'select mandu.cancel_task_change($1) as task'],
+    ] as const) {
+      worker.post<{ Body: WriteBody<{ note?: string }> }>(
+        `/worker/v1/change-requests/:request/${verb}`,
+        {
+          schema: {
+            params: requestParams,
+            body: writeBody('create', verb === 'cancel' ? {} : { properties: { note: { type: 'string', maxLength: 2000 } } }),
+            response: { 200: wrap('task', detailSchema) },
+          },
+        },
+        async (request, reply) => {
+          const { request: requestId } = request.params as { request: string };
+          const outcome = await write(request, `${verb}_task_change`, requestId, request.body, async (tx) => {
+            const { rows } = await tx.query<{ task: string }>(sql, verb === 'cancel' ? [requestId] : [requestId, request.body.params.note ?? '']);
+            const detail = shorten(await detailOf(tx, rows[0]!.task));
+            return { status: 200, body: { task: detail }, project: detail.projectId };
+          });
+          return reply.code(outcome.status).send(outcome.body);
+        },
+      );
+    }
+
+    // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).
+    await worker.register(async (scope) => {
+      acceptImagesOnly(scope);
+      scope.post<{ Body: unknown; Querystring: { name: string } }>(
+        '/worker/v1/tasks/:task/files',
+        { bodyLimit: MAX_FILE_BYTES, schema: { ...uploadSchema, response: { 201: wrap('task', detailSchema) } } },
+        async (request, reply) => {
+          const detail = await attachTaskFile(pool, store, request, { userId: agentOf(request).id, channel: 'worker' });
+          return reply.code(201).send({ task: shorten(detail) });
+        },
+      );
+    });
+  });
+}

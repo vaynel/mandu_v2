@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { createSession, endSession, findSession, type Pool, type SessionUser } from '@mandu/db';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
-import { unauthenticated } from '../errors.js';
+import { invalidRequest, unauthenticated } from '../errors.js';
 
 /* 로그인 세션.
    쿠키에는 무작위 값만 담고 DB에는 서버 비밀값으로 만든 지문만 둔다. 요청마다 DB에서 세션과 계정의 현재 상태를 다시 읽는다.
@@ -77,9 +77,17 @@ export async function currentUser(pool: Pool, config: Config, request: FastifyRe
   return user;
 }
 
-/** 로그인한 계정을 돌려준다. 로그인하지 않았으면 401로 거절한다. */
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * 로그인한 계정을 돌려준다. 로그인하지 않았으면 401로 거절한다.
+ * AI 팀원의 브라우저 세션은 읽기만 된다. 화면을 열어 확인하고 그림을 찍는 데 쓰는 세션이고, 쓰기는 토큰과 워커 주소(/worker/v1)로만 한다.
+ * 최종 판단은 DB가 한다(mandu_private.require_user가 AI 계정의 쓰기 트랜잭션을 거절한다).
+ * 여기서는 본문을 저장소에 쓰는 것 같은 일이 일어나기 전에 같은 사유로 먼저 거절할 뿐이다.
+ */
 export async function requireUser(pool: Pool, config: Config, request: FastifyRequest): Promise<SessionUser> {
   const user = await currentUser(pool, config, request);
   if (user === null) throw unauthenticated();
+  if (user.kind === 'agent' && !READ_METHODS.has(request.method)) throw invalidRequest('session.read_only');
   return user;
 }

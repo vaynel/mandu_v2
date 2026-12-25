@@ -1,5 +1,5 @@
 import { type Pool, type Transaction, withScope } from '@mandu/db';
-import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
@@ -50,7 +50,7 @@ const cardProperties = {
   },
 } as const;
 
-const cardSchema = { type: 'object', additionalProperties: false, required: Object.keys(cardProperties), properties: cardProperties } as const;
+export const cardSchema = { type: 'object', additionalProperties: false, required: Object.keys(cardProperties), properties: cardProperties } as const;
 
 // 선행이나 후속으로 이어진 업무. 제목과 상태만 싣는다.
 const linkedSchema = {
@@ -155,10 +155,10 @@ const detailProperties = {
   canManage: { type: 'boolean' },
 } as const;
 
-const detailSchema = { type: 'object', additionalProperties: false, required: Object.keys(detailProperties), properties: detailProperties } as const;
+export const detailSchema = { type: 'object', additionalProperties: false, required: Object.keys(detailProperties), properties: detailProperties } as const;
 
 // 등록과 수정에서 함께 받는 항목.
-const fields = {
+export const fields = {
   title: { type: 'string', maxLength: 400 },
   goal: { type: 'string', maxLength: 10000 },
   criteria: { type: 'string', maxLength: 10000 },
@@ -173,7 +173,7 @@ const fields = {
 } as const;
 
 // 수정 요청으로 바꾸자고 할 수 있는 항목. 리뷰 필수 여부와 단계 이동은 요청으로 바꾸지 않는다.
-const requestable = {
+export const requestable = {
   title: { type: 'string', minLength: 1, maxLength: 400 },
   goal: { type: 'string', maxLength: 10000 },
   criteria: { type: 'string', maxLength: 10000 },
@@ -182,11 +182,11 @@ const requestable = {
   start: nullable(date),
   due: nullable(date),
 } as const;
-const requestParams = { type: 'object', required: ['request'], properties: { request: { type: 'string', pattern: UUID } } } as const;
+export const requestParams = { type: 'object', required: ['request'], properties: { request: { type: 'string', pattern: UUID } } } as const;
 
-const taskParams = { type: 'object', required: ['task'], properties: { task: { type: 'string', pattern: UUID } } } as const;
+export const taskParams = { type: 'object', required: ['task'], properties: { task: { type: 'string', pattern: UUID } } } as const;
 
-interface Detail {
+export interface Detail {
   projectId: string;
   [key: string]: unknown;
 }
@@ -196,7 +196,7 @@ interface Detail {
  * 지우지 못해도 요청은 실패로 돌리지 않는다. DB에서는 이미 지워졌으므로 다시 시도해도 같은 열쇠를 알 수 없다.
  * 대신 남은 열쇠를 경고로 기록해 운영자가 찾아 지울 수 있게 한다. 열쇠는 서버가 만든 임의의 값이라 기록해도 내용이 드러나지 않는다.
  */
-async function discardStored(store: FileStore | null, keys: readonly string[], log: FastifyBaseLogger): Promise<void> {
+export async function discardStored(store: FileStore | null, keys: readonly string[], log: FastifyBaseLogger): Promise<void> {
   await Promise.all(
     keys.map(async (storageKey) => {
       try {
@@ -209,7 +209,7 @@ async function discardStored(store: FileStore | null, keys: readonly string[], l
   );
 }
 
-async function detailOf(tx: Transaction, taskId: string): Promise<Detail> {
+export async function detailOf(tx: Transaction, taskId: string): Promise<Detail> {
   const { rows } = await tx.query<{ task: Detail }>('select mandu.task_detail($1) as task', [taskId]);
   return rows[0]!.task;
 }
@@ -221,9 +221,14 @@ export interface TaskRouteDeps {
   fileStore?: FileStore;
 }
 
+/** 그림의 저장소. 넘겨받은 것이 없으면 설정의 폴더에 만들고, 폴더를 정하지 않았으면 null(그림을 올릴 수 없다). */
+export function fileStoreOf(deps: TaskRouteDeps): FileStore | null {
+  return deps.fileStore ?? (deps.config.filesDir === undefined ? null : createFileStore(deps.config.filesDir));
+}
+
 export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDeps): Promise<void> {
   const { config, pool } = deps;
-  const store = deps.fileStore ?? (config.filesDir === undefined ? null : createFileStore(config.filesDir));
+  const store = fileStoreOf(deps);
 
   app.get(
     '/api/v1/projects/:project/tasks',
@@ -483,6 +488,60 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
   }
 }
 
+/** 그림을 올리는 경로의 주소와 질의 값. 이름은 보여 주는 데만 쓴다. */
+export const uploadSchema = {
+  params: taskParams,
+  querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
+} as const;
+
+/**
+ * 그 범위의 경로가 그림만 받게 한다. JSON이나 글자로 보낸 본문은 읽지 않고 거절한다.
+ * 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
+ * 앱 전체에 등록하면 다른 경로도 그림 형식으로 보낸 본문을 JSON 상한(256 KiB)이 아니라 5MB까지 읽는다.
+ */
+export function acceptImagesOnly(scope: FastifyInstance): void {
+  scope.removeContentTypeParser(['application/json', 'text/plain']);
+  scope.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
+}
+
+/**
+ * 올린 그림을 업무에 붙이고 바뀐 업무 상세를 돌려준다. 브라우저의 올리기 경로와 워커 주소의 올리기 경로가 함께 쓴다.
+ * 순서: 붙일 수 있는 사람인지 DB에 묻고, 실제 내용으로 그림인지 확인하고, 저장소에 쓴 뒤 DB에 기록한다. 기록하지 못하면 쓴 내용을 지운다.
+ */
+export async function attachTaskFile(
+  pool: Pool,
+  store: FileStore | null,
+  request: FastifyRequest<{ Body: unknown; Querystring: { name: string } }>,
+  who: { userId: string; channel?: 'worker' },
+): Promise<Detail> {
+  if (store === null) throw new HttpError(404, 'invalid_request', 'Unknown path');
+  const { task } = request.params as { task: string };
+  const scope = who.channel === undefined ? { userId: who.userId } : { userId: who.userId, channel: who.channel };
+  // 저장소에 쓰기 전에, 이 사람이 이 업무에 붙일 수 있는지 DB에 먼저 묻는다. 거절되면 디스크에 아무것도 쓰지 않는다.
+  // 여기서 통과해도 붙이는 순간에 mandu.add_task_file이 다시 판단한다(그 사이에 권한이나 업무가 바뀔 수 있다).
+  await withScope(pool, scope, (tx) => tx.query('select mandu.check_task_attach($1)', [task]));
+  const bytes = request.body;
+  if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
+  // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
+  const type = sniffImage(bytes);
+  const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+  if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
+  const name = cleanName(request.query.name);
+  if (name === '') throw invalidRequest('file.name_invalid');
+
+  const stored = await store.put(bytes);
+  try {
+    return await withScope(pool, { ...scope, access: 'write' }, async (tx) => {
+      await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
+      return detailOf(tx, task);
+    });
+  } catch (error) {
+    // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
+    await discardStored(store, [stored.key], request.log);
+    throw error;
+  }
+}
+
 const fileParams = { type: 'object', required: ['file'], properties: { file: { type: 'string', pattern: UUID } } } as const;
 
 /**
@@ -497,48 +556,13 @@ async function registerFileRoutes(app: FastifyInstance, deps: TaskRouteDeps, sto
   // 그림은 JSON이 아니라 내용 그대로 받는다. 본문 처리기를 올리기 경로만 든 범위에 등록한다.
   // 앱 전체에 등록하면 다른 경로도 그림 형식으로 보낸 본문을 JSON 상한(256 KiB)이 아니라 5MB까지 읽는다.
   await app.register(async (scope) => {
-    // 이 경로는 그림만 받는다. JSON이나 글자로 보낸 본문은 읽지 않고 거절한다.
-    scope.removeContentTypeParser(['application/json', 'text/plain']);
-    scope.addContentTypeParser([...IMAGE_TYPES], { parseAs: 'buffer', bodyLimit: MAX_FILE_BYTES }, (_request, body, done) => done(null, body));
-
+    acceptImagesOnly(scope);
     scope.post<{ Body: unknown; Querystring: { name: string } }>(
       '/api/v1/tasks/:task/files',
-      {
-        bodyLimit: MAX_FILE_BYTES,
-        schema: {
-          params: taskParams,
-          querystring: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 400 } } },
-          response: { 201: wrap('task', detailSchema) },
-        },
-      },
+      { bodyLimit: MAX_FILE_BYTES, schema: { ...uploadSchema, response: { 201: wrap('task', detailSchema) } } },
       async (request, reply) => {
         const user = await requireUser(pool, config, request);
-        if (store === null) throw unavailable();
-        const { task } = request.params as { task: string };
-        // 저장소에 쓰기 전에, 이 사람이 이 업무에 붙일 수 있는지 DB에 먼저 묻는다. 거절되면 디스크에 아무것도 쓰지 않는다.
-        // 여기서 통과해도 붙이는 순간에 mandu.add_task_file이 다시 판단한다(그 사이에 권한이나 업무가 바뀔 수 있다).
-        await withScope(pool, { userId: user.id }, (tx) => tx.query('select mandu.check_task_attach($1)', [task]));
-        const bytes = request.body;
-        if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw invalidRequest('file.invalid');
-        // 요청이 말한 형식을 믿지 않는다. 내용의 앞머리가 받아들이는 그림 형식이고 말한 형식과 같아야 한다.
-        const type = sniffImage(bytes);
-        const declared = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
-        if (type === null || type !== declared) throw invalidRequest('file.type_not_allowed');
-        const name = cleanName(request.query.name);
-        if (name === '') throw invalidRequest('file.name_invalid');
-
-        const stored = await store.put(bytes);
-        let detail: Detail;
-        try {
-          detail = await withScope(pool, { userId: user.id, access: 'write' }, async (tx) => {
-            await tx.query('select mandu.add_task_file($1, $2, $3, $4, $5, $6)', [task, name, type, bytes.length, stored.sha256, stored.key]);
-            return detailOf(tx, task);
-          });
-        } catch (error) {
-          // 등록하지 못했으면 저장소에 넣은 내용을 남기지 않는다.
-          await discardStored(store, [stored.key], request.log);
-          throw error;
-        }
+        const detail = await attachTaskFile(pool, store, request, { userId: user.id });
         // 등록이 확정된 뒤에 답한다. 답을 보내다 난 오류로는 내용을 지우지 않는다(DB의 기록이 없는 내용을 가리키게 된다).
         return reply.code(201).send({ task: detail });
       },

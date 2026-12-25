@@ -22,6 +22,10 @@ export interface Config {
   rateLimit: {
     perMinute: number;
     authPerMinute: number;
+    /** 워커 주소(/worker/v1)에서 AI 팀원 계정 하나가 1분 동안 보낼 수 있는 요청 수. 주소가 아니라 계정으로 센다. */
+    workerPerMinute: number;
+    /** 그 가운데 쓰기 요청 수. 읽기보다 낮게 둔다. */
+    workerWritePerMinute: number;
   };
   logLevel: string;
   /** API 문서(/api/docs)를 제공할지. 개발 서버에서만 켠다. 켜도 로그인한 사람에게만 보인다. */
@@ -112,6 +116,8 @@ export function loadConfig(env: Env = process.env): Config {
     rateLimit: {
       perMinute: integer(env, 'MANDU_RATE_LIMIT_PER_MINUTE', 600, 1, 100_000),
       authPerMinute: integer(env, 'MANDU_AUTH_RATE_LIMIT_PER_MINUTE', 30, 1, 100_000),
+      workerPerMinute: integer(env, 'MANDU_WORKER_RATE_LIMIT_PER_MINUTE', 300, 1, 100_000),
+      workerWritePerMinute: integer(env, 'MANDU_WORKER_WRITE_RATE_LIMIT_PER_MINUTE', 60, 1, 100_000),
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
     apiDocs: flag(env, 'MANDU_API_DOCS'),

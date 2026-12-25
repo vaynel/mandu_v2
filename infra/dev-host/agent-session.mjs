@@ -1,13 +1,18 @@
-// 개발 서버에서 AI 팀원의 계정과 로그인 세션을 운영자가 발급한다. dev-host.sh agent-session 으로만 실행한다.
+// 개발 서버에서 AI 팀원의 계정과, 화면을 보는 데만 쓰는 브라우저 세션을 운영자가 발급한다. dev-host.sh agent-session 으로만 실행한다.
 //
 // AI는 사람의 Google, GitHub 계정이나 비밀번호로 로그인하지 않는다. 대신 이 서버의 운영자가
 // "이 서버가 발급한 AI 계정"이라는 별도 발급자(urn:mandu:dev-host:agent)로 계정을 만들고 세션을 내준다.
+//   - 이 세션은 읽기만 된다. 배포한 화면을 열어 확인하고 그림을 찍는 데 쓴다(agent-view.mjs).
+//     AI 팀원 계정의 브라우저 세션으로 보낸 쓰기는 API와 DB가 모두 거절한다(session.read_only).
+//     업무 등록, 결과 적기, 그림 붙이기 같은 쓰기는 dev-host.sh agent-token 으로 발급한 토큰과 워커 주소(/worker/v1)로 한다.
 //   - 이 발급자의 계정에만 세션을 만든다. 로그인 서버(Keycloak)로 들어오는 사람 계정의 세션은 만들 수 없다.
 //   - 계정은 AI 팀원(kind = 'agent')으로 만들고 책임지는 사람(사람 계정의 계정 코드)을 함께 정한다.
 //     책임지는 사람이 없거나 정지된 AI 계정은 세션이 있어도 모든 요청이 거절된다. 이미 정해진 계정은 생략하면 그대로 둔다.
-//   - 계정을 만들었다고 프로젝트가 보이지는 않는다. 다른 구성원처럼 소유자나 관리자가 초대해야 한다.
+//   - 계정을 만들었다고 프로젝트가 보이지는 않는다. 다른 구성원처럼 소유자나 관리자가 초대하고 책임지는 사람이 수락해야 한다.
 //   - 세션은 8시간 뒤 만료된다. 쿠키 값은 화면에 내보내지 않고 본인만 읽을 수 있는 파일에만 쓴다.
-// 정식 연결 방식(워커 인증서와 MCP)이 생기면 이 방식은 없앤다.
+// 이 스크립트는 테이블을 소유한 마이그레이션 계정과 API의 세션 비밀값을 쓴다(운영자만 실행한다).
+// 만드는 세션이 읽기 전용이 되어, 이 세션 파일이 새어 나가도 그 AI 계정이 볼 수 있는 것을 읽는 데 그친다.
+// 워커 등록과 화면 확인의 정식 방식이 생기면 이 방식은 없앤다.
 import { createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, writeFileSync } from 'node:fs';
 import pg from 'pg';
@@ -63,6 +68,7 @@ try {
   console.log(`계정 코드: ${rows[0].public_id}`);
   console.log(`세션 만료: ${expires.toISOString()}`);
   console.log(`브라우저 상태 파일: ${outFile}`);
+  console.log('이 세션은 읽기만 됩니다. 쓰기는 dev-host.sh agent-token 으로 발급한 토큰으로 합니다.');
 } catch (error) {
   await client.query('rollback').catch(() => {});
   console.error(error instanceof Error ? error.message : error);

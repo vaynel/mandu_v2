@@ -36,7 +36,7 @@ const itemSchema = {
   },
 } as const;
 
-const groupSchema = {
+export const decisionGroupSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['total', 'items'],
@@ -48,7 +48,7 @@ const decisionsSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['review', 'request', 'sent'],
-  properties: { review: groupSchema, request: groupSchema, sent: groupSchema },
+  properties: { review: decisionGroupSchema, request: decisionGroupSchema, sent: decisionGroupSchema },
 } as const;
 
 const countSchema = { type: 'object', additionalProperties: false, required: ['count'], properties: { count: { type: 'integer' } } } as const;

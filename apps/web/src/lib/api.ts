@@ -35,6 +35,8 @@ export interface Member {
 }
 
 export interface ProjectDetail extends ProjectSummary {
+  /** 스스로 나갈 수 있는지. 서버가 판단한다. */
+  canLeave: boolean;
   members: Member[];
 }
 

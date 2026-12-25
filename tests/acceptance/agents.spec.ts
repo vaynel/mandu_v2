@@ -2,29 +2,40 @@ import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { createPool, listAccounts, type Pool, setAccountRights, setAgentManager, signIn } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
-import { addProject, addSignedInAgent, addSignedInUser, AGENT_ISSUER, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addProject, addSignedInAgent, addSignedInUser, AGENT_ISSUER, bearer, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, projectDetail, write } from './http.js';
 
 /* AI 팀원 계정. 사람과 구분되고, 권한 표에서 "불가"인 동작은 DB 함수가 거절하며 저장된 값이 바뀌지 않는지 확인한다.
+   AI 팀원의 쓰기는 토큰과 워커 주소(/worker/v1)로 한다. 브라우저 세션은 읽기만 되므로 읽는 확인에만 쓴다.
+   워커 주소에 경로가 없는 동작(초대, 나가기, 삭제, 반려 등)의 규칙은 DB 함수를 AI 계정의 범위로 직접 불러 확인한다.
    허용한 것(남의 일반 업무의 리뷰, 자기 업무에 온 수정 요청의 승인)은 되고 AI가 한 것으로 남는지,
    업무 상세가 알려 주는 것(canAdvance, canDecide, canReject)과 실제 결과가 같은지도 확인한다.
    다른 시험과 계정을 함께 쓰지 않는다. */
 
 let owner: Pool;
+/** API가 쓰는 앱 계정의 연결. */
+let app: Pool;
 const contexts: APIRequestContext[] = [];
 
 test.beforeAll(() => {
   owner = createPool({ ...migratorDb, max: 2 });
+  app = createPool({ ...appDb, max: 2 });
 });
 
 test.afterAll(async () => {
   await Promise.all(contexts.map((context) => context.dispose()));
   await owner.end();
+  await app.end();
 });
 
 interface Who {
   user: SeededUser;
+  /** 쓰기와 읽기에 쓰는 연결. 사람은 세션 쿠키, AI 팀원은 토큰이다. */
   context: APIRequestContext;
+  /** 브라우저 세션의 연결. 사람은 context와 같고, AI 팀원은 읽기만 되는 세션이다. */
+  browser: APIRequestContext;
+  /** context가 부르는 주소의 앞부분. 사람은 /api/v1, AI 팀원은 /worker/v1. */
+  base: string;
 }
 
 interface Named {
@@ -74,10 +85,29 @@ interface Decisions {
 const secret = apiServerEnv.MANDU_SESSION_SECRET!;
 
 async function contextOf(user: SeededUser): Promise<Who> {
-  const context = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } });
+  const browser = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } });
+  contexts.push(browser);
+  if (user.agentToken === undefined) return { user, context: browser, browser, base: '/api/v1' };
+  const context = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: bearer(user.agentToken) });
   contexts.push(context);
-  return { user, context };
+  return { user, context, browser, base: '/worker/v1' };
 }
+
+/** AI 계정의 범위로(워커 주소로 온 요청처럼) DB 함수를 직접 부른다. 워커 주소에 경로가 없는 동작의 규칙을 확인할 때 쓴다. 끝나면 되돌린다. */
+async function inDb(who: Who, sql: string, params: unknown[] = []): Promise<unknown> {
+  const client = await app.connect();
+  try {
+    await client.query('begin');
+    await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.channel', 'worker', true)", [who.user.id]);
+    return (await client.query(sql, params)).rows[0];
+  } finally {
+    await client.query('rollback');
+    client.release();
+  }
+}
+
+const DENIED = { code: 'MD403' };
+const refusedWith = (message: string) => ({ code: 'MD400', message });
 
 const person = async (label: string): Promise<Who> => contextOf(await addSignedInUser(owner, label, secret));
 const agentOf = async (label: string, manager: Who | null): Promise<Who> => contextOf(await addSignedInAgent(owner, label, secret, manager?.user.id ?? null));
@@ -103,7 +133,7 @@ async function team(name = 'AI 팀원 시험'): Promise<Team> {
 }
 
 async function createTask(who: Who, project: SeededProject, params: Record<string, unknown>): Promise<Task> {
-  const response = await write(who.context, `/api/v1/projects/${project.publicId}/tasks`, { result: '시험용 작업 결과', ...params });
+  const response = await write(who.context, `${who.base}/projects/${project.publicId}/tasks`, { result: '시험용 작업 결과', ...params });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()).task as Task;
 }
@@ -114,14 +144,14 @@ async function changed(response: APIResponse): Promise<Task> {
 }
 
 function patch(who: Who, task: { id: string; version: number }, params: Record<string, unknown>): Promise<APIResponse> {
-  return who.context.patch(`/api/v1/tasks/${task.id}`, {
+  return who.context.patch(`${who.base}/tasks/${task.id}`, {
     headers: { origin: apiUrl },
     data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params },
   });
 }
 
 async function detail(who: Who, taskId: string): Promise<Task> {
-  const response = await who.context.get(`/api/v1/tasks/${taskId}`);
+  const response = await who.context.get(`${who.base}/tasks/${taskId}`);
   expect(response.status(), await response.text()).toBe(200);
   return (await response.json()).task as Task;
 }
@@ -137,18 +167,29 @@ async function toGate(who: Who, task: Task): Promise<Task> {
 }
 
 async function askChange(who: Who, task: Task, changes: Record<string, unknown>): Promise<string> {
-  const response = await write(who.context, `/api/v1/tasks/${task.id}/change-requests`, { changes, note: '시험 요청' });
+  const response = await write(who.context, `${who.base}/tasks/${task.id}/change-requests`, { changes, note: '시험 요청' });
   expect(response.status(), await response.text()).toBe(201);
   const open = ((await response.json()).task as Task).changeRequests.filter((item) => item.state === 'open' && item.requestedBy.id === who.user.publicId);
   return open[0]!.id;
 }
 
-const decide = (who: Who, requestId: string, verb: 'approve' | 'reject' | 'cancel') => write(who.context, `/api/v1/change-requests/${requestId}/${verb}`);
+/** 요청을 하나 더 올리고 그 업무를 돌려준다. 같은 사람이 한 업무에 요청을 둘 올렸을 때 쓴다. */
+async function taskWithRequest(who: Who, task: Task, changes: Record<string, unknown>): Promise<Task> {
+  const response = await write(who.context, `${who.base}/tasks/${task.id}/change-requests`, { changes, note: '시험 요청' });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()).task as Task;
+}
+
+const decide = (who: Who, requestId: string, verb: 'approve' | 'reject' | 'cancel') => write(who.context, `${who.base}/change-requests/${requestId}/${verb}`);
+/** AI 팀원의 반려. 워커 주소에는 반려하는 경로가 없으므로 DB 함수를 직접 부른다. */
+const rejectInDb = (who: Who, requestId: string) => inDb(who, 'select mandu.decide_task_change($1, false, $2)', [requestId, '']);
 
 async function decisions(who: Who): Promise<Decisions> {
-  const response = await who.context.get('/api/v1/decisions');
+  // AI 팀원은 워커 주소의 "내가 기다리는 것"에서 같은 세 묶음을 받는다.
+  const response = await who.context.get(who.base === '/api/v1' ? '/api/v1/decisions' : '/worker/v1/waiting?limit=50');
   expect(response.status(), await response.text()).toBe(200);
-  return (await response.json()).decisions as Decisions;
+  const body = await response.json();
+  return (who.base === '/api/v1' ? body.decisions : body.waiting) as Decisions;
 }
 
 /** 거절된 뒤 업무의 버전, 상태와 단계가 그대로인지. */
@@ -158,7 +199,7 @@ async function expectUntouched(who: Who, before: Task): Promise<void> {
 }
 
 async function invitationsOf(who: Who): Promise<Array<{ id: string; projectName: string; role: string; invitedByKind: string; for: Named | null }>> {
-  const response = await who.context.get('/api/v1/invitations');
+  const response = await who.browser.get('/api/v1/invitations');
   expect(response.status(), await response.text()).toBe(200);
   return (await response.json()).invitations;
 }
@@ -172,7 +213,7 @@ const storedRole = async (project: SeededProject, user: SeededUser) =>
 
 test('AI 팀원 계정은 내 계정과 구성원 목록에서 사람과 구분되고, 책임지는 사람의 이름이 함께 나온다', async () => {
   const t = await team();
-  const me = await t.ai.context.get('/api/v1/me');
+  const me = await t.ai.browser.get('/api/v1/me');
   expect((await me.json()).user).toEqual({ id: t.ai.user.publicId, displayName: t.ai.user.displayName, kind: 'agent', isInstallAdmin: false, canCreateProjects: false });
   expect((await (await t.carol.context.get('/api/v1/me')).json()).user.kind).toBe('human');
 
@@ -210,7 +251,7 @@ test('AI 팀원은 자기가 맡은 업무의 리뷰를 통과시키거나 되�
   // 시작한 업무의 책임자는 AI 팀원이 바꿀 수 없다. 책임자에서 빠져 통과시키는 길이 없다.
   const swapped = await patch(t.ai, task, { ownerId: t.carol.user.publicId });
   await expectError(swapped, 400, 'invalid_request');
-  expect((await swapped.json()).message).toBe('task.owner_locked');
+  expect((await swapped.json()).message).toBe('task.owner_by_person');
   await expectUntouched(t.ai, task);
   // 할 일 상태에서는 사람 팀원처럼 자기 업무의 책임자를 바꿀 수 있다.
   const fresh = await createTask(t.ai, t.project, { title: '시작 전의 AI 업무', ownerId: t.ai.user.publicId });
@@ -250,7 +291,7 @@ test('AI 팀원이 맡은 업무를 사람이 리뷰로 넘겨도, AI 팀원은 
     // 시작한 업무의 책임자는 AI 팀원이 바꿀 수 없다. 책임자에서 빠져 통과시키는 길을 막는다.
     const moved = await patch(t.ai, task, { ownerId: next });
     await expectError(moved, 400, 'invalid_request');
-    expect((await moved.json()).message).toBe('task.owner_locked');
+    expect((await moved.json()).message).toBe('task.owner_by_person');
     await expectGateRefused(t.ai, task);
 
     // 사람(팀장)이 책임자를 바꿔 주어도, 그 업무에서 작업한 적이 있는 AI 팀원은 통과시킬 수 없다.
@@ -279,7 +320,7 @@ test('AI 팀원 둘이 한 업무를 주고받아도 그 업무에서 작업한 
   mine = await changed(await patch(t.ai, mine, { status: 'active', result: 'A가 적은 결과' }));
   const handed = await patch(t.ai, mine, { result: 'A가 고친 결과', ownerId: other.user.publicId });
   await expectError(handed, 400, 'invalid_request');
-  expect((await handed.json()).message).toBe('task.owner_locked');
+  expect((await handed.json()).message).toBe('task.owner_by_person');
   // 사람이 책임자를 B로 바꾸고 B가 넘겨도, 작업한 A는 통과시킬 수 없다.
   mine = await changed(await patch(t.carol, mine, { ownerId: other.user.publicId }));
   mine = await toGate(other, mine);
@@ -289,11 +330,23 @@ test('AI 팀원 둘이 한 업무를 주고받아도 그 업무에서 작업한 
   // 수정 요청의 승인으로도 책임자를 넘기지 못한다. 승인은 승인하는 AI의 권한으로 반영된다.
   let third = await createTask(t.carol, t.project, { title: 'A가 맡은 셋째 업무', ownerId: t.ai.user.publicId });
   third = await changed(await patch(t.ai, third, { status: 'active' }));
+  // 승인할 수 없는 요청은 승인할 수 있다고 알리지 않고 결정함에도 넣지 않는다. 그래도 승인을 부르면 AI 팀원에 맞는 사유로 거절된다.
   const request = await askChange(t.dave, third, { ownerId: other.user.publicId });
+  const plain = (await detail(t.ai, (await taskWithRequest(t.dave, third, { priority: 'high' })).id)).changeRequests.find((item) => item.state === 'open' && item.id !== request)!.id;
+  const seen = (await detail(t.ai, third.id)).changeRequests;
+  expect([seen.find((item) => item.id === request)!.canDecide, seen.find((item) => item.id === plain)!.canDecide]).toEqual([false, true]);
+  expect((await decisions(t.ai)).request.items.map((item) => item.id)).toEqual([plain]);
+  // 사람인 팀장에게는 같은 요청이 승인할 수 있는 것으로 나온다.
+  expect((await detail(t.bob, third.id)).changeRequests.find((item) => item.id === request)!.canDecide).toBe(true);
   const approved = await decide(t.ai, request, 'approve');
   await expectError(approved, 400, 'invalid_request');
-  expect((await approved.json()).message).toBe('task.owner_locked');
+  expect((await approved.json()).message).toBe('task.owner_by_person');
   expect((await detail(t.ai, third.id)).owner?.id).toBe(t.ai.user.publicId);
+  // 지금의 책임자를 그대로 적은 요청과, 시작 전인 업무의 책임자를 바꾸자는 요청은 승인할 수 있다.
+  const fresh = await createTask(t.carol, t.project, { title: 'A가 맡은 시작 전의 업무', ownerId: t.ai.user.publicId });
+  const early = await askChange(t.dave, fresh, { ownerId: other.user.publicId });
+  expect((await detail(t.ai, fresh.id)).changeRequests.find((item) => item.id === early)!.canDecide).toBe(true);
+  expect((await changed(await decide(t.ai, early, 'approve'))).owner?.id).toBe(other.user.publicId);
 
   // 허용: B가 만들고 맡고 넘긴 업무는 손댄 적 없는 A가 통과시킨다. 한 번 되돌린 뒤 다시 온 것도 통과시킨다.
   let theirs = await toGate(other, await createTask(other, t.project, { title: 'B의 업무', ownerId: other.user.publicId }));
@@ -406,9 +459,9 @@ test('AI 팀원은 자기 업무에 온 수정 요청을 승인할 수 있지만
   expect((await decisions(t.ai)).request.items.map((item) => item.id)).toEqual([first]);
 
   // 반려는 거절되고 요청은 열린 채로 남는다.
-  const refused = await decide(t.ai, first, 'reject');
-  await expectError(refused, 400, 'invalid_request');
-  expect((await refused.json()).message).toBe('task.reject_by_person');
+  await expect(rejectInDb(t.ai, first)).rejects.toMatchObject(refusedWith('task.reject_by_person'));
+  // 워커 주소에는 반려하는 경로가 없다.
+  await expectError(await decide(t.ai, first, 'reject'), 404, 'invalid_request');
   expect((await owner.query('select state, decided_by from mandu.task_change_requests where public_id = $1', [first])).rows[0]).toEqual({ state: 'open', decided_by: null });
   await expectUntouched(t.ai, task);
 
@@ -429,7 +482,8 @@ test('AI 팀원은 자기 업무에 온 수정 요청을 승인할 수 있지만
   // 남의 업무에 온 요청은 AI가 승인도 반려도 할 수 없다(고칠 수 없는 업무다).
   const others = await createTask(t.carol, t.project, { title: '캐럴의 업무', ownerId: t.carol.user.publicId });
   const third = await askChange(t.carol, await createTask(t.lead, t.project, { title: '소유자의 업무', ownerId: t.lead.user.publicId }), { priority: 'high' });
-  for (const verb of ['approve', 'reject'] as const) await expectError(await decide(t.ai, third, verb), 403, 'forbidden');
+  await expectError(await decide(t.ai, third, 'approve'), 403, 'forbidden');
+  await expect(rejectInDb(t.ai, third)).rejects.toMatchObject(DENIED);
 
   // AI가 남의 업무에 올린 요청은 스스로 거둘 수 있다. 사람이 승인하면 이력에 AI의 요청으로 남는다.
   const mine = await askChange(t.ai, others, { priority: 'urgent' });
@@ -472,7 +526,8 @@ test('업무 상세가 AI 팀원에게 알려 주는 넘길 수 있는지와 승
   const mine = await decisions(t.ai);
   expect(mine.review.items.map((item) => item.id).sort()).toEqual([plain.id, docs.id].sort());
   expect(mine.request.items.map((item) => item.id).sort()).toEqual([toOwn, toOwnAgain].sort());
-  expect((await (await t.ai.context.get('/api/v1/decisions/count')).json()).count).toBe(4);
+  // 위쪽 줄의 개수는 화면이 읽는 값이다. AI 팀원의 브라우저 세션으로도 읽을 수 있다.
+  expect((await (await t.ai.browser.get('/api/v1/decisions/count')).json()).count).toBe(4);
 
   // 없다고 한 것은 넘기기도 되돌리기도 거절되고 업무가 그대로다.
   for (const task of details.filter((item) => !item.canAdvance)) {
@@ -494,7 +549,7 @@ test('업무 상세가 AI 팀원에게 알려 주는 넘길 수 있는지와 승
     ].sort(),
   );
   for (const item of requests) {
-    expect((await decide(t.ai, item.id, 'reject')).ok(), `${item.id} 반려`).toBe(item.canReject);
+    expect(await rejectInDb(t.ai, item.id).then(() => true, () => false), `${item.id} 반려`).toBe(item.canReject);
     expect((await decide(t.ai, item.id, 'approve')).ok(), `${item.id} 승인`).toBe(item.canDecide);
   }
 });
@@ -511,15 +566,16 @@ test('AI 팀원에게 온 초대는 책임지는 사람만 보고 수락하며, 
 
   // AI 계정 자신에게는 받은 초대가 나오지 않고, 스스로 수락하거나 거절하면 고정된 사유로 거절된다.
   expect(await invitationsOf(newcomer)).toEqual([]);
-  for (const verb of ['accept', 'decline']) {
-    const refused = await write(newcomer.context, `/api/v1/invitations/${invitationId}/${verb}`);
-    await expectError(refused, 400, 'invalid_request');
-    expect((await refused.json()).message).toBe('invitation.by_manager');
+  for (const fn of ['mandu.accept_invitation', 'mandu.decline_invitation']) {
+    await expect(inDb(newcomer, `select ${fn}($1)`, [invitationId])).rejects.toMatchObject(refusedWith('invitation.by_manager'));
   }
   // 책임지는 사람이 아닌 사람(그 프로젝트의 팀원, 다른 AI의 책임자)에게는 보이지 않고, 없는 초대와 같은 답을 받는다.
   for (const other of [t.carol, t.bob, t.ai]) {
     expect((await invitationsOf(other)).map((item) => item.id)).not.toContain(invitationId);
-    for (const verb of ['accept', 'decline']) await expectError(await write(other.context, `/api/v1/invitations/${invitationId}/${verb}`), 403, 'forbidden');
+    for (const verb of ['accept', 'decline'] as const) {
+      if (other === t.ai) await expect(inDb(other, `select mandu.${verb}_invitation($1)`, [invitationId])).rejects.toMatchObject(DENIED);
+      else await expectError(await write(other.context, `/api/v1/invitations/${invitationId}/${verb}`), 403, 'forbidden');
+    }
   }
   expect(await storedRole(t.project, newcomer.user)).toBeNull();
   expect((await owner.query('select state from mandu.invitations where public_id = $1', [invitationId])).rows[0]).toEqual({ state: 'open' });
@@ -534,7 +590,7 @@ test('AI 팀원에게 온 초대는 책임지는 사람만 보고 수락하며, 
   expect(await storedRole(t.project, newcomer.user)).toEqual({ role: 'member', state: 'active' });
   expect(await storedRole(t.project, boss.user)).toBeNull();
   await expectError(await boss.context.get(`/api/v1/projects/${t.project.publicId}`), 403, 'forbidden');
-  expect((await projectDetail(newcomer.context, t.project.publicId)).members.map((member) => member.id)).toContain(newcomer.user.publicId);
+  expect((await projectDetail(newcomer.browser, t.project.publicId)).members.map((member) => member.id)).toContain(newcomer.user.publicId);
 
   // 거절도 책임지는 사람이 한다.
   const second = await agentOf('둘째 AI', boss);
@@ -581,35 +637,38 @@ test('AI 팀원은 팀장으로 초대하거나 팀장으로 바꿀 수 없고 �
   const removed = await write(t.bob.context, `/api/v1/projects/${t.project.publicId}/members/${t.ai.user.publicId}/remove`, {}, { expectedVersion: before.version });
   expect(removed.status(), await removed.text()).toBe(200);
   expect(await storedRole(t.project, t.ai.user)).toEqual({ role: 'member', state: 'removed' });
-  await expectError(await t.ai.context.get(`/api/v1/projects/${t.project.publicId}`), 403, 'forbidden');
+  await expectError(await t.ai.browser.get(`/api/v1/projects/${t.project.publicId}`), 403, 'forbidden');
+  await expectError(await t.ai.context.get(`/worker/v1/projects/${t.project.publicId}/tasks`), 403, 'forbidden');
 });
 
 test('AI 팀원은 프로젝트를 만들거나 나갈 수 없고, 구성원과 프로젝트, 남의 업무를 바꾸는 동작이 모두 거절된다', async () => {
   const t = await team();
   const before = await projectDetail(t.lead.context, t.project.publicId);
-  const base = `/api/v1/projects/${t.project.publicId}`;
+  const project = t.project.publicId;
+  const version = before.version;
 
+  // 워커 주소에는 아래 동작의 경로가 없다. 그래도 DB 함수가 AI 계정을 거절하는지 직접 불러 확인한다(경로가 생겨도 열리지 않는다).
   // 프로젝트 만들기. AI 계정에는 그 권한을 줄 수도 없다.
-  await expectError(await write(t.ai.context, '/api/v1/projects', { name: 'AI가 만든 프로젝트', timeZone: 'Asia/Seoul' }), 403, 'forbidden');
+  await expect(inDb(t.ai, "select mandu.create_project('AI가 만든 프로젝트', 'Asia/Seoul')")).rejects.toMatchObject(DENIED);
   await expect(setAccountRights(migratorDb, t.ai.user.publicId, { canCreateProjects: true })).rejects.toThrow(/AI teammate/);
   await expect(setAccountRights(migratorDb, t.ai.user.publicId, { isInstallAdmin: true })).rejects.toThrow(/AI teammate/);
   await expect(owner.query('update mandu.users set can_create_projects = true where id = $1', [t.ai.user.id])).rejects.toThrow(/users_agent_no_install_rights_check/);
   expect((await owner.query('select 1 from mandu.projects where owner_id = $1', [t.ai.user.id])).rowCount).toBe(0);
 
-  // 나가기.
-  const left = await write(t.ai.context, `${base}/leave`, {}, { expectedVersion: before.version });
-  await expectError(left, 400, 'invalid_request');
-  expect((await left.json()).message).toBe('project.agent_leave');
+  // 나가기. 나갈 수 있는지를 알려 주는 값도 같은 답이다(화면은 이 값으로 단추를 보인다).
+  await expect(inDb(t.ai, 'select mandu.leave_project($1, $2)', [project, version])).rejects.toMatchObject(refusedWith('project.agent_leave'));
   expect(await storedRole(t.project, t.ai.user)).toEqual({ role: 'member', state: 'active' });
+  const canLeave = async (who: Who) => ((await (await who.browser.get(`/api/v1/projects/${project}`)).json()).project as { canLeave: boolean }).canLeave;
+  expect([await canLeave(t.ai), await canLeave(t.carol), await canLeave(t.bob), await canLeave(t.lead)]).toEqual([false, true, true, false]);
 
   // 초대, 보낸 초대 보기, 역할 변경, 제외, 소유권, 보관.
   const stranger = await person('초대할 사람');
-  await expectError(await invite(t.ai, t.project, stranger.user, 'member'), 403, 'forbidden');
-  await expectError(await t.ai.context.get(`${base}/invitations`), 403, 'forbidden');
-  await expectError(await write(t.ai.context, `${base}/members/${t.carol.user.publicId}/role`, { role: 'admin' }, { expectedVersion: before.version }), 403, 'forbidden');
-  await expectError(await write(t.ai.context, `${base}/members/${t.carol.user.publicId}/remove`, {}, { expectedVersion: before.version }), 403, 'forbidden');
-  await expectError(await write(t.ai.context, `${base}/members/${t.carol.user.publicId}/transfer`, {}, { expectedVersion: before.version }), 403, 'forbidden');
-  await expectError(await write(t.ai.context, `${base}/archive`, {}, { expectedVersion: before.version }), 403, 'forbidden');
+  await expect(inDb(t.ai, 'select mandu.invite($1, $2, $3)', [project, stranger.user.publicId, 'member'])).rejects.toMatchObject(DENIED);
+  await expectError(await t.ai.browser.get(`/api/v1/projects/${project}/invitations`), 403, 'forbidden');
+  await expect(inDb(t.ai, 'select mandu.change_role($1, $2, $3, $4)', [project, t.carol.user.publicId, 'admin', version])).rejects.toMatchObject(DENIED);
+  await expect(inDb(t.ai, 'select mandu.remove_member($1, $2, $3)', [project, t.carol.user.publicId, version])).rejects.toMatchObject(DENIED);
+  await expect(inDb(t.ai, 'select mandu.offer_ownership($1, $2, $3)', [project, t.carol.user.publicId, version])).rejects.toMatchObject(DENIED);
+  await expect(inDb(t.ai, "select mandu.set_project_state($1, 'archived', $2)", [project, version])).rejects.toMatchObject(DENIED);
   expect((await owner.query('select 1 from mandu.invitations where project_id = $1', [t.project.id])).rowCount).toBe(0);
   const after = await projectDetail(t.lead.context, t.project.publicId);
   expect([after.version, after.state, after.members.length]).toEqual([before.version, 'active', before.members.length]);
@@ -621,9 +680,9 @@ test('AI 팀원은 프로젝트를 만들거나 나갈 수 없고, 구성원과 
   await expectError(await patch(t.ai, theirs, { title: 'AI가 고친 제목' }), 403, 'forbidden');
   await expectError(await patch(t.ai, theirs, { status: 'active' }), 403, 'forbidden');
   for (const task of [theirs, mine]) {
-    await expectError(await write(t.ai.context, `/api/v1/tasks/${task.id}/delete`, {}, { expectedVersion: task.version }), 403, 'forbidden');
-    await expectError(await write(t.ai.context, `/api/v1/tasks/${task.id}/hold`, { reason: 'AI가 보류' }, { expectedVersion: task.version }), 403, 'forbidden');
-    await expectError(await write(t.ai.context, `/api/v1/tasks/${task.id}/cancel`, { reason: 'AI가 취소' }, { expectedVersion: task.version }), 403, 'forbidden');
+    await expect(inDb(t.ai, 'select mandu.delete_task($1, $2)', [task.id, task.version])).rejects.toMatchObject(DENIED);
+    await expect(inDb(t.ai, 'select mandu.hold_task($1, $2, $3, true)', [task.id, task.version, 'AI가 보류'])).rejects.toMatchObject(DENIED);
+    await expect(inDb(t.ai, 'select mandu.close_or_reopen_task($1, $2, $3, false)', [task.id, task.version, 'AI가 취소'])).rejects.toMatchObject(DENIED);
     await expectUntouched(t.lead, task);
   }
   // 자기 업무를 고치고 시작하는 것은 된다.
@@ -637,39 +696,29 @@ test('책임지는 사람이 정지되거나 없으면 AI 팀원의 요청이 �
   await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, ai.user.id]);
   const task = await createTask(ai, t.project, { title: '정지 전에 만든 업무', ownerId: ai.user.publicId });
 
-  // 책임지는 사람을 정지하면 AI 계정의 세션이 남아 있어도 다음 요청부터 거절된다.
+  // 책임지는 사람을 정지하면 AI 계정의 세션과 토큰이 남아 있어도 다음 요청부터 거절된다.
   await setAccountRights(migratorDb, boss.user.publicId, { disabled: true });
-  await expectError(await ai.context.get('/api/v1/me'), 401, 'unauthenticated');
-  await expectError(await ai.context.get('/api/v1/projects'), 401, 'unauthenticated');
+  await expectError(await ai.browser.get('/api/v1/me'), 401, 'unauthenticated');
+  await expectError(await ai.browser.get('/api/v1/projects'), 401, 'unauthenticated');
+  await expectError(await ai.context.get('/worker/v1/me'), 401, 'unauthenticated');
   await expectError(await patch(ai, task, { title: '정지 뒤에 고친 제목' }), 401, 'unauthenticated');
   expect((await detail(t.lead, task.id)).title).toBe('정지 전에 만든 업무');
-  // 세션 조회를 지나친 요청도 DB 함수가 거절한다. 앱 계정으로 그 사용자의 범위를 직접 걸어 확인한다.
-  const app = createPool({ ...appDb, max: 1 });
-  try {
-    const client = await app.connect();
-    try {
-      await client.query('begin');
-      await client.query("select set_config('mandu.user_id', $1, true)", [ai.user.id]);
-      await expect(client.query('select mandu.my_decision_count()')).rejects.toMatchObject({ code: 'MD403' });
-      await client.query('rollback');
-    } finally {
-      client.release();
-    }
-    // AI 계정은 로그인 서버의 로그인으로 들어올 수 없다.
-    const subject = (await owner.query<{ subject: string }>('select subject from mandu.users where id = $1', [t.ai.user.id])).rows[0]!.subject;
-    expect(await signIn(app, { issuer: AGENT_ISSUER, subject, displayName: '가로챈 이름' })).toBeNull();
-    expect((await owner.query('select display_name from mandu.users where id = $1', [t.ai.user.id])).rows[0]).toEqual({ display_name: t.ai.user.displayName });
-  } finally {
-    await app.end();
-  }
+  // 세션과 토큰의 조회를 지나친 요청도 DB 함수가 거절한다. 앱 계정으로 그 사용자의 범위를 직접 걸어 확인한다.
+  await expect(inDb(ai, 'select mandu.my_decision_count()')).rejects.toMatchObject(DENIED);
+  // AI 계정은 로그인 서버의 로그인으로 들어올 수 없다.
+  const subject = (await owner.query<{ subject: string }>('select subject from mandu.users where id = $1', [t.ai.user.id])).rows[0]!.subject;
+  expect(await signIn(app, { issuer: AGENT_ISSUER, subject, displayName: '가로챈 이름' })).toBeNull();
+  expect((await owner.query('select display_name from mandu.users where id = $1', [t.ai.user.id])).rows[0]).toEqual({ display_name: t.ai.user.displayName });
 
   // 정지를 풀면 다시 된다.
   await setAccountRights(migratorDb, boss.user.publicId, { disabled: false });
-  expect((await ai.context.get('/api/v1/me')).status()).toBe(200);
+  expect((await ai.browser.get('/api/v1/me')).status()).toBe(200);
+  expect((await ai.context.get('/worker/v1/me')).status()).toBe(200);
 
   // 책임지는 사람이 없는 AI 계정은 거절되고, 운영자가 정하면 된다.
   const orphan = await agentOf('책임자 없는 AI', null);
-  await expectError(await orphan.context.get('/api/v1/me'), 401, 'unauthenticated');
+  await expectError(await orphan.browser.get('/api/v1/me'), 401, 'unauthenticated');
+  await expectError(await orphan.context.get('/worker/v1/me'), 401, 'unauthenticated');
   expect((await listAccounts(migratorDb)).find((account) => account.id === orphan.user.publicId)).toMatchObject({ kind: 'agent', managedBy: null });
   // 책임지는 사람은 사람 계정이어야 한다. AI 계정이나 정지된 계정으로는 정할 수 없고, 사람 계정에는 책임지는 사람을 둘 수 없다.
   await expect(setAgentManager(migratorDb, orphan.user.publicId, ai.user.publicId)).rejects.toThrow(/human account/);
@@ -678,9 +727,10 @@ test('책임지는 사람이 정지되거나 없으면 AI 팀원의 요청이 �
   await expect(owner.query('update mandu.users set managed_by = $2 where id = $1', [t.carol.user.id, boss.user.id])).rejects.toThrow(/users_manager_only_for_agent_check/);
   // 앱 계정으로는 책임지는 사람을 바꿀 수 없다.
   await expect(setAgentManager(appDb, orphan.user.publicId, boss.user.publicId)).rejects.toThrow(/permission denied/);
-  await expectError(await orphan.context.get('/api/v1/me'), 401, 'unauthenticated');
+  await expectError(await orphan.browser.get('/api/v1/me'), 401, 'unauthenticated');
 
   await setAgentManager(migratorDb, orphan.user.publicId, boss.user.publicId);
-  expect((await (await orphan.context.get('/api/v1/me')).json()).user).toMatchObject({ id: orphan.user.publicId, kind: 'agent' });
+  expect((await (await orphan.browser.get('/api/v1/me')).json()).user).toMatchObject({ id: orphan.user.publicId, kind: 'agent' });
+  expect((await (await orphan.context.get('/worker/v1/me')).json()).account).toEqual({ id: orphan.user.publicId, displayName: orphan.user.displayName, kind: 'agent', managedBy: { displayName: boss.user.displayName } });
   expect((await listAccounts(migratorDb)).find((account) => account.id === orphan.user.publicId)).toMatchObject({ managedBy: boss.user.displayName });
 });

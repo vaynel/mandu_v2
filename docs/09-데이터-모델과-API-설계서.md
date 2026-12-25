@@ -37,6 +37,7 @@
 | users, projects | issuer, subject, disabled_at, kind, managed_by / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. `kind`는 사람(`human`)과 AI 팀원(`agent`)을 구분하고 `managed_by`는 AI 팀원을 책임지는 사람 계정. 책임지는 사람이 없거나 정지된 AI 계정도 거절. 소유자는 현재 프로젝트의 구성원 |
 | memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행 |
 | sessions, login_attempts | token_hash, user_id, expires_at / id_hash, state, nonce | 쿠키 값 대신 API 비밀값으로 만든 지문만 저장. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
+| agent_tokens | token_hash, user_id, expires_at, last_used_at, revoked_at, issued_by, note | AI 팀원 계정에만 발급(외래 키가 계정의 종류를 함께 참조). 원문 대신 SHA-256 지문만 저장. 30일 뒤 만료, 14일 미사용 시 종료, 계정마다 살아 있는 토큰은 둘까지. 앱 계정은 지문으로 찾는 함수로만 접근하고 발급과 회수는 마이그레이션 계정의 운영자 명령으로만 수행. 워커 인증서가 생기면 삭제 |
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정, 검수와 발행 역할의 대상 기록. 사건과 수신자 조합 유일 |
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표와 완료 조건은 업무별 불변 버전으로 보존 |
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
@@ -127,6 +128,7 @@
 
 - [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) 기반 [공유 계약](contracts/mandu-v1.schema.json)을 사용. 스키마의 요청, 성공과 오류는 Mandu 내부 메시지 형식
 - 웹은 로그인 사용자, 워커는 등록 인증서로 주체를 확인. 요청 본문의 프로젝트와 세션은 조회 대상이며 권한 주장이 아님
+- 워커 등록과 인증서가 생기기 전까지 워커 주소의 주체는 [AI 팀원 토큰](#424-ai-팀원-토큰과-워커-주소의-업무-경로)으로 확인(2026-12-25 확정, 임시 방식)
 - GET은 경로와 쿼리를, MCP는 도구 이름과 인수를 어댑터에서 공통 요청으로 변환. MCP 표준 초기화와 호출 형식은 그대로 유지
 - 쓰기는 요청 번호와 예상 버전 필수. 생성 시 예상 버전 0, 나머지는 대상의 현 버전 사용. 단 `upload_complete`는 등록된 `uploadId`를 멱등 키로, `report_termination`은 `operationId`와 원래 실행 번호와 세대로 접수하는 예외를 적용
 - 요청 재전송 시 현재 권한 검사 후 같은 내용이면 기존 결과를 반환. 번호만 같으면 충돌 처리하고 회수된 실행권은 재발급하지 않음
@@ -143,6 +145,13 @@
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |
 | GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 세 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
 | POST /api/v1/decisions/{decision}/answers | 대상 결정에 답변 | 저장 결과와 재개 여부 |
+| GET /worker/v1/me, GET /worker/v1/projects | (구현) AI 팀원 계정과 책임지는 사람, 참여한 프로젝트 | 계정 코드, 이름, 종류 |
+| GET /worker/v1/projects/{project}/tasks | (구현) 업무 목록. 내가 맡은 것만 보기가 기본이고 상태와 제목으로 좁힘 | 카드, 전체 건수, 다음 쪽의 시작 |
+| GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락 | 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력, 버전, 할 수 있는 동작 |
+| GET /worker/v1/waiting | (구현) 내 결정함의 세 묶음과 내가 기다리는 것 | 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림 |
+| POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
+| POST /worker/v1/tasks/{task}/files | (구현) 작업 결과에 화면 그림 첨부 | 붙은 그림의 목록 |
+| POST /worker/v1/tasks/{task}/change-requests, POST /worker/v1/change-requests/{request}/cancel, POST /worker/v1/change-requests/{request}/approve | (구현) 수정 요청 올리기, 거두기, 내 업무에 온 요청의 승인 | 요청의 상태와 반영된 업무 |
 | POST /worker/v1/hello | 지원 규약과 기능 교환 | 선택 버전, 허용 기능과 세대 |
 | GET /worker/v1/changes, GET /worker/v1/state | 변경 대기 또는 전체 상태 확인 | 상태 버전, 배정, 중지와 맥락 변경 |
 | POST /worker/v1/leases, POST /worker/v1/renewals | 실행권 획득 또는 갱신 | 실행권 참조, 유효 시간, 세대 |
@@ -174,6 +183,15 @@
 2. 서버는 현재 권한과 대상 원본을 대조하고 `pass`일 때만 `checkId`를 반환. 검증 기록에는 **점검 후 새 단계 버전**을 저장하고 응답의 `version`에 같은 값을 담음
 3. [검수 제출](contracts/submit-review.example.json)에서 `params.checkId`와 같은 산출물의 `artifactId`와 `artifactVersion`을 전송. 직전 응답의 `version`을 `update.expectedVersion`으로 사용하고 새 요청 번호 발급
 4. 서버가 [효력과 재사용 여부](06-AI-Orchestrator-설계서.md#432-검증-결과의-사용)를 확인한 뒤 검수 요청을 저장. 예시에서 단계 버전은 7에서 8로, 제출 후 9로 바뀌며 맥락 버전 4와 산출물 버전 3은 유지
+
+#### 4.2.4 AI 팀원 토큰과 워커 주소의 업무 경로
+
+- **구현 결과** — 워커 주소의 업무 경로는 `Authorization: Bearer` 헤더의 AI 팀원 토큰으로만 인증. 쿠키를 읽지 않고, `/api/v1`은 토큰을 받지 않아 두 길이 섞이지 않음
+- 토큰은 `mandu_agt_` 뒤에 256비트 무작위 값. 운영자 명령이 발급해 본인만 읽는 파일에 쓰고 DB에는 지문만 저장. 틀렸거나 끝났거나 회수한 토큰은 구분할 수 없는 같은 401
+- 등록한 경로가 AI가 닿는 전부. 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 없음. 허용 여부는 `/api/v1`과 같은 DB 함수가 판단하고 쓰기는 같은 요청 번호와 예상 버전을 사용
+- **이전 설계와 다른 점** — 이 경로는 공유 계약의 MCP 메시지(`stepId`, `sessionId`, `contextVersion`) 대신 `/api/v1`과 같은 쓰기 형식을 사용. 실행 단계와 세션이 아직 없어서이며, 실행권을 넣을 때 계약에 맞춤. 그때까지는 업무 버전의 대조가 오래된 맥락의 쓰기를 차단
+- 인증서(mTLS)로 바꿀 때 남는 것은 AI 계정과 권한, 이 경로와 처리기. 바뀌는 것은 주체 확인(토큰에서 인증서와 연결 정보로)이며 토큰 표와 발급 명령은 삭제
+- AI 팀원의 브라우저 세션은 읽기 전용. 요청이 들어온 길을 트랜잭션에 걸고(`mandu.channel`), AI 계정은 워커 주소가 아닌 길에서 읽기 전용 트랜잭션으로만 DB 함수를 호출 가능
 
 ### 4.3 호환성과 크기 제한
 
@@ -222,6 +240,8 @@
 | 두 워커가 동시에 같은 단계의 권한을 요청 | 한 시도만 성공하고 이전 세대의 갱신은 실패 |
 | 원문 권한 회수 직후 이전 미리보기 주소와 부분 요청 사용 | 색인 정리 전부터 응답 본문과 대체 텍스트가 노출되지 않음 |
 | 같은 요청 번호로 같은 내용과 다른 내용을 각각 전송 | 기존 결과 한 건 유지, 다른 내용은 충돌 |
+| 세션 쿠키만으로 워커 주소를 요청하거나 AI 팀원 토큰으로 `/api/v1`을 요청 | 둘 다 401. 끝났거나 회수한 토큰도 같은 응답 |
+| AI 팀원의 브라우저 세션으로 쓰기를 요청 | 400과 `session.read_only`. 저장된 값이 그대로이고 읽기는 계속 가능 |
 | 구형 워커에 필수 기능이 없거나 입력이 상한을 초과 | 실행 전에 거부하고 이유와 조치 표시 |
 | 업로드 완료 직전 문서가 수정되거나 저장소 장애 발생 | 기존 본문, 그림과 권한을 유지하고 미완성 묶음을 공개하지 않음 |
 | 종료가 미확인인 동안 진행 기록 일부가 유실되고 이후 하위 작업 종료 확인 | 두 보고를 독립 접수. 첫 보고로는 재배정하지 않고 후속 증빙과 외부 결과를 대조 |

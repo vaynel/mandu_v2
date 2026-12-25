@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { Pool } from '@mandu/db';
+import { agentTokenHash, newAgentToken, type Pool } from '@mandu/db';
 
 /* 시험 자료를 넣는 도우미. 테이블을 소유한 마이그레이션 계정의 연결(owner)로만 쓴다. */
 
@@ -51,8 +51,10 @@ export interface SeededUser {
   /** 화면과 API에서 쓰는 계정 코드. */
   publicId: string;
   displayName: string;
-  /** 이 계정으로 로그인한 세션 쿠키의 값. */
+  /** 이 계정으로 로그인한 세션 쿠키의 값. AI 팀원 계정의 세션은 읽기만 된다. */
   sessionToken: string;
+  /** AI 팀원 계정의 토큰. 워커 주소(/worker/v1)에 Authorization 헤더로 보낸다. 사람 계정에는 없다. */
+  agentToken?: string;
 }
 
 /** API가 쓰는 세션 쿠키의 이름. 시험 환경은 http라 __Host- 접두어가 없다. */
@@ -80,7 +82,7 @@ export async function addSignedInUser(owner: Pool, label: string, sessionSecret:
 export const AGENT_ISSUER = 'urn:mandu:dev-host:agent';
 
 /**
- * 이 시험만 쓰는 AI 팀원 계정을 만들고 세션까지 넣는다. managerId는 그 계정을 책임지는 사람의 DB 번호다.
+ * 이 시험만 쓰는 AI 팀원 계정을 만들고 브라우저 세션(읽기만 된다)과 토큰을 넣는다. managerId는 그 계정을 책임지는 사람의 DB 번호다.
  * null을 주면 책임지는 사람이 없는 계정이 되어 모든 요청이 거절된다.
  */
 export async function addSignedInAgent(owner: Pool, label: string, sessionSecret: string, managerId: string | null): Promise<SeededUser> {
@@ -93,5 +95,18 @@ export async function addSignedInAgent(owner: Pool, label: string, sessionSecret
   const sessionToken = randomBytes(32).toString('base64url');
   const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
   await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, user.id]);
-  return { id: user.id, publicId: user.public_id, displayName, sessionToken };
+  return { id: user.id, publicId: user.public_id, displayName, sessionToken, agentToken: await addAgentToken(owner, user.id) };
 }
+
+/**
+ * AI 팀원 계정에 토큰 한 개를 넣고 원문을 돌려준다. 운영자 명령을 거치지 않고 행을 직접 넣는다(살아 있는 토큰의 수 제한을 받지 않는다).
+ * 지문은 서버와 같은 방법(SHA-256)으로 만든다. 사람 계정의 번호를 주면 외래 키가 거절한다.
+ */
+export async function addAgentToken(owner: Pool, userId: string): Promise<string> {
+  const token = newAgentToken();
+  await owner.query("insert into mandu.agent_tokens (token_hash, user_id, note, expires_at) values ($1, $2, '시험', now() + interval '30 days')", [agentTokenHash(token), userId]);
+  return token;
+}
+
+/** 워커 주소에 토큰을 실어 보낼 때의 헤더. */
+export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
