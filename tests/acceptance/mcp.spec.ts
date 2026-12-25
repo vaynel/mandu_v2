@@ -638,7 +638,12 @@ for (const node of BUNDLE_NODES) {
     expect((await owner.query('select 1 from mandu.agent_tokens where device_id = $1 and token_hash = $2', [device.id, createHash('sha256').update(token).digest()])).rowCount).toBe(1);
 
     // 쓴 코드로 다시 실행하면 거절되고, 쓰던 토큰 파일은 그대로다.
-    const again = await run(['enroll', '--url', apiUrl], `${first}\n`);
+    // 토큰 파일이 이미 있으면 코드를 받기 전에 멈춘다. 같은 자리에 다른 AI를 붙여 이 서버의 토큰을 덮어쓰지 않게 한다.
+    const blocked = await run(['enroll', '--url', apiUrl], `${first}\n`);
+    expect(blocked.code).toBe(2);
+    expect(blocked.stderr).toContain('--replace');
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(token);
+    const again = await run(['enroll', '--url', apiUrl, '--replace'], `${first}\n`);
     expect(again.code).toBe(1);
     expect(readFileSync(tokenFile, 'utf8').trim()).toBe(token);
     expect(readdirSync(join(tokenFile, '..'))).toEqual(['agent.token']);
@@ -667,7 +672,7 @@ for (const node of BUNDLE_NODES) {
     expect(history.rows.map((row) => row.device_id)).toEqual([device.id, device.id]);
 
     // 다시 붙이기: 새 토큰이 같은 파일에 놓이고, 떠 있는 도구는 다음 호출부터 새 토큰을 쓴다. 옛 토큰은 끝난다.
-    const reattached = await run(['enroll', '--url', apiUrl, '--token-file', tokenFile], `${await codeFor({ deviceId: device.public_id })}\n`);
+    const reattached = await run(['enroll', '--url', apiUrl, '--token-file', tokenFile, '--replace'], `${await codeFor({ deviceId: device.public_id })}\n`);
     expect(reattached.code, reattached.stderr).toBe(0);
     const renewed = readFileSync(tokenFile, 'utf8').trim();
     expect(renewed).not.toBe(token);

@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { isAbsolute } from 'node:path';
 import * as z from 'zod/v4';
@@ -15,9 +15,10 @@ import { CLIENT_VERSION } from './version.js';
    - 코드와 토큰은 표준 출력, 표준 오류, 오류 글에 싣지 않는다. */
 
 export const ENROLL_USAGE = [
-  '사용법: mandu enroll --url <Mandu 주소(https)> [--token-file <토큰 파일의 절대 경로>]',
+  '사용법: mandu enroll --url <Mandu 주소(https)> [--token-file <토큰 파일의 절대 경로>] [--replace]',
   '  등록 코드는 물어볼 때 붙여 넣습니다. 명령의 인수나 환경 변수로 주지 않습니다.',
   '  토큰 파일을 주지 않으면 ~/.config/mandu/<Mandu 호스트>/agent.token 에 씁니다.',
+  '  그 자리에 토큰 파일이 이미 있으면 멈춥니다. 같은 서버를 다시 붙일 때는 --replace, 다른 AI를 붙일 때는 --token-file로 다른 경로를 줍니다.',
 ].join('\n');
 
 const CODE = /^mandu_enr_[A-Za-z0-9_-]{43}$/;
@@ -25,22 +26,31 @@ const CODE = /^mandu_enr_[A-Za-z0-9_-]{43}$/;
 export interface EnrollArgs {
   origin: string;
   tokenFile: string;
+  /** 이미 있는 토큰 파일을 바꿔도 된다(같은 서버를 다시 붙일 때). */
+  replace?: boolean;
 }
 
 /** 옵션을 읽는다. 모르는 옵션이나 남는 값이 있으면 아무것도 하지 않게 오류를 낸다. 받은 값은 오류 글에 싣지 않는다(잘못 붙여 넣은 코드일 수 있다). */
 export function parseEnrollArgs(args: readonly string[], home?: string): EnrollArgs {
   let url: string | undefined;
   let tokenFile: string | undefined;
-  for (let index = 0; index < args.length; index += 2) {
+  let replace = false;
+  for (let index = 0; index < args.length; ) {
     const key = args[index];
+    if (key === '--replace' && !replace) {
+      replace = true;
+      index += 1;
+      continue;
+    }
     const value = args[index + 1];
     if (key === '--url' && value !== undefined && url === undefined) url = value;
     else if (key === '--token-file' && value !== undefined && tokenFile === undefined) tokenFile = value;
     else throw new ConfigError('받지 않는 인수가 있습니다. 등록 코드는 인수로 주지 않고, 물어볼 때 붙여 넣습니다.');
+    index += 2;
   }
   const origin = parseOrigin(url, '--url');
   if (tokenFile !== undefined && !isAbsolute(tokenFile)) throw new ConfigError('--token-file은 절대 경로여야 합니다.');
-  return { origin, tokenFile: tokenFile ?? defaultTokenFile(origin, home) };
+  return { origin, tokenFile: tokenFile ?? defaultTokenFile(origin, home), ...(replace ? { replace: true } : {}) };
 }
 
 const enrolled = z.object({
@@ -159,6 +169,10 @@ export function scriptPath(): string {
 
 export async function runEnroll(args: readonly string[], print: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): Promise<void> {
   const parsed = parseEnrollArgs(args);
+  // 같은 자리에 다른 AI의 토큰이 있으면 덮어써 그 서버를 못 쓰게 만든다. 코드를 받기 전에 멈춘다.
+  if (parsed.replace !== true && existsSync(parsed.tokenFile)) {
+    throw new ConfigError('토큰 파일이 이미 있습니다. 이 서버를 다시 붙이는 것이면 --replace를, 다른 AI 팀원을 붙이는 것이면 --token-file로 다른 경로를 주세요.');
+  }
   const code = await readSecretLine('등록 코드(화면에 보이지 않습니다): ');
   const result = await enroll(parsed, code);
   print(`이 서버를 붙였습니다.`);

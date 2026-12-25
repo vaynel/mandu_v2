@@ -167,8 +167,9 @@ begin
   end if;
   -- 요청마다 행을 고치지 않는다. 한 시간이 지났을 때만 갱신한다.
   if v_used < now() - interval '1 hour' then
-    update mandu.agent_tokens t set last_used_at = now() where t.id = v_token_id and t.last_used_at < now() - interval '1 hour';
+    -- 서버 행을 먼저, 토큰 행을 나중에 잠근다. 끊기와 첫 사용의 회수도 같은 순서(서버 다음 토큰)라 서로 엇갈려 교착하지 않는다.
     update mandu.agent_devices d set last_seen_at = now() where d.id = v_device_id and d.last_seen_at < now() - interval '1 hour';
+    update mandu.agent_tokens t set last_used_at = now() where t.id = v_token_id and t.last_used_at < now() - interval '1 hour';
   end if;
   return next;
 end $$;
@@ -513,7 +514,9 @@ declare
 begin
   perform 1 from mandu.users u where u.id = v_user.id for no key update;
   select d.id into v_device_id from mandu.agent_devices d
-  where d.user_id = v_user.id and d.disconnected_at is null and (d.public_id::text = p_device or lower(d.name) = lower(btrim(p_device)));
+  where d.user_id = v_user.id and d.disconnected_at is null and (d.public_id::text = p_device or lower(d.name) = lower(btrim(p_device)))
+  -- 이름이 다른 서버의 번호와 같게 지어졌어도 번호가 맞는 서버를 고른다.
+  order by (d.public_id::text = p_device) desc limit 1;
   if v_device_id is null then return 0; end if;
   perform mandu_private.disconnect_device(v_device_id, null);
   return 1;
@@ -548,9 +551,36 @@ begin
   end if;
   if p_device is not null then
     select d.public_id into v_device from mandu.agent_devices d
-    where d.user_id = v_user.id and d.disconnected_at is null and (d.public_id::text = p_device or lower(d.name) = lower(btrim(p_device)));
+    where d.user_id = v_user.id and d.disconnected_at is null and (d.public_id::text = p_device or lower(d.name) = lower(btrim(p_device)))
+  -- 이름이 다른 서버의 번호와 같게 지어졌어도 번호가 맞는 서버를 고른다.
+  order by (d.public_id::text = p_device) desc limit 1;
     if v_device is null then raise exception 'No such connected server'; end if;
   end if;
   v_row := mandu_private.add_agent_enrollment(v_user, v_device, p_name, p_code_hash, true);
   return query select v_row.public_id, v_user.public_id, v_user.display_name, v_row.device_name, v_row.expires_at;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- 요청 번호 기록의 서버 칸은 그 사용자의 서버만 받는다
+-- ---------------------------------------------------------------------------
+
+-- 앱 계정은 mandu.operations에 직접 넣는다(003). 서버 칸에 남의 서버나 없는 서버를 적어 이력의 출처를 흐리지 못하게 정책에 조건을 더한다.
+-- 앱 계정은 서버 표를 읽지 못하므로 테이블 소유자 권한의 함수로 확인한다.
+create function mandu_private.is_own_device(p_device bigint) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_device is null
+    or exists (select 1 from mandu.agent_devices d where d.id = p_device and d.user_id = mandu.current_user_id())
+$$;
+revoke all on function mandu_private.is_own_device(bigint) from public;
+grant execute on function mandu_private.is_own_device(bigint) to mandu_app;
+
+drop policy operations_insert_own on mandu.operations;
+create policy operations_insert_own on mandu.operations
+  for insert to mandu_app
+  with check (
+    user_id = (select mandu.current_user_id())
+    and (select mandu_private.may_write_here())
+    and mandu_private.is_own_device(device_id)
+  );

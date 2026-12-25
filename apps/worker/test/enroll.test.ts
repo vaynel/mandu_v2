@@ -84,6 +84,8 @@ describe('mandu enroll의 인수', () => {
   it('주소와 토큰 파일만 받고, 토큰 파일의 기본은 Mandu 호스트별 경로다', () => {
     expect(parseEnrollArgs(['--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tokenFile: '/home/me/.config/mandu/mandu.example/agent.token' });
     expect(parseEnrollArgs(['--token-file', '/srv/agent.token', '--url', 'https://mandu.example/'])).toEqual({ origin: 'https://mandu.example', tokenFile: '/srv/agent.token' });
+    expect(parseEnrollArgs(['--replace', '--url', 'https://mandu.example', '--token-file', '/srv/agent.token'])).toEqual({ origin: 'https://mandu.example', tokenFile: '/srv/agent.token', replace: true });
+    expect(() => parseEnrollArgs(['--url', 'https://mandu.example', '--replace', '--replace'])).toThrow();
   });
 
   it('코드를 인수로 주거나 모르는 옵션을 주면 거절하고, 받은 값을 오류 글에 싣지 않는다', () => {
