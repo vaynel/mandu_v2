@@ -1,0 +1,125 @@
+import { ManduApiError } from './client.js';
+import { ConfigError } from './config.js';
+
+/* 실패를 모델이 읽을 안내로 바꾼다.
+   서버의 응답 본문을 그대로 옮기지 않는다. 고정된 오류 코드와 사유 낱말로만 안내를 고른다(docs/14 IN-5, LG-1).
+   안내는 "무슨 일인지"와 "다음에 무엇을 할지"를 한 줄로 적는다. 다시 시도해도 되는지를 분명히 한다. */
+
+/** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
+const REASONS: Record<string, string> = {
+  'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 운영자에게 설정을 확인해 달라고 알리세요.',
+  'task.gate_by_other': '자기가 만들었거나 맡았거나 넘겼거나 작업한 적이 있는 업무의 리뷰는 스스로 판단할 수 없습니다. 다른 구성원이 판단합니다. 다시 시도하지 말고 mandu_list_waiting으로 기다리세요.',
+  'task.gate_by_person': '리뷰 필수 업무의 코드 리뷰는 사람이 판단합니다. 다시 시도하지 말고 기다리세요.',
+  'task.approve_by_owner': '최종 승인은 프로젝트 소유자와 팀장만 합니다. 다시 시도하지 마세요.',
+  'task.review_by_other': '책임자와 리뷰를 요청한 사람은 이 리뷰를 판단할 수 없습니다. 다른 사람이 판단합니다.',
+  'task.reject_by_person': 'AI 팀원은 수정 요청을 반려할 수 없습니다. 팀장이나 소유자가 반려합니다.',
+  'task.owner_by_person': 'AI 팀원은 시작한 업무의 책임자를 바꿀 수 없습니다. 사람이 바꿉니다. 필요하면 사용자에게 알리세요.',
+  'task.owner_locked': '시작한 리뷰 필수 업무의 책임자는 소유자와 팀장만 바꿉니다.',
+  'task.owner_required': '책임자가 없어 시작할 수 없습니다. mandu_create_task의 assign_to_me로 만들었는지 확인하거나 사용자에게 책임자를 정해 달라고 알리세요.',
+  'task.owner_not_member': '책임자는 이 프로젝트의 구성원이어야 합니다. 계정 코드를 확인하세요.',
+  'task.result_required': '작업 결과가 비어 있어 리뷰로 넘길 수 없습니다. mandu_report_progress로 바뀐 곳과 확인한 내용을 먼저 적으세요.',
+  'task.on_hold': '보류 중인 업무입니다. 소유자나 팀장이 보류를 풀 때까지 기다리세요. mandu_get_context에서 보류 사유를 볼 수 있습니다.',
+  'task.move_not_allowed': '지금 상태에서는 그렇게 옮길 수 없습니다. mandu_get_context로 상태와 지금 단계를 다시 확인하세요.',
+  'task.no_changes': '바뀐 내용이 없어 저장하지 않았습니다. 같은 값을 다시 보내지 마세요.',
+  'task.predecessors_open': '끝나지 않은 선행 업무가 있어 시작할 수 없습니다. mandu_get_context의 선행 업무를 확인하세요.',
+  'task.subtasks_open': '끝나지 않은 하위 업무가 있어 완료할 수 없습니다.',
+  'task.review_required': '리뷰가 필수인 업무입니다. 리뷰 단계를 건너뛸 수 없습니다.',
+  'task.review_locked': '시작한 뒤에는 리뷰 필수 여부를 바꿀 수 없습니다.',
+  'task.review_off_by_admin': '리뷰 필수는 소유자와 팀장만 끌 수 있습니다.',
+  'task.request_not_needed': '직접 고칠 수 있는 업무입니다. 수정 요청 대신 mandu_update_task를 쓰세요.',
+  'task.request_too_many': '이 업무에 열린 수정 요청이 한도에 닿았습니다. 더 올리지 말고 사용자에게 알리세요.',
+  'task.request_closed': '이미 처리된 요청입니다. mandu_get_context로 요청의 상태를 확인하세요.',
+  'task.request_invalid': '요청할 수 없는 내용입니다. 바꿀 항목을 확인하세요.',
+  'task.title_invalid': '제목은 1자에서 200자여야 합니다.',
+  'task.text_too_long': '글이 너무 깁니다. 목표와 완료 조건은 1만 자, 작업 결과는 2만 자까지입니다.',
+  'task.priority_invalid': '우선순위는 urgent, high, normal, low 가운데 하나입니다.',
+  'task.date_invalid': '날짜는 YYYY-MM-DD로 적습니다.',
+  'task.dates_out_of_order': '시작일이 마감일보다 늦습니다.',
+  'task.value_invalid': '받을 수 없는 값이 있습니다. 인수를 확인하세요.',
+  'task.parent_not_allowed': '그 업무 아래에는 하위 업무를 둘 수 없습니다.',
+  'file.type_not_allowed': 'PNG, JPEG, WebP 그림만 붙일 수 있습니다.',
+  'file.too_large': '그림은 한 장에 5MB까지입니다.',
+  'file.too_many': '한 업무에 그림은 20장까지입니다. 더 올리지 말고 사용자에게 알리세요.',
+  'file.name_invalid': '파일 이름을 쓸 수 없습니다. name을 다른 이름으로 주세요.',
+  'file.invalid': '파일을 읽지 못했습니다. 비어 있지 않은 그림 파일인지 확인하세요.',
+};
+
+export interface Failure {
+  /** 서버의 오류 코드, 또는 도구가 붙인 코드(`unreachable`, `config`, `local`, `internal`). */
+  code: string;
+  /** 서버의 고정된 사유 낱말. 없으면 null. */
+  reason: string | null;
+  /** 모델이 읽을 한국어 안내 한 줄. */
+  message: string;
+  retry_after_seconds: number | null;
+  /** 같은 호출을 그대로 다시 해도 되는지. */
+  retry: 'no' | 'after_reread' | 'later';
+}
+
+/** 도구가 스스로 거절할 때 쓰는 오류(파일이 없음, 그림이 아님 등). 글은 그대로 모델에 보인다. */
+export class LocalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LocalError';
+  }
+}
+
+export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Failure {
+  if (error instanceof LocalError) return { code: 'local', reason: null, message: error.message, retry: 'no', retry_after_seconds: null };
+  if (error instanceof ConfigError) {
+    return { code: 'config', reason: null, message: `${error.message} 다시 시도하지 말고 사용자에게 알리세요.`, retry: 'no', retry_after_seconds: null };
+  }
+  if (!(error instanceof ManduApiError)) {
+    // 예상하지 못한 오류. 내용은 싣지 않는다.
+    return { code: 'internal', reason: null, message: '도구 안에서 오류가 났습니다. 다시 시도하지 말고 사용자에게 알리세요.', retry: 'no', retry_after_seconds: null };
+  }
+  const base = { code: error.code, reason: error.reason, retry_after_seconds: error.retryAfterSeconds };
+  switch (error.code) {
+    case 'unauthenticated':
+      return { ...base, retry: 'no', message: '토큰이 끝났거나 회수됐습니다. 운영자가 다시 발급해야 합니다. 다시 시도하지 말고 사용자에게 토큰 재발급을 요청하세요.' };
+    case 'forbidden':
+      return {
+        ...base,
+        retry: 'no',
+        message: '없는 대상이거나 권한 밖입니다(구성원이 아닌 프로젝트, 남의 업무의 직접 수정 등). 다시 시도하지 마세요. 남의 업무를 고치려던 것이면 mandu_request_change로 수정을 요청하세요.',
+      };
+    case 'version_conflict':
+      return {
+        ...base,
+        retry: 'after_reread',
+        message: '그사이 다른 사람이 이 업무를 바꿨습니다. 같은 인수로 다시 보내지 마세요. mandu_get_context로 다시 읽고 달라진 내용을 확인해, 여전히 필요한지 판단한 뒤 새 version으로 한 번만 호출하세요.',
+      };
+    case 'operation_conflict':
+      return { ...base, retry: 'no', message: '같은 요청 번호가 다른 내용으로 이미 쓰였습니다. 도구의 오류입니다. 사용자에게 알리세요.' };
+    case 'rate_limited':
+      return {
+        ...base,
+        retry: 'later',
+        message: `요청이 너무 많습니다. ${error.retryAfterSeconds ?? 60}초 뒤에 한 번만 다시 하세요. 계속 막히면 멈추고 사용자에게 알리세요.`,
+      };
+    case 'too_large':
+      return { ...base, retry: 'no', message: '보낸 내용이 너무 큽니다. 글을 줄이거나 그림을 5MB 아래로 줄이세요.' };
+    case 'invalid_request':
+      if (error.reason !== null) {
+        return { ...base, retry: 'no', message: REASONS[error.reason] ?? `서버가 거절했습니다(사유: ${error.reason}). 같은 인수로 다시 시도하지 마세요.` };
+      }
+      return { ...base, retry: 'no', message: '서버가 요청의 형식을 받지 않았습니다. 인수의 값(id, 날짜, 글의 길이)을 확인하세요. 같은 인수로 다시 시도하지 마세요.' };
+    case 'unavailable':
+    case 'unreachable':
+      if (kind === 'upload') {
+        return {
+          ...base,
+          retry: 'after_reread',
+          message: '서버의 답을 받지 못했습니다. 그림이 붙었는지 알 수 없습니다. 바로 다시 올리지 말고 mandu_get_context의 붙은 그림을 확인한 뒤, 없을 때만 다시 올리세요.',
+        };
+      }
+      return {
+        ...base,
+        retry: 'later',
+        message:
+          kind === 'write'
+            ? '서버에 닿지 못했습니다. 같은 요청 번호로 한 번 다시 보냈지만 실패했습니다. 반영됐는지는 mandu_get_context로 확인하세요. 또 실패하면 멈추고 사용자에게 알리세요.'
+            : '서버에 닿지 못했습니다. 한 번 다시 시도했지만 실패했습니다. 잠시 뒤에도 실패하면 멈추고 사용자에게 알리세요.',
+      };
+  }
+}

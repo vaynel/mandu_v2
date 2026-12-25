@@ -1,0 +1,419 @@
+import * as z from 'zod/v4';
+import { type Fence, type Quoted, quote, SNIPPET_LIMIT, TEXT_LIMIT } from './untrusted.js';
+
+/* 서버의 응답을 도구의 결과로 바꾼다.
+   - 서버의 응답은 여기 스키마로 다시 확인하고, 스키마에 없는 값은 버린다.
+   - 남이 쓴 글은 모두 자료로 싼다(untrusted.ts). 긴 글은 자르고 잘랐다고 표시한다.
+   - 결과는 구조화한 값과, 같은 내용을 모델이 읽기 좋게 적은 짧은 글의 짝이다. */
+
+// ---- 서버 응답의 모양 ----
+
+const person = z.object({ id: z.string(), displayName: z.string(), kind: z.string() });
+const stepDef = z.object({ key: z.string(), label: z.string(), shape: z.enum(['step', 'gate']), backTo: z.number().nullable() });
+
+const cardShape = {
+  id: z.string(),
+  title: z.string(),
+  status: z.string(),
+  priority: z.string(),
+  owner: person.nullable(),
+  start: z.string().nullable(),
+  due: z.string().nullable(),
+  parentId: z.string().nullable(),
+  reviewRequired: z.boolean(),
+  version: z.number(),
+  steps: z.array(stepDef),
+  stepPosition: z.number().nullable(),
+  canEdit: z.boolean(),
+  canAdvance: z.boolean(),
+  onHold: z.boolean(),
+  openRequests: z.number(),
+};
+const card = z.object(cardShape);
+export type Card = z.infer<typeof card>;
+
+const linked = z.object({ id: z.string(), title: z.string(), status: z.string() });
+
+const detail = z.object({
+  ...cardShape,
+  projectId: z.string(),
+  goal: z.string(),
+  criteria: z.string(),
+  result: z.string(),
+  statusReason: z.string().nullable(),
+  createdBy: person.nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  parent: z.object({ id: z.string(), title: z.string() }).nullable(),
+  children: z.array(card),
+  predecessors: z.array(linked),
+  successors: z.array(linked),
+  hold: z.object({ reason: z.string(), at: z.string(), by: z.string().nullable(), byKind: z.string().nullable() }).nullable(),
+  history: z.array(
+    z.object({
+      version: z.number(),
+      at: z.string(),
+      by: z.string().nullable(),
+      byKind: z.string().nullable(),
+      requestedBy: z.string().nullable(),
+      requestedByKind: z.string().nullable(),
+      changes: z.record(z.string(), z.unknown()),
+    }),
+  ),
+  changeRequests: z.array(
+    z.object({
+      id: z.string(),
+      state: z.enum(['open', 'approved', 'rejected', 'canceled']),
+      note: z.string(),
+      changes: z.record(z.string(), z.unknown()),
+      createdAt: z.string(),
+      requestedBy: person.nullable(),
+      decidedBy: z.string().nullable(),
+      decidedByKind: z.string().nullable(),
+      decisionNote: z.string().nullable(),
+      decidedAt: z.string().nullable(),
+      canDecide: z.boolean(),
+      canCancel: z.boolean(),
+    }),
+  ),
+  canRequest: z.boolean(),
+  files: z.array(
+    z.object({ id: z.string(), name: z.string(), contentType: z.string(), size: z.number(), createdAt: z.string(), uploadedBy: z.string().nullable(), uploadedByKind: z.string().nullable() }),
+  ),
+  canAttach: z.boolean(),
+});
+export type Detail = z.infer<typeof detail>;
+
+const ref = z.object({ id: z.string(), name: z.string() });
+const stepRef = z.object({ key: z.string(), label: z.string() });
+const decisionGroup = z.object({
+  total: z.number(),
+  items: z.array(
+    z.object({ id: z.string(), project: ref, task: z.object({ id: z.string(), title: z.string() }), step: stepRef.nullable(), owner: person.nullable(), by: person.nullable(), at: z.string() }),
+  ),
+});
+const taskRef = z.object({ id: z.string(), title: z.string() });
+const group = <T extends z.ZodType>(item: T) => z.object({ total: z.number(), items: z.array(item) });
+
+export const responses = {
+  account: z.object({
+    account: z.object({ id: z.string(), displayName: z.string(), kind: z.string(), managedBy: z.object({ displayName: z.string() }).nullable() }),
+  }),
+  projects: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string(), timeZone: z.string(), role: z.string(), state: z.string() })) }),
+  taskPage: z.object({ tasks: z.array(card), total: z.number(), limit: z.number(), offset: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable() }),
+  task: z.object({ task: detail }),
+  waiting: z.object({
+    waiting: z.object({
+      review: decisionGroup,
+      request: decisionGroup,
+      sent: decisionGroup,
+      submitted: group(z.object({ project: ref, task: taskRef, step: stepRef, owner: person.nullable(), onHold: z.boolean(), at: z.string() })),
+      answered: group(z.object({ id: z.string(), project: ref, task: taskRef, state: z.enum(['approved', 'rejected']), by: person.nullable(), note: z.string().nullable(), at: z.string() })),
+      reviewed: group(z.object({ project: ref, task: taskRef, outcome: z.enum(['passed', 'returned']), step: stepRef.nullable(), by: person.nullable(), at: z.string() })),
+    }),
+  }),
+};
+export type Account = z.infer<typeof responses.account>['account'];
+export type Projects = z.infer<typeof responses.projects>['projects'];
+export type TaskPage = z.infer<typeof responses.taskPage>;
+export type Waiting = z.infer<typeof responses.waiting>['waiting'];
+
+// ---- 결과의 모양 ----
+
+export interface View {
+  text: string;
+  data: Record<string, unknown>;
+}
+
+type Person = z.infer<typeof person>;
+const kindLabel = (kind: string | null) => (kind === 'agent' ? 'AI 팀원' : kind === 'human' ? '사람' : '알 수 없음');
+const personData = (who: Person | null) => (who === null ? null : { id: who.id, name: quote(who.displayName, SNIPPET_LIMIT), kind: who.kind });
+const personText = (fence: Fence, who: Person | null) => (who === null ? '없음' : `${fence.wrap(quote(who.displayName, SNIPPET_LIMIT))}(${kindLabel(who.kind)}, id=${who.id})`);
+const namedText = (fence: Fence, name: string | null, kind: string | null) => (name === null ? '알 수 없음' : `${fence.wrap(quote(name, SNIPPET_LIMIT))}(${kindLabel(kind)})`);
+
+function stepOf(task: Card) {
+  const current = task.stepPosition === null ? undefined : task.steps[task.stepPosition - 1];
+  if (task.stepPosition === null || current === undefined) return null;
+  return { position: task.stepPosition, total: task.steps.length, key: current.key, label: current.label, shape: current.shape };
+}
+
+/** 단계 이름은 서버가 정한 값이라 자료로 싸지 않는다. */
+function stepText(task: Card): string {
+  const step = stepOf(task);
+  if (step === null) return task.status === 'todo' ? '시작 전' : '없음';
+  return `${step.position}/${step.total} ${step.label}${step.shape === 'gate' ? '(판단 단계)' : ''}`;
+}
+
+export const atGate = (task: Card): boolean => stepOf(task)?.shape === 'gate';
+
+function cardData(task: Card) {
+  return {
+    id: task.id,
+    title: quote(task.title, SNIPPET_LIMIT),
+    status: task.status,
+    step: stepOf(task),
+    owner: personData(task.owner),
+    priority: task.priority,
+    start: task.start,
+    due: task.due,
+    version: task.version,
+    review_required: task.reviewRequired,
+    on_hold: task.onHold,
+    open_requests: task.openRequests,
+    can_edit: task.canEdit,
+    can_advance: task.canAdvance,
+  };
+}
+
+function cardLine(fence: Fence, task: Card): string {
+  const parts = [
+    `id=${task.id}`,
+    `제목 ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
+    `상태 ${task.status}`,
+    `단계 ${stepText(task)}`,
+    `책임자 ${task.owner === null ? '없음' : `${fence.wrap(quote(task.owner.displayName, SNIPPET_LIMIT))}(${kindLabel(task.owner.kind)})`}`,
+    `우선순위 ${task.priority}`,
+    ...(task.due === null ? [] : [`마감 ${task.due}`]),
+    `버전 ${task.version}`,
+    ...(task.onHold ? ['보류 중'] : []),
+    ...(task.openRequests > 0 ? [`열린 수정 요청 ${task.openRequests}건`] : []),
+    ...(task.canAdvance ? ['내가 넘길 수 있음'] : []),
+  ];
+  return parts.join(' | ');
+}
+
+export function accountView(fence: Fence, account: Account): View {
+  const data = {
+    id: account.id,
+    display_name: quote(account.displayName, SNIPPET_LIMIT),
+    kind: account.kind,
+    managed_by: account.managedBy === null ? null : { display_name: quote(account.managedBy.displayName, SNIPPET_LIMIT) },
+  };
+  const manager = account.managedBy === null ? '없음' : fence.wrap(quote(account.managedBy.displayName, SNIPPET_LIMIT));
+  const text = [fence.notice, `내 계정: ${fence.wrap(quote(account.displayName, SNIPPET_LIMIT))} (${kindLabel(account.kind)}, id=${account.id})`, `책임지는 사람: ${manager}`].join('\n');
+  return { text, data };
+}
+
+export function projectsView(fence: Fence, projects: Projects): View {
+  const data = { count: projects.length, projects: projects.map((p) => ({ id: p.id, name: quote(p.name, SNIPPET_LIMIT), role: p.role, state: p.state, time_zone: p.timeZone })) };
+  const lines = [fence.notice, `내가 구성원인 프로젝트 ${projects.length}개.`];
+  for (const p of projects) lines.push(`- id=${p.id} | 이름 ${fence.wrap(quote(p.name, SNIPPET_LIMIT))} | 상태 ${p.state}`);
+  if (projects.length === 0) lines.push('참여한 프로젝트가 없습니다. 책임지는 사람이 초대를 수락해야 보입니다.');
+  return { text: lines.join('\n'), data };
+}
+
+export function taskPageView(fence: Fence, projectId: string, scope: 'mine' | 'all', page: TaskPage, tasks: Card[] = page.tasks): View {
+  // 결과가 길어 건수를 줄였으면 다음 쪽의 시작도 그만큼 앞당긴다.
+  const next = page.offset + tasks.length;
+  const hasMore = next < page.total;
+  const data = {
+    project_id: projectId,
+    scope,
+    total: page.total,
+    count: tasks.length,
+    offset: page.offset,
+    has_more: hasMore,
+    ...(hasMore ? { next_offset: next } : {}),
+    tasks: tasks.map(cardData),
+  };
+  const lines = [fence.notice, `프로젝트 ${projectId}의 업무 ${tasks.length}건(조건에 맞는 전체 ${page.total}건, ${page.offset}번째부터). 범위: ${scope === 'mine' ? '내가 맡은 것' : '전체'}.`];
+  tasks.forEach((task, index) => lines.push(`${page.offset + index + 1}. ${cardLine(fence, task)}`));
+  if (tasks.length === 0) lines.push(scope === 'mine' ? '내가 맡은 업무가 없습니다. 전체를 보려면 scope=all.' : '조건에 맞는 업무가 없습니다.');
+  if (hasMore) lines.push(`더 있음: offset=${next}으로 다시 호출하세요.`);
+  return { text: lines.join('\n'), data };
+}
+
+/** 이력과 요청에 실린 바뀐 값. 긴 글은 짧게 줄인다. 값은 남이 쓴 자료다. */
+function clip(value: unknown): unknown {
+  if (typeof value === 'string') {
+    const quoted = quote(value, SNIPPET_LIMIT);
+    return quoted.truncated === true ? `${quoted.text}…(뒤의 ${quoted.remaining_chars}자 생략)` : quoted.text;
+  }
+  if (Array.isArray(value)) return value.slice(0, 20).map(clip);
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => [key.slice(0, 60), clip(item)]));
+  return value;
+}
+
+export type LongField = 'goal' | 'criteria' | 'result';
+export interface ContextOptions {
+  include: ReadonlySet<'history' | 'requests' | 'links'>;
+  /** 자르지 않고 받을 칸. 주면 그 칸에 집중해 다른 긴 칸은 짧게 줄이고 이력, 요청, 연결은 싣지 않는다. */
+  full: LongField | null;
+  myId: string | null;
+}
+
+/** 답이 온 요청은 최근 것만 싣는다. 열린 요청은 전부 싣는다. */
+const ANSWERED_REQUESTS = 5;
+const FIELD_LABEL: Record<LongField, string> = { goal: '목표', criteria: '완료 조건', result: '작업 결과' };
+
+/** 이 업무에서 내가 지금 할 수 있는 동작. 서버가 준 값(canEdit 등)으로만 정한다. 실제 허용은 호출할 때 서버가 다시 판단한다. */
+function actionsOf(task: Detail): Array<{ tool: string; why: string }> {
+  const actions: Array<{ tool: string; why: string }> = [];
+  if (task.canEdit) {
+    if (task.status === 'todo') actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
+    actions.push({ tool: 'mandu_update_task', why: '내가 고칠 수 있는 업무' }, { tool: 'mandu_report_progress', why: '작업 결과를 적을 수 있음' });
+  }
+  if (task.canAttach) actions.push({ tool: 'mandu_attach_image', why: '그림을 붙일 수 있음' });
+  if (task.canAdvance) {
+    actions.push(atGate(task) ? { tool: 'mandu_review_task', why: '남의 업무의 판단 단계를 통과시키거나 되돌릴 수 있음' } : { tool: 'mandu_advance_task', why: '다음 단계로 넘길 수 있음' });
+  }
+  if (task.canRequest) actions.push({ tool: 'mandu_request_change', why: '직접 고칠 수 없는 업무라 수정을 요청할 수 있음' });
+  for (const request of task.changeRequests) {
+    if (request.state !== 'open') continue;
+    if (request.canDecide) actions.push({ tool: 'mandu_decide_request', why: `내 업무에 온 수정 요청 ${request.id}을 승인할 수 있음` });
+    if (request.canCancel) actions.push({ tool: 'mandu_cancel_request', why: `내가 올린 수정 요청 ${request.id}을 거둘 수 있음` });
+  }
+  return actions;
+}
+
+export function contextView(fence: Fence, task: Detail, options: ContextOptions): View {
+  const focused = options.full !== null;
+  const limitOf = (field: LongField) => (options.full === field ? Number.MAX_SAFE_INTEGER : focused ? SNIPPET_LIMIT : TEXT_LIMIT);
+  const long: Record<LongField, Quoted> = { goal: quote(task.goal, limitOf('goal')), criteria: quote(task.criteria, limitOf('criteria')), result: quote(task.result, limitOf('result')) };
+  const show = (part: 'history' | 'requests' | 'links') => !focused && options.include.has(part);
+  const actions = actionsOf(task);
+
+  const open = task.changeRequests.filter((r) => r.state === 'open');
+  const answered = task.changeRequests.filter((r) => r.state !== 'open').slice(0, ANSWERED_REQUESTS);
+  const requests = show('requests') ? [...open, ...answered] : [];
+
+  const data: Record<string, unknown> = {
+    id: task.id,
+    project_id: task.projectId,
+    version: task.version,
+    title: quote(task.title, SNIPPET_LIMIT),
+    status: task.status,
+    status_reason: task.statusReason === null ? null : quote(task.statusReason),
+    step: stepOf(task),
+    steps: task.steps.map((step, index) => ({ position: index + 1, key: step.key, label: step.label, shape: step.shape })),
+    owner: personData(task.owner),
+    owner_is_me: options.myId !== null && task.owner?.id === options.myId,
+    created_by: personData(task.createdBy),
+    priority: task.priority,
+    start: task.start,
+    due: task.due,
+    review_required: task.reviewRequired,
+    updated_at: task.updatedAt,
+    goal: long.goal,
+    criteria: long.criteria,
+    result: long.result,
+    hold: task.hold === null ? null : { reason: quote(task.hold.reason), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
+    files: task.files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
+    actions,
+  };
+  if (show('links')) {
+    data.parent = task.parent === null ? null : { id: task.parent.id, title: quote(task.parent.title, SNIPPET_LIMIT) };
+    data.children = task.children.map((child) => ({ id: child.id, title: quote(child.title, SNIPPET_LIMIT), status: child.status }));
+    data.predecessors = task.predecessors.map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
+    data.successors = task.successors.map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
+  }
+  if (show('requests')) {
+    data.change_requests = requests.map((r) => ({
+      id: r.id,
+      state: r.state,
+      requested_by: personData(r.requestedBy),
+      created_at: r.createdAt,
+      note: quote(r.note),
+      changes: { untrusted: true, value: clip(r.changes) },
+      decided_by: r.decidedBy === null ? null : quote(r.decidedBy, SNIPPET_LIMIT),
+      decided_by_kind: r.decidedByKind,
+      decision_note: r.decisionNote === null ? null : quote(r.decisionNote),
+      decided_at: r.decidedAt,
+      can_approve: r.canDecide,
+      can_cancel: r.canCancel,
+    }));
+    data.change_requests_omitted = task.changeRequests.length - requests.length;
+  }
+  if (show('history')) {
+    data.history = task.history.map((h) => ({
+      version: h.version,
+      at: h.at,
+      by: h.by === null ? null : quote(h.by, SNIPPET_LIMIT),
+      by_kind: h.byKind,
+      requested_by: h.requestedBy === null ? null : quote(h.requestedBy, SNIPPET_LIMIT),
+      changes: { untrusted: true, value: clip(h.changes) },
+    }));
+  }
+
+  const lines = [
+    fence.notice,
+    `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,
+    `제목: ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
+    `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason))})`} | 지금 단계: ${stepText(task)} | 흐름: ${task.steps.map((s) => `${s.label}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
+    `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
+    `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
+  ];
+  if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);
+  for (const field of ['goal', 'criteria', 'result'] as const) {
+    lines.push(`${FIELD_LABEL[field]}: ${long[field].text === '' ? '(비어 있음)' : fence.wrap(long[field])}`);
+    if (long[field].truncated === true && !focused) lines.push(`  전체를 보려면 full=${field}로 다시 호출하세요.`);
+  }
+  if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장: ${task.files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`);
+  if (show('links')) {
+    if (task.parent !== null) lines.push(`상위 업무: id=${task.parent.id} ${fence.wrap(quote(task.parent.title, SNIPPET_LIMIT))}`);
+    for (const [label, items] of [['하위 업무', task.children], ['선행 업무', task.predecessors], ['후속 업무', task.successors]] as const) {
+      if (items.length > 0) lines.push(`${label} ${items.length}건: ${items.slice(0, 20).map((item) => `id=${item.id} ${fence.wrap(quote(item.title, SNIPPET_LIMIT))}(${item.status})`).join('; ')}`);
+    }
+  }
+  if (show('requests')) {
+    lines.push(`수정 요청: 열린 것 ${open.length}건, 답이 온 것 가운데 최근 ${answered.length}건.`);
+    for (const r of requests) {
+      const decided = r.state === 'open' ? '' : ` | 결정: ${namedText(fence, r.decidedBy, r.decidedByKind)}${r.decisionNote === null || r.decisionNote === '' ? '' : ` 글 ${fence.wrap(quote(r.decisionNote))}`}`;
+      lines.push(
+        `- 요청 id=${r.id} | ${r.state} | 요청한 사람 ${personText(fence, r.requestedBy)} | 바꿀 내용 ${fence.wrap(JSON.stringify(clip(r.changes)))}${r.note === '' ? '' : ` | 글 ${fence.wrap(quote(r.note))}`}${decided}${r.state === 'open' && r.canDecide ? ' | 내가 승인할 수 있음' : ''}${r.state === 'open' && r.canCancel ? ' | 내가 거둘 수 있음' : ''}`,
+      );
+    }
+  }
+  if (show('history')) {
+    lines.push(`최근 이력 ${task.history.length}건(새 것부터).`);
+    for (const h of task.history) {
+      const requested = h.requestedBy === null ? '' : `, 요청 ${fence.wrap(quote(h.requestedBy, SNIPPET_LIMIT))}`;
+      lines.push(`- 버전 ${h.version} | ${h.at} | ${namedText(fence, h.by, h.byKind)}${requested} | ${fence.wrap(JSON.stringify(clip(h.changes)))}`);
+    }
+  }
+  if (focused) lines.push(`full=${options.full}로 그 칸만 전부 실었습니다. 다른 긴 칸은 줄였고 이력, 수정 요청, 연결은 싣지 않았습니다.`);
+  lines.push(actions.length === 0 ? '내가 할 수 있는 것: 없음(읽기만).' : `내가 할 수 있는 것: ${actions.map((a) => `${a.tool}(${a.why})`).join(', ')}`);
+  return { text: lines.join('\n'), data };
+}
+
+export function waitingView(fence: Fence, waiting: Waiting): View {
+  const who = (p: Person | null) => personData(p);
+  const data = {
+    to_review: { total: waiting.review.total, items: waiting.review.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: i.step, owner: who(i.owner), submitted_by: who(i.by), at: i.at })) },
+    to_approve: { total: waiting.request.total, items: waiting.request.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, requested_by: who(i.by), at: i.at })) },
+    my_open_requests: { total: waiting.sent.total, items: waiting.sent.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, owner: who(i.owner), at: i.at })) },
+    my_submitted_reviews: { total: waiting.submitted.total, items: waiting.submitted.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: i.step, on_hold: i.onHold, at: i.at })) },
+    answered_requests: {
+      total: waiting.answered.total,
+      items: waiting.answered.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, state: i.state, by: who(i.by), note: i.note === null ? null : quote(i.note), at: i.at })),
+    },
+    review_outcomes: { total: waiting.reviewed.total, items: waiting.reviewed.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, outcome: i.outcome, step: i.step, by: who(i.by), at: i.at })) },
+  };
+  const title = (t: { id: string; title: string }) => `id=${t.id} ${fence.wrap(quote(t.title, SNIPPET_LIMIT))}`;
+  const lines = [fence.notice];
+  lines.push(`내 차례: 내가 판단할 수 있는 리뷰 ${waiting.review.total}건(mandu_review_task).`);
+  for (const i of waiting.review.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step?.label ?? '없음'} | 넘긴 사람 ${personText(fence, i.by)} | ${i.at}`);
+  lines.push(`내 차례: 내가 승인할 수 있는 수정 요청 ${waiting.request.total}건(mandu_decide_request).`);
+  for (const i of waiting.request.items) lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | 요청한 사람 ${personText(fence, i.by)} | ${i.at}`);
+  lines.push(`기다리는 것: 내가 올려 답을 기다리는 수정 요청 ${waiting.sent.total}건.`);
+  for (const i of waiting.sent.items) lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | ${i.at}`);
+  lines.push(`기다리는 것: 내가 판단 단계로 넘겨 남의 판단을 기다리는 업무 ${waiting.submitted.total}건.`);
+  for (const i of waiting.submitted.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step.label}${i.onHold ? ' | 보류 중' : ''} | ${i.at}`);
+  lines.push(`최근 7일에 온 답: 수정 요청 ${waiting.answered.total}건.`);
+  for (const i of waiting.answered.items) {
+    lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | ${i.state === 'approved' ? '승인' : '반려'} | ${personText(fence, i.by)}${i.note === null || i.note === '' ? '' : ` | 글 ${fence.wrap(quote(i.note))}`} | ${i.at}`);
+  }
+  lines.push(`최근 7일에 온 답: 내 업무의 판단 ${waiting.reviewed.total}건.`);
+  for (const i of waiting.reviewed.items) lines.push(`- 업무 ${title(i.task)} | ${i.outcome === 'passed' ? '통과' : '되돌림'}${i.step === null ? '' : ` | 단계 ${i.step.label}`} | ${personText(fence, i.by)} | ${i.at}`);
+  return { text: lines.join('\n'), data };
+}
+
+/** 쓰기 뒤의 결과. 남이 쓴 글은 싣지 않는다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
+export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}): View {
+  const step = stepOf(task);
+  const waitingOnOthers = step?.shape === 'gate' && !task.canAdvance;
+  const data = { task_id: task.id, project_id: task.projectId, version: task.version, status: task.status, step, waiting_for_review: waitingOnOthers, open_requests: task.openRequests, ...extra };
+  const lines = [`${what} 업무 id=${task.id}, 새 버전 ${task.version}, 상태 ${task.status}, 지금 단계 ${stepText(task)}.`];
+  if (waitingOnOthers) lines.push('판단 단계입니다. 다른 구성원의 판단을 기다립니다. 스스로 넘기지 말고 mandu_list_waiting으로 답을 확인하세요.');
+  return { text: lines.join('\n'), data };
+}
