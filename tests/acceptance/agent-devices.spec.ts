@@ -15,6 +15,7 @@ import {
   newAgentToken,
   newEnrollmentCode,
   type Pool,
+  revokeAgentTokens,
   runDeviceCommand,
   runEnrollCodeCommand,
   runTokenCommand,
@@ -505,6 +506,178 @@ test('쓰지 않은 다음 토큰을 처음 쓰면 그 서버의 옛 토큰이 �
   expect((await agentOf(t.lead, t.ai)).devices.find((device) => device.name === 'dev3')).toMatchObject({ state: 'expired', tokenExpiresAt: null });
 });
 
+/** 그 서버가 하는 교체: 다음 토큰을 제 쪽에서 만들고 지문만 보낸다. 지금 토큰으로 인증한다. */
+const rotate = async (current: string, next: string, operationId: string = randomUUID()) =>
+  (await contextWith(bearer(current))).post('/worker/v1/device/token', { data: { update: { operationId, expectedVersion: 0 }, params: { tokenHash: hashText(next) } } });
+
+test('만료가 가까운 토큰은 그 서버가 다음 토큰으로 바꾼다. 응답을 잃어도 옛 토큰으로 다시 할 수 있고, 다음 토큰을 처음 쓰면 옛 토큰이 끝나며, 원문은 DB에 남지 않는다', async () => {
+  const t = await team();
+  const dev3 = await enroll(t.lead, t.ai, { name: 'dev3' });
+  expect(await statusOf(dev3.token)).toBe(200);
+  const dev3Id = (await owner.query<{ id: string }>('select id from mandu.agent_devices where public_id = $1', [dev3.device.id])).rows[0]!.id;
+  const live = () => count('mandu.agent_tokens where device_id = $1 and revoked_at is null', [dev3Id]);
+  const rows = () => count('mandu.agent_tokens where device_id = $1', [dev3Id]);
+
+  // 교체: 응답에는 새 토큰의 만료만 있다. 서버에는 지금 토큰과 쓰지 않은 다음 토큰, 둘이 있다.
+  const first = newAgentToken();
+  const operationId = randomUUID();
+  const rotated = await rotate(dev3.token, first, operationId);
+  expect(rotated.status(), await rotated.text()).toBe(201);
+  const body = (await rotated.json()) as { token: { expiresAt: string } };
+  expect(Object.keys(body)).toEqual(['token']);
+  expect(Object.keys(body.token)).toEqual(['expiresAt']);
+  const days = (Date.parse(body.token.expiresAt) - Date.now()) / 86_400_000;
+  expect(days).toBeGreaterThan(29.9);
+  expect(days).toBeLessThan(30.1);
+  expect([await live(), await rows()]).toEqual([2, 2]);
+  const stored = await owner.query<{ first_used_at: Date | null; note: string }>('select first_used_at, note from mandu.agent_tokens where token_hash = $1', [agentTokenHash(first)]);
+  expect(stored.rows).toEqual([{ first_used_at: null, note: 'rotate' }]);
+
+  // 응답을 잃은 교체: 같은 요청 번호와 같은 본문을 옛 토큰으로 다시 보내면 같은 답이고 토큰이 늘지 않는다.
+  const again = await rotate(dev3.token, first, operationId);
+  expect(again.status()).toBe(201);
+  expect(await again.json()).toEqual(body);
+  // 요청 번호가 달라도 같은 지문이면 같은 결과다.
+  const sameHash = await rotate(dev3.token, first);
+  expect(sameHash.status(), await sameHash.text()).toBe(201);
+  expect(await sameHash.json()).toEqual(body);
+  expect([await live(), await rows()]).toEqual([2, 2]);
+  // 같은 요청 번호에 다른 지문은 다른 요청이다.
+  await expectError(await rotate(dev3.token, newAgentToken(), operationId), 409, 'operation_conflict');
+
+  // 파일을 바꾸기 전에 멈춘 교체: 옛 토큰은 그대로 살아 있고, 다시 교체하면 앞의 쓰지 않은 다음 토큰이 끝난다.
+  expect(await statusOf(dev3.token)).toBe(200);
+  const second = newAgentToken();
+  expect((await rotate(dev3.token, second)).status()).toBe(201);
+  expect([await live(), await rows()]).toEqual([2, 3]);
+  expect(await statusOf(first)).toBe(401);
+  expect(await statusOf(dev3.token)).toBe(200);
+
+  // 다음 토큰을 처음 쓴 순간 옛 토큰이 끝난다. 끝난 토큰으로는 교체도 못 한다.
+  expect(await statusOf(second)).toBe(200);
+  expect(await statusOf(dev3.token)).toBe(401);
+  await expectError(await rotate(dev3.token, newAgentToken()), 401, 'unauthenticated');
+  expect([await live(), await rows()]).toEqual([1, 3]);
+  // 다른 서버는 그대로다.
+  expect(await statusOf(t.ai.token)).toBe(200);
+
+  // 이미 있는 토큰의 지문(쓰는 토큰, 끝난 토큰, 다른 서버의 토큰)으로는 교체하지 못한다.
+  for (const taken of [second, dev3.token, first, t.ai.token]) await expectError(await rotate(second, taken), 403, 'forbidden');
+  expect([await live(), await rows()]).toEqual([1, 3]);
+
+  // 원문은 DB의 어느 칸에도 없다. 요청 번호 기록에는 지문도 없다.
+  const dump = await owner.query<{ text: string }>(
+    `select coalesce(string_agg(t.note || ' ' || t.issued_by, ' '), '') || ' ' ||
+            coalesce((select string_agg(o.action || ' ' || o.result::text || ' ' || encode(o.request_digest, 'base64'), ' ') from mandu.operations o where o.user_id = $2), '') as text
+     from mandu.agent_tokens t where t.device_id = $1`,
+    [dev3Id, t.ai.user.id],
+  );
+  for (const secret of [first, second, first.slice(10), second.slice(10), hashText(first), hashText(second), 'mandu_agt_']) expect(dump.rows[0]!.text, secret).not.toContain(secret);
+  const operations = await owner.query<{ action: string; device_id: string | null }>("select action, device_id from mandu.operations where user_id = $1 and action = 'rotate_agent_token'", [t.ai.user.id]);
+  expect(operations.rows).toEqual([{ action: 'rotate_agent_token', device_id: dev3Id }, { action: 'rotate_agent_token', device_id: dev3Id }, { action: 'rotate_agent_token', device_id: dev3Id }]);
+});
+
+test('동시에 온 교체 두 건은 다음 토큰을 하나만 남기고, 끊은 서버와 끝난 토큰은 교체하지 못한다. 운영자가 발급한 토큰도 같은 방식으로 교체된다', async () => {
+  const t = await team();
+  const dev3 = await enroll(t.lead, t.ai, { name: 'dev3' });
+  expect(await statusOf(dev3.token)).toBe(200);
+  const dev3Id = (await owner.query<{ id: string }>('select id from mandu.agent_devices where public_id = $1', [dev3.device.id])).rows[0]!.id;
+  const hostId = await addAgentDevice(owner, t.ai.user.id);
+  const liveOn = (device: string) => count('mandu.agent_tokens where device_id = $1 and revoked_at is null', [device]);
+
+  // 같은 서버의 두 세션이 잠금 없이 동시에 교체해도(공유 홈처럼 잠금 파일이 듣지 않는 경우) 서버에는 지금 것과 다음 것 둘만 남는다.
+  const pair = [newAgentToken(), newAgentToken()];
+  const both = await Promise.all(pair.map((next) => rotate(dev3.token, next)));
+  expect(both.map((response) => response.status())).toEqual([201, 201]);
+  expect(await liveOn(dev3Id)).toBe(2);
+  const unused = await owner.query<{ token_hash: Buffer }>('select token_hash from mandu.agent_tokens where device_id = $1 and revoked_at is null and first_used_at is null', [dev3Id]);
+  expect(unused.rows).toHaveLength(1);
+  const winner = pair.find((token) => agentTokenHash(token)!.equals(unused.rows[0]!.token_hash))!;
+  const loser = pair.find((token) => token !== winner)!;
+  // 진 쪽의 토큰이 파일에 들어갔다면 그 서버는 401을 받는다. 이긴 쪽을 쓰면 옛 토큰이 끝난다.
+  expect(await statusOf(loser)).toBe(401);
+  expect(await statusOf(dev3.token)).toBe(200);
+  expect(await statusOf(winner)).toBe(200);
+  expect(await statusOf(dev3.token)).toBe(401);
+
+  // DB 함수는 인증이 끝난 뒤에 지금 토큰이 아직 살아 있는지 다시 본다. 인증과 교체 사이에 끝난 토큰으로는 새 토큰을 얻지 못한다.
+  const call = (scope: Parameters<typeof withScope>[1], current: string, next: string) =>
+    withScope(app, { access: 'write', ...scope }, (tx) => tx.query('select mandu.rotate_agent_token($1, $2)', [agentTokenHash(current), agentTokenHash(next)])).then(
+      () => 'ok',
+      (error: { code?: string; message?: string }) => `${error.code}:${error.message}`,
+    );
+  const worker = { userId: t.ai.user.id, deviceId: dev3Id, channel: 'worker' as const };
+  const denied = 'MD403:Not found or not allowed';
+  // 끝난 옛 토큰의 지문.
+  expect(await call(worker, dev3.token, newAgentToken())).toBe(denied);
+  // 한 번도 쓰지 않은 토큰의 지문(인증을 지난 적이 없다).
+  const pending = newAgentToken();
+  expect(await call(worker, winner, pending)).toBe('ok');
+  expect(await call(worker, pending, newAgentToken())).toBe(denied);
+  // 다른 서버의 범위에서 이 서버의 토큰을, 이 서버의 범위에서 다른 서버의 토큰을.
+  expect(await call({ ...worker, deviceId: hostId }, winner, newAgentToken())).toBe(denied);
+  expect(await call(worker, t.ai.token, newAgentToken())).toBe(denied);
+  // 서버 번호가 없는 범위, 브라우저 세션의 길, 사람 계정, 다른 AI 계정.
+  expect(await call({ userId: t.ai.user.id, channel: 'worker' }, winner, newAgentToken())).toBe(denied);
+  expect(await call({ userId: t.ai.user.id, deviceId: dev3Id }, winner, newAgentToken())).toBe('MD400:session.read_only');
+  expect(await call({ userId: t.lead.user.id, deviceId: dev3Id, channel: 'worker' }, winner, newAgentToken())).toBe(denied);
+  const other = await team();
+  expect(await call({ userId: other.ai.user.id, deviceId: dev3Id, channel: 'worker' }, winner, newAgentToken())).toBe(denied);
+  expect(await liveOn(dev3Id)).toBe(2);
+
+  // 운영자가 교체하는 동안처럼 쓰는 토큰이 이미 둘이면 셋째를 만들지 않는다. 거절된 교체는 아무것도 바꾸지 않는다.
+  const issued = await issueAgentToken(migratorDb, t.ai.user.publicId, '운영자 교체');
+  expect(issued.deviceName).toBe('dev-host');
+  const limited = await rotate(t.ai.token, newAgentToken());
+  expect(limited.status()).toBe(400);
+  expect((await limited.json()).message).toBe('agent.token_limit');
+  expect(await liveOn(hostId)).toBe(2);
+  expect(await revokeAgentTokens(migratorDb, t.ai.user.publicId, issued.tokenId)).toBe(1);
+  // 운영자가 발급한 토큰(처음부터 쓰던 토큰으로 들어간다)도 같은 방식으로 교체된다. dev-host 서버의 토큰이 그렇다.
+  const hostNext = newAgentToken();
+  const hostRotated = await rotate(t.ai.token, hostNext);
+  expect(hostRotated.status(), await hostRotated.text()).toBe(201);
+  expect(await liveOn(hostId)).toBe(2);
+  expect(await statusOf(t.ai.token)).toBe(200);
+  expect(await statusOf(hostNext)).toBe(200);
+  expect([await statusOf(t.ai.token), await statusOf(issued.token)]).toEqual([401, 401]);
+  expect(await liveOn(hostId)).toBe(1);
+
+  // 교체로 잇는 수명에는 끝이 있다: 사람이 마지막으로 이 서버에 토큰을 놓은 때에서 180일.
+  // 끝이 가까우면 다음 토큰의 만료가 30일이 아니라 끝에 맞춰지고, 바꿔도 늘어나는 것이 없으면 거절해 다시 붙이라고 알린다. 교체로 만든 토큰은 시작을 미루지 못한다.
+  const age = (days: number) => owner.query('update mandu.agent_tokens set created_at = now() - make_interval(days => $2) where device_id = $1 and not via_rotation', [hostId, days]);
+  const expireIn = (token: string, days: number) => owner.query('update mandu.agent_tokens set expires_at = now() + make_interval(days => $2) where token_hash = $1', [createHash('sha256').update(token).digest(), days]);
+  expect(await count('mandu.agent_tokens where device_id = $1 and via_rotation', [hostId])).toBe(1);
+  // 165일째, 지금 토큰이 5일 남음: 다음 토큰은 끝(15일 뒤)까지만 산다.
+  await age(165);
+  await expireIn(hostNext, 5);
+  const cappedNext = newAgentToken();
+  const capped = await rotate(hostNext, cappedNext);
+  expect(capped.status(), await capped.text()).toBe(201);
+  const left = (Date.parse((await capped.json()).token.expiresAt) - Date.now()) / 86_400_000;
+  expect(left).toBeGreaterThan(14.9);
+  expect(left).toBeLessThan(15.1);
+  expect(await statusOf(cappedNext)).toBe(200);
+  // 끝에 맞춰진 토큰으로는 더 바꾸지 못한다. 만료만 같은 토큰을 되풀이해 만들지 않는다. 거절해도 지금 토큰은 그대로 쓴다.
+  const before = await count('mandu.agent_tokens where device_id = $1', [hostId]);
+  const due = await rotate(cappedNext, newAgentToken());
+  expect(due.status()).toBe(400);
+  expect((await due.json()).message).toBe('agent.reattach_due');
+  expect(await count('mandu.agent_tokens where device_id = $1', [hostId])).toBe(before);
+  expect(await statusOf(cappedNext)).toBe(200);
+
+  // 끊은 서버: 지금 토큰과 쓰지 않은 다음 토큰이 모두 끝나고 교체도 401이다. 다른 서버는 그대로다.
+  expect((await disconnect(t.lead, dev3.device.id)).status()).toBe(200);
+  await expectError(await rotate(winner, newAgentToken()), 401, 'unauthenticated');
+  expect([await statusOf(winner), await statusOf(pending), await statusOf(cappedNext)]).toEqual([401, 401, 200]);
+  expect(await liveOn(dev3Id)).toBe(0);
+  // AI의 브라우저 세션과 사람의 세션으로는 교체 경로를 쓸 수 없다(토큰만 받는다).
+  for (const context of [t.ai.browser, t.lead.context]) {
+    const response = await context.post('/worker/v1/device/token', { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: 0 }, params: { tokenHash: hashText(newAgentToken()) } } });
+    await expectError(response, 401, 'unauthenticated');
+  }
+});
+
 test('서버는 AI마다 5대, 열린 코드는 3개까지이고, 이름은 1자에서 40자이며 끊지 않은 서버끼리 겹치지 않는다. 같은 이름의 새 코드는 앞의 코드를 취소한다', async () => {
   const t = await team();
   const reasonOf = async (response: APIResponse): Promise<string> => {
@@ -592,6 +765,23 @@ test('워커 주소로 쓴 이력과 요청 번호 기록에는 그 요청을 �
   ]);
   expect(operations.rows.map((row) => [row.action, row.device_id])).toEqual([['create_task', dev3Id], ['update_task', hostId], ['update_task', null]]);
 
+  // 업무 상세의 이력에는 그 변경을 보낸 서버의 이름만 실린다. 사람이 브라우저로 한 변경은 비어 있다.
+  // 같은 프로젝트의 구성원이면 누구에게나 같은 값이다. 서버가 알려 준 호스트, 명령의 버전, 서버 번호는 실리지 않는다.
+  const member = await human('다른 구성원');
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, member.user.id]);
+  for (const response of [await t.lead.context.get(`/api/v1/tasks/${task.id}`), await member.context.get(`/api/v1/tasks/${task.id}`), await t.ai.worker.get(`/worker/v1/tasks/${task.id}`)]) {
+    expect(response.status(), await response.text()).toBe(200);
+    const history = (await response.json()).task.history as Array<Record<string, unknown>>;
+    expect(history.map((item) => [item.by, item.device])).toEqual([
+      [t.lead.user.displayName, null],
+      [t.ai.user.displayName, 'dev-host'],
+      [t.ai.user.displayName, 'dev3'],
+    ]);
+    for (const item of history) expect(Object.keys(item).sort()).toEqual(['at', 'by', 'byKind', 'changes', 'device', 'requestedBy', 'requestedByKind', 'version']);
+    const text = await response.text();
+    for (const hidden of ['dev3.internal', '0.0.0+test', dev3.device.id, 'reportedHost']) expect(text, hidden).not.toContain(hidden);
+  }
+
   // 그림을 붙인 이력에도 서버가 남는다.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   const attached = await dev3.worker.post(`/worker/v1/tasks/${task.id}/files`, { params: { name: '화면.png' }, headers: { 'content-type': 'image/png' }, data: png });
@@ -601,6 +791,9 @@ test('워커 주소로 쓴 이력과 요청 번호 기록에는 그 요청을 �
   // 서버를 끊어도 그 서버가 한 일의 기록은 남는다.
   expect((await disconnect(t.lead, dev3.device.id)).status()).toBe(200);
   expect(await count('mandu.task_changes where device_id = $1', [dev3Id])).toBe(2);
+  // 끊은 서버의 이름도 이력에 그대로 보인다. 그때 어느 서버였는지가 기록의 뜻이다.
+  const after = (await (await t.lead.context.get(`/api/v1/tasks/${task.id}`)).json()).task.history as Array<{ device: string | null }>;
+  expect(after.map((item) => item.device)).toEqual(['dev3', null, 'dev-host', 'dev3']);
 });
 
 test('운영자 명령은 등록 코드를 한 번만 내보내거나 본인만 읽는 파일에 쓰고, 서버를 보여 주고 끊으며, 한 서버의 토큰 교체가 다른 서버를 끊지 않는다', async () => {

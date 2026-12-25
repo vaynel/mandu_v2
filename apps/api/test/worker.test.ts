@@ -355,6 +355,88 @@ describe('토큰이 묶인 서버', () => {
   });
 });
 
+describe('토큰의 교체 발급', () => {
+  const rotateBody = (token: string) => ({ update: { operationId: OPERATION, expectedVersion: 0 }, params: { tokenHash: createHash('sha256').update(token).digest('base64url') } });
+  const json = { 'content-type': 'application/json' };
+
+  it('DB에는 인증한 토큰의 지문과 다음 토큰의 지문만 넘기고, 응답에는 만료만 싣는다. 요청 번호 기록에도 원문이 없다', async () => {
+    const current = newAgentToken();
+    const next = newAgentToken();
+    const sent: Array<[string, readonly unknown[]]> = [];
+    const db = fakePool((text, params) => {
+      sent.push([text, params]);
+      return text.includes('mandu.rotate_agent_token') ? [{ token: { expiresAt: '2027-02-20T00:00:00.000Z', tokenId: 9 } }] : undefined;
+    });
+    const response = await (await app({}, db)).inject({ method: 'POST', url: '/worker/v1/device/token', headers: { ...bearer(current), ...json }, payload: rotateBody(next) });
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json()).toEqual({ token: { expiresAt: '2027-02-20T00:00:00.000Z' } });
+    const call = sent.find(([text]) => text.includes('mandu.rotate_agent_token'))!;
+    expect((call[1][0] as Buffer).equals(createHash('sha256').update(current).digest())).toBe(true);
+    expect((call[1][1] as Buffer).equals(createHash('sha256').update(next).digest())).toBe(true);
+    // 워커 주소의 쓰기 범위(서버 번호 포함)에서 부른다.
+    const scope = sent.find(([text]) => text.includes("set_config('mandu.device_id'"))!;
+    expect([scope[1][1], scope[1][2]]).toEqual(['worker', '41']);
+    const all = JSON.stringify(sent.map(([text, params]) => [text, params.map((value) => (Buffer.isBuffer(value) ? '[지문]' : value))]));
+    for (const secret of [current, next, current.slice(10), next.slice(10)]) expect(all).not.toContain(secret);
+  });
+
+  it('토큰이 없거나 쿠키만 있으면 401이고, 토큰의 원문이나 정의하지 않은 칸, 질의 값, 형식이 다른 지문은 DB를 부르지 않고 400이다', async () => {
+    const seen: string[] = [];
+    const db = fakePool((text) => (text.includes('mandu.rotate_agent_token') ? [{ token: { expiresAt: 'x' } }] : undefined), seen);
+    const instance = await app({}, db);
+    const next = newAgentToken();
+    expect((await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers: json, payload: rotateBody(next) })).statusCode).toBe(401);
+    expect((await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers: { ...json, cookie: SESSION_COOKIE, origin: env.MANDU_PUBLIC_URL }, payload: rotateBody(next) })).statusCode).toBe(401);
+    const headers = { ...bearer(newAgentToken()), ...json };
+    const good = rotateBody(next);
+    for (const [url, payload] of [
+      ['/worker/v1/device/token?x=1', good],
+      ['/worker/v1/device/token', { ...good, params: { ...good.params, token: next } }],
+      ['/worker/v1/device/token', { ...good, params: { tokenHash: next } }],
+      ['/worker/v1/device/token', { ...good, params: { ...good.params, deviceId: DEVICE_PUBLIC_ID } }],
+      ['/worker/v1/device/token', { ...good, params: { ...good.params, accountId: AGENT_PUBLIC_ID } }],
+      // 43자이지만 SHA-256 지문을 적는 방법이 아닌 값(마지막 글자의 남는 비트).
+      ['/worker/v1/device/token', { ...good, params: { tokenHash: `${'A'.repeat(42)}B` } }],
+      ['/worker/v1/device/token', { ...good, update: { ...good.update, expectedVersion: 1 } }],
+    ] as const) {
+      const response = await instance.inject({ method: 'POST', url, headers, payload });
+      expect(response.statusCode, `${url} ${JSON.stringify(payload)}`).toBe(400);
+    }
+    expect(seen.some((text) => text.includes('mandu.rotate_agent_token'))).toBe(false);
+  });
+
+  it('DB가 거절하면 없는 대상과 같은 403이나 고정된 사유의 400으로 답한다', async () => {
+    let code: 'MD403' | 'MD400' = 'MD403';
+    const db = fakePool((text) => {
+      if (text.includes('mandu.rotate_agent_token')) throw dbError(code, code === 'MD403' ? 'Not found or not allowed' : 'agent.token_limit');
+      return undefined;
+    });
+    const instance = await app({}, db);
+    const headers = { ...bearer(newAgentToken()), ...json };
+    expect((await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers, payload: rotateBody(newAgentToken()) })).statusCode).toBe(403);
+    code = 'MD400';
+    const limited = await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers, payload: { ...rotateBody(newAgentToken()), update: { operationId: PROJECT, expectedVersion: 0 } } });
+    expect(limited.statusCode).toBe(400);
+    expect(limited.json().message).toBe('agent.token_limit');
+  });
+
+  it('토큰과 두 지문은 성공과 거절의 어느 기록에도 남지 않고, 교체한 계정과 서버의 공개 id가 남는다', async () => {
+    const lines: string[] = [];
+    const current = newAgentToken();
+    const next = newAgentToken();
+    const db = fakePool((text) => (text.includes('mandu.rotate_agent_token') ? [{ token: { expiresAt: '2027-02-20T00:00:00.000Z' } }] : undefined));
+    const instance = await app({ MANDU_LOG_LEVEL: 'info' }, db, { lines });
+    const headers = { ...bearer(current), ...json };
+    expect((await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers, payload: rotateBody(next) })).statusCode).toBe(201);
+    expect((await instance.inject({ method: 'POST', url: '/worker/v1/device/token', headers, payload: { ...rotateBody(next), params: { tokenHash: next } } })).statusCode).toBe(400);
+    const all = lines.join('\n');
+    const hashes = [current, next].flatMap((token) => [createHash('sha256').update(token).digest('base64url'), createHash('sha256').update(token).digest('hex')]);
+    for (const secret of [current, next, current.slice(10), next.slice(10), ...hashes, 'mandu_agt_', 'Bearer']) expect(all, secret).not.toContain(secret);
+    const rotated = lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line.security === 'token_rotated');
+    expect(rotated).toMatchObject({ user: AGENT_PUBLIC_ID, device: DEVICE_PUBLIC_ID, via: 'agent-token' });
+  });
+});
+
 describe('등록 경로', () => {
   const ENROLLED = {
     device_id: DEVICE_PUBLIC_ID,
@@ -503,6 +585,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'PATCH /worker/v1/tasks/{task}',
     'POST /worker/v1/change-requests/{request}/approve',
     'POST /worker/v1/change-requests/{request}/cancel',
+    'POST /worker/v1/device/token',
     'POST /worker/v1/enrollments',
     'POST /worker/v1/projects/{project}/tasks',
     'POST /worker/v1/tasks/{task}/change-requests',

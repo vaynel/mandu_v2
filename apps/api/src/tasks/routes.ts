@@ -91,7 +91,7 @@ const detailProperties = {
     items: {
       type: 'object',
       additionalProperties: false,
-      required: ['version', 'at', 'by', 'byKind', 'requestedBy', 'requestedByKind', 'changes'],
+      required: ['version', 'at', 'by', 'byKind', 'requestedBy', 'requestedByKind', 'device', 'changes'],
       properties: {
         version: { type: 'integer' },
         at: { type: 'string' },
@@ -100,6 +100,8 @@ const detailProperties = {
         byKind: nullable(kindSchema),
         requestedBy: nullable({ type: 'string' }),
         requestedByKind: nullable(kindSchema),
+        // AI 팀원이 워커 주소로 한 변경이면 그 요청을 보낸 서버의 이름. 책임지는 사람이 정한 이름만 싣고 호스트와 번호는 싣지 않는다.
+        device: nullable({ type: 'string' }),
         changes: { type: 'object', additionalProperties: true },
       },
     },

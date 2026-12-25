@@ -143,9 +143,11 @@ function StepDetail({ id, step, state, record, owner, backTo }: { id: string; st
     return <Tag tone={move.kind === 'reset' ? 'line' : 'neutral'}>{t(move.kind === 'reset' ? 'flow.move.reset' : 'flow.move.next')}</Tag>;
   };
   const where = (move: StepMove) => {
-    if (move.kind === 'reset') return null;
-    if (move.to === null) return t('flow.move.to.done');
-    return t(move.kind === 'back' ? 'flow.move.to.back' : 'flow.move.to.next', { step: name(move.to) });
+    // AI 팀원이 넘겼으면 어느 서버에서 했는지를 함께 적는다.
+    const device = move.device === null ? null : t('history.onDevice', { name: move.device });
+    const to = move.kind === 'reset' ? null : move.to === null ? t('flow.move.to.done') : t(move.kind === 'back' ? 'flow.move.to.back' : 'flow.move.to.next', { step: name(move.to) });
+    const parts = [device, to].filter((part) => part !== null);
+    return parts.length === 0 ? null : parts.join(', ');
   };
 
   return (

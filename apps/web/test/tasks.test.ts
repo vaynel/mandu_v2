@@ -115,21 +115,21 @@ describe('stepRecords', () => {
       by,
       byKind: by === null ? null : 'human',
       requestedBy: null,
-      requestedByKind: null,
+      requestedByKind: null, device: null,
       changes: { step: { from: ref(from), to: ref(to) }, ...(status === undefined ? {} : { status: { from: 'x', to: status } }) },
     };
   };
   /** 마지막 단계를 넘겨 완료한 기록. 서버는 단계를 그대로 두고 상태만 완료로 바꾼다. */
   const finish = (by: string | null): TaskRevision => {
     version += 1;
-    return { version, at: `2026-12-23T00:${String(version).padStart(2, '0')}:00Z`, by, byKind: by === null ? null : 'human', requestedBy: null, requestedByKind: null, changes: { status: { from: 'review', to: 'done' } } };
+    return { version, at: `2026-12-23T00:${String(version).padStart(2, '0')}:00Z`, by, byKind: by === null ? null : 'human', requestedBy: null, requestedByKind: null, device: null, changes: { status: { from: 'review', to: 'done' } } };
   };
   /** 오래된 것부터 적고, 서버처럼 최근 것부터 돌려준다. */
   const history = (...items: TaskRevision[]) => items.reverse();
   const summary = (steps: Step[], items: TaskRevision[]) => stepRecords(steps, items).map((record) => record.moves.map((item) => `${item.kind}:${item.by}:${item.to?.key ?? '-'}`));
 
   it('단계 이동이 없으면 단계마다 빈 기록을 준다', () => {
-    const other: TaskRevision = { version: 1, at: '2026-12-23T00:00:00Z', by: 'alice', byKind: 'human', requestedBy: null, requestedByKind: null, changes: { title: { from: 'a', to: 'b' } } };
+    const other: TaskRevision = { version: 1, at: '2026-12-23T00:00:00Z', by: 'alice', byKind: 'human', requestedBy: null, requestedByKind: null, device: null, changes: { title: { from: 'a', to: 'b' } } };
     expect(stepRecords(GENERAL, [other])).toEqual([
       { moves: [], arrivedAt: null },
       { moves: [], arrivedAt: null },
@@ -185,7 +185,7 @@ describe('stepRecords', () => {
   });
 
   it('모양이 맞지 않는 기록은 건너뛴다', () => {
-    const broken: TaskRevision = { version: 9, at: '2026-12-23T01:00:00Z', by: 'alice', byKind: 'human', requestedBy: null, requestedByKind: null, changes: { step: { from: 'req', to: 3 } } };
+    const broken: TaskRevision = { version: 9, at: '2026-12-23T01:00:00Z', by: 'alice', byKind: 'human', requestedBy: null, requestedByKind: null, device: null, changes: { step: { from: 'req', to: 3 } } };
     expect(summary(GENERAL, [broken])).toEqual([[], [], []]);
   });
 });

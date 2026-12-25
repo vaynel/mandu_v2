@@ -47,6 +47,45 @@ const failed = async (run: Promise<unknown>): Promise<ManduApiError> => {
   return error as ManduApiError;
 };
 
+describe('교체된 토큰', () => {
+  it('401을 받았을 때 토큰 파일이 그사이 바뀌었으면 새 토큰으로 한 번만 다시 보낸다. 본문과 요청 번호는 그대로다', async () => {
+    const next = `mandu_agt_${'N'.repeat(43)}`;
+    const tokens = [TOKEN, next, next];
+    const sent: Sent[] = [];
+    const answers = [json(401, { kind: 'error', code: 'unauthenticated' }), json(200, { task: { id: 'x' } })];
+    const client = createClient(config, {
+      fetch: (async (input: unknown, init?: RequestInit) => {
+        sent.push({ url: String(input), method: init?.method ?? 'GET', headers: init?.headers as Record<string, string>, body: init?.body, redirect: init?.redirect });
+        return answers.shift()!;
+      }) as typeof fetch,
+      readToken: async () => tokens.shift()!,
+      retryDelayMs: 0,
+    });
+    expect(await client.write('PATCH', '/worker/v1/tasks/x', 4, { result: '글' })).toEqual({ task: { id: 'x' } });
+    expect(sent.map((request) => request.headers.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${next}`]);
+    expect(sent[0]!.body).toBe(sent[1]!.body);
+  });
+
+  it('토큰 파일이 그대로이면 401을 그대로 알리고 다시 보내지 않는다. 다시 보낸 요청도 401이면 거기서 멈춘다', async () => {
+    const same = harness([json(401, { kind: 'error', code: 'unauthenticated' })]);
+    expect((await failed(same.client.get('/worker/v1/me'))).code).toBe('unauthenticated');
+    expect(same.sent).toHaveLength(1);
+
+    const tokens = [TOKEN, `mandu_agt_${'N'.repeat(43)}`];
+    let count = 0;
+    const client = createClient(config, {
+      fetch: (async () => {
+        count += 1;
+        return json(401, { kind: 'error', code: 'unauthenticated' });
+      }) as typeof fetch,
+      readToken: async () => tokens.shift() ?? `mandu_agt_${'Z'.repeat(43)}`,
+      retryDelayMs: 0,
+    });
+    expect((await failed(client.get('/worker/v1/me'))).code).toBe('unauthenticated');
+    expect(count).toBe(2);
+  });
+});
+
 describe('토큰', () => {
   it('토큰은 Authorization 헤더로만 보내고 주소와 본문에는 싣지 않는다. 다른 주소로 넘기는 응답은 따라가지 않는다', async () => {
     const { client, sent } = harness([json(200, { ok: true }), json(200, { task: {} })]);

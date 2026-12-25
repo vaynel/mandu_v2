@@ -1,11 +1,13 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { createClient } from './client.js';
 import { loadConfig, readToken, redact } from './config.js';
+import { scheduleRotation } from './rotate.js';
 import { createServer } from './tools.js';
 
 /* `mandu mcp`: 표준 입출력으로 도는 MCP 서버.
    - 표준 출력에는 MCP 메시지만 쓴다. 알림은 표준 오류로만 보낸다.
    - 시작할 때 설정과 토큰 파일을 확인하고, 잘못됐으면 시작하지 않는다. 토큰은 그 뒤에도 호출마다 다시 읽는다.
+   - 시작할 때와 그 뒤 하루에 한 번 토큰의 만료를 보고, 10일 안이면 스스로 다음 토큰으로 바꾼다(rotate.ts). 실패해도 도구는 그대로 돈다.
    - 표준 오류에 쓰는 글에는 설정의 값과 토큰을 싣지 않는다. */
 
 export function log(message: string): void {
@@ -22,4 +24,6 @@ export async function runMcp(env: Record<string, string | undefined>): Promise<v
     onerror: (error) => log(`통신 오류(${error.name})`),
   });
   log('표준 입출력으로 시작했습니다.');
+  // 도구가 뜨는 것을 기다리게 하지 않는다. 확인은 뒤에서 돌고, 실패는 종류만 표준 오류에 남긴다.
+  scheduleRotation(config, client, log);
 }
