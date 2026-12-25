@@ -1521,7 +1521,7 @@ test('390px 손가락 기기에서 내 결정함의 줄을 눌러 리뷰를 통�
   await expect(inbox).toHaveAccessibleName('내 결정함');
   await inbox.tap();
   await expect(page.getByText('지금 처리할 것이 없습니다')).toBeVisible();
-  await expect(page.getByText('AI의 결정 요청은 아직 모이지 않습니다')).toBeVisible();
+  await expect(page.getByText('내가 책임지는 AI의 결정 요청')).toBeVisible();
   // 내가 넘긴 리뷰가 왜 여기에 없는지와 어디서 보는지도 알려 준다.
   await expect(page.getByText('내가 넘긴 리뷰와 내가 책임자인 업무는 여기에 모이지 않습니다. 업무 화면의 리뷰 열에서 봅니다')).toBeVisible();
   await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
@@ -2319,4 +2319,221 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
     expect(other.errors).toEqual([]);
     await other.context.close();
   }
+});
+
+/* 결정 요청의 화면. AI가 토큰으로 올리고, 그 AI를 책임지는 사람이 결정함에서 결정 화면으로 가 답한다. */
+
+const DECISION = {
+  question: '서버 재연결 주기를 며칠로 할까요?',
+  background: '연결 정보가 유출되면 계속 악용될 수 있어, 일정 기간마다 다시 연결하게 하려고 합니다. 주기가 정해져야 만료 기능을 완성할 수 있습니다.',
+  options: [
+    { name: '180일', impact: '서버마다 1년에 두 번 다시 연결합니다. 관리 부담과 보안의 균형이 맞습니다.', reversible: true },
+    { name: '90일', impact: '유출 시 피해 기간이 짧아지지만 1년에 네 번 다시 연결합니다.', reversible: true },
+    { name: '제한 없음', impact: '다시 연결할 일이 없지만 유출되면 직접 해제할 때까지 악용됩니다.', reversible: false },
+  ],
+  recommended: 1,
+  recommendReason: '두 번이면 부담이 작고 유출돼도 반년 안에 끝납니다.',
+  blocking: true,
+};
+
+async function seedDecisions() {
+  const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
+  const user = await addSignedInAgent(owner, 'Claude', apiServerEnv.MANDU_SESSION_SECRET!, lead.user.id);
+  const ai: InboxPerson = { user, base: '/worker/v1', api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${user.agentToken!}` } }) };
+  const project = await addProject(owner, unique('결정 화면'), lead.user.id, { [carol.user.id]: 'member', [user.id]: 'member' });
+  let task = await seedTask(ai, project.publicId, { title: '둘째 개발 서버 붙이기', goal: '둘째 서버에서도 AI가 일한다', ownerId: user.publicId });
+  for (const params of [{ status: 'active' }, { step: 'next' }]) {
+    const response = await ai.api.patch(`/worker/v1/tasks/${task.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params } });
+    expect(response.status(), await response.text()).toBe(200);
+    task = (await response.json()).task as SeededTask;
+  }
+  const ask = async (over: Partial<typeof DECISION> = {}): Promise<string> => {
+    const response = await write(ai.api, `/worker/v1/tasks/${task.id}/decision-requests`, { ...DECISION, ...over });
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json()).decisionId as string;
+  };
+  return { lead, carol, ai, project, task, ask, dispose: () => Promise.all([lead, carol, ai].map((who) => who.api.dispose())) };
+}
+
+/** 그림을 남길 폴더. 사람이 눈으로 확인할 때만 준다. */
+const SHOTS_DIR = process.env.MANDU_SHOTS_DIR;
+async function shots(page: Page, name: string): Promise<void> {
+  if (SHOTS_DIR === undefined) return;
+  // 잠깐 뜨는 알림이 그림을 가리지 않게 한다.
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveCount(0, { timeout: 10_000 });
+  const size = page.viewportSize()!;
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    // 색이 바뀌는 짧은 전환이 끝난 모습을 찍는다.
+    await page.screenshot({ path: `${SHOTS_DIR}/${name}-${size.width}-${theme}.png`, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+for (const device of ['phone', 'desk'] as const) {
+  const size = device === 'phone' ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 900 } };
+  test(`${size.viewport.width}px에서 결정함의 결정 요청을 열어 선택지를 고르고 결정하면 개수가 줄고 업무에 남는다`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const t = await seedDecisions();
+    await t.ask({ question: '첫 화면에 어떤 정보를 먼저 보여 줄까요?', blocking: false, options: [{ name: '오늘 할 일', impact: '바로 일을 시작합니다', reversible: true }, { name: '프로젝트 목록', impact: '전체를 먼저 봅니다', reversible: true }] });
+    await t.ask();
+    expect((await write(t.ai.api, `/worker/v1/tasks/${t.task.id}/agent-decisions`, { content: '등록 코드의 유효 시간은 10분으로 정했습니다', reason: '입력에 충분하고 유출 위험이 작음' })).status()).toBe(201);
+    await seedReview(t.carol, await seedTask(t.carol, t.project.publicId, { title: '모바일 환경에서 필터 리디자인', ownerId: t.carol.user.publicId }));
+
+    const opened = await inboxPage(browser, t.lead, size);
+    const { page } = opened;
+    const fits = async () => {
+      expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(size.viewport.width);
+      expect(await page.evaluate("(() => { const main = document.querySelector('main'); return main.scrollWidth - main.clientWidth; })()")).toBe(0);
+    };
+    await page.goto('/decisions');
+    const inbox = page.getByRole('navigation', { name: '내 알림과 계정' }).getByRole('link', { name: /^내 결정함/ });
+    await expect(inbox).toHaveAccessibleName('내 결정함, 3건');
+    // 결정 요청이 맨 위 묶음이고, 작업이 멈춘 것이 먼저다.
+    await expect(page.getByRole('main').getByRole('region').first()).toHaveAccessibleName('결정 요청');
+    const rows = page.getByRole('region', { name: '결정 요청' }).getByRole('link');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText(DECISION.question);
+    for (const part of ['AI 권장: 180일', `${t.project.name}, 둘째 개발 서버 붙이기`, '작업 멈춤', 'Claude']) await expect(rows.first()).toContainText(part);
+    await expect(rows.last()).toContainText('다른 작업 진행 중');
+    await fits();
+    await shots(page, '1-inbox');
+
+    await rows.first().click();
+    await expect(page).toHaveURL(/\/decisions\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { name: DECISION.question, level: 1 })).toBeVisible();
+    await expect(inbox).toHaveAttribute('aria-current', 'page');
+    // 권장안은 표시만 하고 고르지 않는다. 고르기 전에는 결정할 수 없다.
+    const group = page.getByRole('group', { name: '선택지' });
+    await expect(group.getByRole('radio')).toHaveCount(4);
+    await expect(group.getByText('AI 권장')).toHaveCount(1);
+    expect(await group.getByRole('radio', { checked: true }).count()).toBe(0);
+    const bar = page.getByRole('group', { name: '결정', exact: true });
+    await expect(bar.getByRole('button', { name: '결정하기' })).toBeDisabled();
+    await expect(bar.getByRole('button', { name: '추가 설명 요청' })).toBeEnabled();
+    await shots(page, '2-decision-start');
+
+    // 직접 입력은 글을 적어야 결정할 수 있다.
+    await group.getByText('선택지에 없는 답변을 작성합니다').click();
+    await expect(bar.getByRole('button', { name: '입력한 내용으로 결정' })).toBeDisabled();
+    await group.getByRole('textbox', { name: '직접 입력' }).fill('120일');
+    await expect(bar.getByRole('button', { name: '입력한 내용으로 결정' })).toBeEnabled();
+    // 상자 어디를 눌러도 골라진다.
+    await group.getByText(DECISION.options[0]!.impact).click();
+    const submit = bar.getByRole('button', { name: '180일로 결정' });
+    await expect(submit).toBeEnabled();
+    await page.getByLabel('의견 (선택)').fill('만료 전에 알림이 있으면 좋겠습니다');
+    await fits();
+    if (device === 'phone') {
+      // 단추는 화면 아래에 붙어 있고, 누르는 것의 높이는 44px 이상이다.
+      const box = (await submit.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+      expect(box.y).toBeGreaterThan(844 - 80);
+      for (const button of await bar.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      for (const label of await group.locator('label').all()) expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.getByRole('main').evaluate((main) => main.scrollTo(0, 0));
+    await shots(page, '2-decision-picked');
+    await page.getByRole('main').evaluate((main) => main.scrollTo(0, main.scrollHeight));
+    await shots(page, '2-decision-bottom');
+    await submit.click();
+    await expect(page.getByRole('status')).toContainText('결정했습니다');
+    await expect(page.getByRole('region', { name: '결정 내용' })).toContainText('만료 전에 알림이 있으면 좋겠습니다');
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await expect(inbox).toHaveAccessibleName('내 결정함, 2건');
+    await shots(page, '3-decision-done');
+
+    // 업무 상세: 대기와 완료가 함께 보이고, AI가 정한 사항이 이어진다.
+    await page.getByRole('link', { name: '둘째 개발 서버 붙이기' }).click();
+    const list = page.getByRole('region', { name: '결정 사항' });
+    await expect(list.getByRole('link').first()).toContainText('결정 대기');
+    await expect(list.getByRole('link').last()).toContainText('결정 완료');
+    for (const part of ['180일', '의견: 만료 전에 알림이 있으면 좋겠습니다', t.lead.user.displayName]) await expect(list.getByRole('link').last()).toContainText(part);
+    await expect(page.getByRole('region', { name: 'AI가 정한 사항' })).toContainText('사유: 입력에 충분하고 유출 위험이 작음');
+    await fits();
+    await shots(page, '4-task');
+    // 이력에는 요청과 답변이 질문과 함께 남는다.
+    await page.getByRole('tab', { name: device === 'phone' ? /요청과 이력/ : /수정 이력/ }).click();
+    const answered = page.getByRole('region', { name: '수정 이력' }).getByRole('listitem').filter({ hasText: '결정 완료' }).first();
+    await expect(answered).toContainText(DECISION.question);
+    await expect(answered).toContainText('180일');
+    if (device === 'desk') await shots(page, '4-task-history');
+    expect(opened.errors).toEqual([]);
+    await opened.context.close();
+    await t.dispose();
+  });
+}
+
+test('추가 설명을 요청하면 결정함에서 빠지고, 그사이 설명이 붙은 요청에는 다시 읽은 뒤에만 결정할 수 있으며, 남은 읽기만 한다', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const t = await seedDecisions();
+  const id = await t.ask();
+  const opened = await inboxPage(browser, t.lead, PHONE);
+  const { page } = opened;
+  await page.goto(`/decisions/${id}`);
+  const inbox = page.getByRole('link', { name: /^내 결정함/ }).first();
+  await page.getByLabel('의견 (선택)').fill('90일이면 몇 대를 다시 연결하나요?');
+  await page.getByRole('button', { name: '추가 설명 요청' }).click();
+  await expect(page.getByRole('note').filter({ hasText: '추가 설명을 기다리고 있습니다' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '추가 설명 요청' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '추가 설명' })).toContainText('90일이면 몇 대를 다시 연결하나요?');
+  await expect(inbox).toHaveAccessibleName('내 결정함');
+
+  // 화면을 열어 둔 사이 AI가 설명을 붙이면, 보지 못한 내용에 답이 붙지 않는다. 다시 읽고 고른다.
+  await page.getByRole('radio', { name: /^90일/ }).check();
+  expect((await write(t.ai.api, `/worker/v1/decision-requests/${id}/explain`, { text: '두 대입니다.' })).status()).toBe(200);
+  await page.getByRole('button', { name: '90일로 결정' }).click();
+  await expect(page.getByRole('region', { name: '추가 설명' })).toContainText('두 대입니다.');
+  await expect(page.getByRole('region', { name: '결정 내용' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '결정하기' })).toBeDisabled();
+  await shots(page, '5-clarified');
+
+  // 책임지는 사람이 아닌 구성원에게는 고르는 것과 단추가 없다. 칸반 카드에는 결정 대기가 보이고, 리뷰로 넘길 수 없는 까닭을 알린다.
+  const other = await inboxPage(browser, t.carol, { viewport: { width: 1280, height: 900 } });
+  await other.page.goto(`/decisions/${id}`);
+  await expect(other.page.getByRole('note').filter({ hasText: `${t.lead.user.displayName} 님이 결정합니다` })).toBeVisible();
+  await expect(other.page.getByRole('radio')).toHaveCount(0);
+  await expect(other.page.getByRole('region', { name: '선택지' })).toContainText('AI 권장');
+  await expect(other.page.getByRole('button', { name: /결정|추가 설명/ })).toHaveCount(0);
+  await shots(other.page, '6-readonly');
+  await other.page.goto(`/projects/${t.project.publicId}`);
+  await expect(other.page.locator(`[data-task="${t.task.id}"]`)).toContainText('결정 대기');
+  await shots(other.page, '7-board');
+  await page.goto(`/projects/${t.project.publicId}/tasks/${t.task.id}`);
+  await expect(page.getByText('결정 대기 중인 요청이 있어 리뷰로 넘기거나 완료할 수 없습니다')).toBeVisible();
+  await expect(page.getByRole('button', { name: /리뷰 요청|다음/ })).toHaveCount(0);
+  await shots(page, '8-task-paused');
+  // 영어로도 열린다.
+  await page.evaluate("localStorage.setItem('mandu-lang', 'en')");
+  await page.goto(`/decisions/${id}`);
+  await expect(page.getByRole('button', { name: 'Ask for details' })).toBeVisible();
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  expect([...opened.errors, ...other.errors].filter((text) => !text.includes('409'))).toEqual([]);
+  await Promise.all([opened.context.close(), other.context.close()]);
+  await t.dispose();
+});
+
+test('결정을 보내지 못하고 다시 읽지도 못하면 알림으로 알리고, 고른 것과 적던 글은 남는다', async ({ browser }) => {
+  const t = await seedDecisions();
+  const id = await t.ask();
+  const opened = await inboxPage(browser, t.lead, PHONE);
+  const { page } = opened;
+  await page.goto(`/decisions/${id}`);
+  await page.getByText('선택지에 없는 답변을 작성합니다').click();
+  await page.getByRole('textbox', { name: '직접 입력' }).fill('120일');
+  await page.getByLabel('의견 (선택)').fill('적던 의견');
+  await page.route('**/api/v1/decision-requests/**', (route) => route.abort());
+  const submit = page.getByRole('button', { name: '입력한 내용으로 결정' });
+  await submit.click();
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: '직접 입력' })).toHaveValue('120일');
+  await expect(page.getByLabel('의견 (선택)')).toHaveValue('적던 의견');
+  // 보내기는 됐는데 다시 읽지 못하면, 서버가 돌려준 결정한 모습을 보인다.
+  await page.unroute('**/api/v1/decision-requests/**');
+  await page.route(`**/api/v1/decision-requests/${id}`, (route) => route.abort());
+  await submit.click();
+  await expect(page.getByRole('region', { name: '결정 내용' })).toContainText('120일');
+  await opened.context.close();
+  await t.dispose();
 });

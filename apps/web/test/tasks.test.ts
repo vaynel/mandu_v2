@@ -53,6 +53,13 @@ describe('actionsOf', () => {
     expect(actionsOf({ ...open, subtasks: { total: 2, open: 0 } }).map((action) => action.kind)).toEqual(['next', 'back']);
   });
 
+  it('작업이 멈춘 결정 요청이 있으면 판단 단계로 넘기거나 완료할 수 없고, 작업 단계로 넘기기와 되돌리기는 된다', () => {
+    const paused = (stepPosition: number, status: 'active' | 'review' = 'active') => actionsOf({ ...task(status, stepPosition), decisionPending: true }).map((action) => action.kind);
+    expect(paused(1)).toEqual(['next', 'unstart']);
+    expect(paused(2)).toEqual([]);
+    expect(paused(3, 'review')).toEqual(['back']);
+  });
+
   it('리뷰 필수 흐름의 코드 리뷰는 문서화로 넘기거나 개발로 되돌린다', () => {
     expect(kinds(task('review', 4, DEV))).toEqual(['next:doc:review', 'back:dev:active']);
     expect(kinds(task('review', 7, DEV))).toEqual(['next:-:done', 'back:dev:active']);

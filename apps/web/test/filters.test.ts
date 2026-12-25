@@ -22,7 +22,7 @@ const task = (over: Partial<TaskCard> = {}): TaskCard => ({
   stepPosition: null,
   waitingOn: 0,
   onHold: false,
-  openRequests: 0,
+  openRequests: 0, decisionPending: false,
   subtasks: { total: 0, open: 0 },
   ...over,
 });

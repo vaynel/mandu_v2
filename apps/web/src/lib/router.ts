@@ -54,6 +54,7 @@ export type Route =
   | { page: 'projects' }
   | { page: 'settings' }
   | { page: 'decisions' }
+  | { page: 'decision'; id: string }
   | { page: 'search' }
   | { page: 'guide' }
   | { page: 'project'; id: string; view: ProjectView }
@@ -68,6 +69,7 @@ export function matchRoute(path: string): Route {
   if (path === '/settings' || path === '/decisions' || path === '/search') return { page: path.slice(1) as 'settings' | 'decisions' | 'search' };
   if (path === '/guide') return { page: 'guide' };
   const [, root, project, section, item, ...rest] = path.replace(/\/+$/, '').split('/');
+  if (root === 'decisions' && project !== undefined && UUID.test(project) && section === undefined) return { page: 'decision', id: project };
   if (root !== 'projects' || project === undefined || !UUID.test(project) || rest.length > 0) return { page: 'not-found' };
   if (section === undefined) return { page: 'project', id: project, view: 'board' };
   if (item === undefined && SECTIONS.has(section)) return { page: 'project', id: project, view: section as ProjectView };

@@ -30,6 +30,7 @@ import { type TabItem, Tabs } from '../ui/Tabs.js';
 import { Tag, type TagTone } from '../ui/Tag.js';
 import { Text } from '../ui/Text.js';
 import { TextLink } from '../ui/TextLink.js';
+import { AgentDecisions, TaskDecisions } from './Decisions.js';
 import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
 import { actionsOf, daysLate, todayIn } from './rules.js';
@@ -191,6 +192,10 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const actions = project.state === 'active' ? actionsOf(task) : [];
   // 마지막 단계인데 하위 업무가 남아 완료할 수 없으면, 버튼을 빼는 대신 이유를 알려 준다.
   const waitsForSubtasks = project.state === 'active' && task.canAdvance && task.stepPosition === task.steps.length && task.subtasks.open > 0;
+  // 결정 요청의 답을 기다려 다음으로 넘길 수 없을 때도 같다.
+  const next = task.stepPosition === null ? undefined : task.steps[task.stepPosition];
+  const waitsForDecision = open && task.decisionPending && task.stepPosition !== null && (next === undefined || next.shape === 'gate');
+  const openDecisions = task.decisions.filter((item) => item.state === 'open' || item.state === 'clarify').length;
   // 책임자는 구성원 가운데서 고른다.
   const owners = project.members;
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
@@ -289,6 +294,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const statusTag = <Tag tone={STATUS_TONE[task.status] ?? 'neutral'}>{t(`status.${task.status}` as MessageKey)}</Tag>;
   const currentStep = open && task.stepPosition !== null ? (task.steps[task.stepPosition - 1] ?? null) : null;
 
+  // 결정 사항은 읽는 글보다 먼저 둔다. 답을 기다리는 것이 있으면 내용을 읽기 전에 보인다.
+  const decisionPanels = (
+    <>
+      <TaskDecisions decisions={task.decisions} total={task.decisionTotal} />
+      <AgentDecisions items={task.agentDecisions} />
+    </>
+  );
   const detailPanel = (
     <form id={formId} onSubmit={(event) => void save(event)} noValidate>
       <Panel
@@ -613,11 +625,16 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         )}
       </div>
       {/* 무엇 때문에 멈춰 있는지. 누르면 그 탭이 열린다. 책임자, 마감, 우선순위는 세부 정보 칸 한 곳에만 둔다. */}
-      {openRequests + waitingOn + task.subtasks.open === 0 ? null : (
+      {openDecisions + openRequests + waitingOn + task.subtasks.open === 0 ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <Text tone="faint" size="xs">
             {t('task.facts.waiting')}
           </Text>
+          {openDecisions === 0 ? null : (
+            <Button size="xs" onClick={() => setTab('detail')}>
+              {t('decision.open', { count: openDecisions })}
+            </Button>
+          )}
           {openRequests === 0 ? null : (
             <Button size="xs" onClick={() => setTab('requests')}>
               {t('requests.open', { count: openRequests })}
@@ -642,6 +659,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           {t('task.hold.note', { name: task.hold.by === null ? '' : personName(task.hold.by, task.hold.byKind), reason: task.hold.reason })}
         </Note>
       )}
+      {waitsForDecision ? <Note tone="turn">{t('reason.task.decision_pending')}</Note> : null}
       {waitsForSubtasks ? <Note>{t('reason.task.subtasks_open')}</Note> : null}
 
       {narrow ? (
@@ -651,7 +669,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
           <Tabs<NarrowKey> id={tabId} label={t('task.tabs.label')} items={narrowTabs} active={narrowActive} onChange={pickNarrow} />
 
-          <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
+          <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
+            {decisionPanels}
             {detailPanel}
           </div>
           <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
@@ -700,7 +719,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
             <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />
 
-            <div id={`${tabId}-detail-panel`} role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
+            <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
+              {decisionPanels}
               {detailPanel}
             </div>
 

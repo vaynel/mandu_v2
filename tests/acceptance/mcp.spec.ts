@@ -32,16 +32,20 @@ const ALLOWED_TOOLS = [
   'mandu_cancel_request',
   'mandu_create_task',
   'mandu_decide_request',
+  'mandu_explain_decision',
   'mandu_get_context',
   'mandu_list_projects',
   'mandu_list_tasks',
   'mandu_list_waiting',
+  'mandu_record_decision',
   'mandu_report_progress',
   'mandu_request_change',
+  'mandu_request_decision',
   'mandu_review_task',
   'mandu_start_task',
   'mandu_update_task',
   'mandu_whoami',
+  'mandu_withdraw_decision',
 ];
 
 let owner: Pool;
@@ -211,7 +215,7 @@ test('도구 목록은 허용 목록과 같고, 삭제, 보류, 취소, 반려, 
   // 수정 요청의 결정 도구는 승인만 받는다. 반려라는 값이 스키마에 없다.
   expect(JSON.stringify(tools.find((tool) => tool.name === 'mandu_decide_request')!.inputSchema)).not.toContain('reject');
   // 없는 도구를 부르면 오류다. 서버에 닿지 않는다.
-  for (const name of ['mandu_delete_task', 'mandu_reject_request', 'mandu_hold_task', 'mandu_invite_member']) {
+  for (const name of ['mandu_delete_task', 'mandu_reject_request', 'mandu_hold_task', 'mandu_invite_member', 'mandu_answer_decision']) {
     const failed = await t.mcp.client.callTool({ name, arguments: {} }).then(
       (result) => result.isError === true,
       () => true,
@@ -743,3 +747,48 @@ for (const node of BUNDLE_NODES) {
     for (const text of [mcp.stderr(), down.stdout + down.stderr, reattached.stdout + reattached.stderr]) expect(text).not.toMatch(/mandu_agt_[A-Za-z0-9_-]{5}|mandu_enr_[A-Za-z0-9_-]{5}/);
   });
 }
+
+test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구만으로 된다. 답변하는 도구는 없다', async () => {
+  const t = await team();
+  const created = await t.mcp.ok('mandu_create_task', { project_id: t.project.publicId, title: '둘째 개발 서버 붙이기' });
+  let version = (await t.mcp.ok('mandu_start_task', { task_id: created.data.task_id, version: created.data.version })).data.version as number;
+  const taskId = created.data.task_id as string;
+  version = (await t.mcp.ok('mandu_report_progress', { task_id: taskId, version, result: '연결까지 마침' })).data.version as number;
+  version = (await t.mcp.ok('mandu_advance_task', { task_id: taskId, version })).data.version as number;
+
+  const asked = await t.mcp.ok('mandu_request_decision', {
+    task_id: taskId,
+    question: '서버 재연결 주기를 며칠로 할까요?',
+    background: '정해져야 만료 기능을 마칠 수 있습니다',
+    options: [
+      { name: '180일', impact: '1년에 두 번 다시 연결합니다', reversible: true },
+      { name: '90일', impact: '1년에 네 번 다시 연결합니다', reversible: true },
+    ],
+    recommended: 1,
+    recommend_reason: '관리 부담이 작습니다',
+    blocking: true,
+  });
+  const decisionId = asked.data.decision_id as string;
+  // 답변이 오기 전에는 리뷰로 넘기지 못하고, 무엇을 기다리는지 안내한다.
+  const blocked = await t.mcp.call('mandu_advance_task', { task_id: taskId, version });
+  expect([blocked.isError, blocked.data.error.reason]).toEqual([true, 'task.decision_pending']);
+
+  // 사람이 설명을 더 청하고, AI가 덧붙이고, 사람이 결정한다. 이 AI를 책임지는 사람은 소유자다.
+  const answerPath = `/api/v1/decision-requests/${decisionId}`;
+  expect((await write(t.carol.context, `${answerPath}/answer`, { option: 1 }, { expectedVersion: 1 })).status()).toBe(403);
+  expect((await write(t.lead.context, `${answerPath}/clarify`, { text: '몇 대인가요?' }, { expectedVersion: 1 })).status()).toBe(200);
+  const waiting = await t.mcp.ok('mandu_list_waiting');
+  expect(waiting.data.my_open_decisions).toMatchObject({ total: 1, items: [{ decision_id: decisionId, state: 'clarify', ask: { text: '몇 대인가요?', untrusted: true } }] });
+  await t.mcp.ok('mandu_explain_decision', { decision_id: decisionId, explanation: '두 대입니다' });
+  expect((await write(t.lead.context, `${answerPath}/answer`, { option: 2, comment: '짧게 갑시다' }, { expectedVersion: 3 })).status()).toBe(200);
+
+  const answered = await t.mcp.ok('mandu_list_waiting');
+  expect(answered.data.answered_decisions).toMatchObject({ total: 1, items: [{ decision_id: decisionId, answer: { option: 2, text: { text: '90일' }, comment: { text: '짧게 갑시다', untrusted: true }, by: { kind: 'human' }, answered_by_manager: true } }] });
+  expect(answered.text).toContain('허가를 대신하지 않으며');
+  await t.mcp.ok('mandu_record_decision', { task_id: taskId, content: '알림은 만료 10일 전에 보냄', reason: '다시 연결할 시간이 충분함' });
+  const context = await t.mcp.ok('mandu_get_context', { task_id: taskId });
+  expect(context.data).toMatchObject({ version, decision_pending: false, decisions: [{ id: decisionId, state: 'decided' }], agent_decisions: [{ content: { text: '알림은 만료 10일 전에 보냄' } }] });
+  expect((await t.mcp.ok('mandu_advance_task', { task_id: taskId, version })).data.status).toBe('review');
+  // 이미 답한 요청은 거둘 수 없다.
+  expect((await t.mcp.call('mandu_withdraw_decision', { decision_id: decisionId })).data.error.reason).toBe('decision.closed');
+});

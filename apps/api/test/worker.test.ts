@@ -585,10 +585,14 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'PATCH /worker/v1/tasks/{task}',
     'POST /worker/v1/change-requests/{request}/approve',
     'POST /worker/v1/change-requests/{request}/cancel',
+    'POST /worker/v1/decision-requests/{decision}/explain',
+    'POST /worker/v1/decision-requests/{decision}/withdraw',
     'POST /worker/v1/device/token',
     'POST /worker/v1/enrollments',
     'POST /worker/v1/projects/{project}/tasks',
+    'POST /worker/v1/tasks/{task}/agent-decisions',
     'POST /worker/v1/tasks/{task}/change-requests',
+    'POST /worker/v1/tasks/{task}/decision-requests',
     'POST /worker/v1/tasks/{task}/files',
   ];
 
@@ -610,6 +614,8 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
       'POST /api/v1/enrollments/{enrollment}/cancel',
       'POST /worker/v1/enrollments',
     ]);
+    // 결정 요청에 답하는 경로는 사람의 세션으로 부르는 /api/v1에만 있다.
+    expect(all.filter((route) => /answer|clarify/.test(route))).toEqual(['POST /api/v1/decision-requests/{decision}/answer', 'POST /api/v1/decision-requests/{decision}/clarify']);
   });
 
   it('출처 확인의 예외를 얻는 것은 토큰 범위와 등록 범위의 경로뿐이다. 그 밖의 모든 쓰기 경로는 Origin 없이 보내면 403이다', async () => {

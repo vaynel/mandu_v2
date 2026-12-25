@@ -13,6 +13,7 @@ import { registerAuthRoutes } from './auth/routes.js';
 import { requireUser } from './auth/session.js';
 import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
+import { registerDecisionRequestRoutes } from './decisions/requests.js';
 import { registerDecisionRoutes } from './decisions/routes.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
@@ -55,7 +56,7 @@ const DOCS_CONTENT_SECURITY_POLICY = [
 // 문서에서 API를 묶어 보여 줄 이름. 주소의 앞부분으로 정한다.
 const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/auth\//, '로그인'],
-  [/^\/api\/v1\/(tasks|change-requests)|\/tasks(\/|$)/, '업무'],
+  [/^\/api\/v1\/(tasks|change-requests|decisions|decision-requests)|\/tasks(\/|$)/, '업무'],
   [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
   [/^\/api\/v1\/(agents|enrollments|devices)/, 'AI 팀원의 서버'],
@@ -236,6 +237,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);
+  registerDecisionRequestRoutes(app, deps);
   registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
   await registerEnrollmentRoute(app, deps);

@@ -7,6 +7,7 @@ import { Brand, BrandMark } from '../ui/Brand.js';
 import { Button } from '../ui/Button.js';
 import { Card } from '../ui/Card.js';
 import { Checkbox } from '../ui/Checkbox.js';
+import { Choice, Choices } from '../ui/Choice.js';
 import { Code } from '../ui/Code.js';
 import { Count } from '../ui/Count.js';
 import { Dialog } from '../ui/Dialog.js';
@@ -234,6 +235,33 @@ function ToastDemo() {
   );
 }
 
+function ChoiceDemo() {
+  const [value, setValue] = useState<string | null>('180');
+  return (
+    <div className="flex flex-col gap-4">
+      <Choices label="재연결 주기" value={value} onChange={setValue}>
+        <Choice value="180" title="180일" tag={<Tag>AI 권장</Tag>}>
+          서버마다 1년에 두 번 다시 연결합니다.
+        </Choice>
+        <Choice value="90" title="90일">
+          1년에 네 번 다시 연결합니다.
+        </Choice>
+        <Choice value="custom" title="직접 입력" extra={<Textarea aria-label="직접 입력" />}>
+          선택지에 없는 답변을 작성합니다.
+        </Choice>
+      </Choices>
+      <Choices label="고른 뒤 입력이 나오는 묶음" value="custom" onChange={() => {}}>
+        <Choice value="custom" title="직접 입력" extra={<Textarea aria-label="결정 내용" defaultValue="120일" />} />
+      </Choices>
+      <Choices label="못 고르는 묶음" value={null} disabled onChange={() => {}}>
+        <Choice value="a" title="보내는 중">
+          보내는 동안에는 고를 수 없습니다.
+        </Choice>
+      </Choices>
+    </div>
+  );
+}
+
 export function Elements() {
   return (
     <>
@@ -322,6 +350,10 @@ export function Elements() {
             <Checkbox disabled>고칠 수 없는 선택</Checkbox>
           </div>
         )}
+      </Specimen>
+
+      <Specimen name="Choice" title="하나 고르기" note="설명을 읽고 하나를 고른다. 상자 어디를 눌러도 골라진다. 권장하는 것이 있어도 미리 고르지 않는다.">
+        {() => <ChoiceDemo />}
       </Specimen>
 
       <Specimen name="Field" title="입력 묶음" note="입력의 이름, 설명과 오류를 한 묶음으로 둔다.">
@@ -610,6 +642,7 @@ export function Elements() {
               <Row lead={<Clock className="size-4" aria-hidden="true" />} title="밥 시험" sub="팀원으로 초대, 12월 30일까지">
                 <Button variant="quiet">초대 취소</Button>
               </Row>
+              <Row wrap href="/guide" onNavigate={(event) => event.preventDefault()} title="제목이 문장인 줄은 자르지 않고 줄을 바꿔 끝까지 보인다. 서버 재연결 주기를 며칠로 할까요?" sub="AI 권장: 180일" />
             </Rows>
           </Panel>
         )}
