@@ -2512,3 +2512,28 @@ test('추가 설명을 요청하면 결정함에서 빠지고, 그사이 설명�
   await Promise.all([opened.context.close(), other.context.close()]);
   await t.dispose();
 });
+
+test('결정을 보내지 못하고 다시 읽지도 못하면 알림으로 알리고, 고른 것과 적던 글은 남는다', async ({ browser }) => {
+  const t = await seedDecisions();
+  const id = await t.ask();
+  const opened = await inboxPage(browser, t.lead, PHONE);
+  const { page } = opened;
+  await page.goto(`/decisions/${id}`);
+  await page.getByText('선택지에 없는 답변을 작성합니다').click();
+  await page.getByRole('textbox', { name: '직접 입력' }).fill('120일');
+  await page.getByLabel('의견 (선택)').fill('적던 의견');
+  await page.route('**/api/v1/decision-requests/**', (route) => route.abort());
+  const submit = page.getByRole('button', { name: '입력한 내용으로 결정' });
+  await submit.click();
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: '직접 입력' })).toHaveValue('120일');
+  await expect(page.getByLabel('의견 (선택)')).toHaveValue('적던 의견');
+  // 보내기는 됐는데 다시 읽지 못하면, 서버가 돌려준 결정한 모습을 보인다.
+  await page.unroute('**/api/v1/decision-requests/**');
+  await page.route(`**/api/v1/decision-requests/${id}`, (route) => route.abort());
+  await submit.click();
+  await expect(page.getByRole('region', { name: '결정 내용' })).toContainText('120일');
+  await opened.context.close();
+  await t.dispose();
+});

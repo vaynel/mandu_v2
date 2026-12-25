@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { LoadState, useToast } from './feedback.js';
 import { api, type DecisionPage } from './lib/api.js';
 import { decisionsChanged } from './lib/decisions.js';
@@ -34,6 +34,10 @@ const SHORT_NAME = 8;
 export function Decision({ id }: { id: string }) {
   const { t } = useI18n();
   const { result, reload } = useLoad(() => api.decision(id), id);
+  // 마지막으로 읽은 요청. 다시 읽지 못해도 이미 보이던 화면과 적던 글을 치우지 않는다. 보내기의 실패는 알림이 알린다.
+  const last = useRef<DecisionPage | null>(null);
+  if (result.state === 'ready') last.current = result.data;
+  const shown = last.current?.id === id ? last.current : null;
   const back = (
     <div className="-ml-2 sm:ml-0">
       <Button variant="quiet" size="sm" href="/decisions" onClick={onLinkClick}>
@@ -45,12 +49,23 @@ export function Decision({ id }: { id: string }) {
   return (
     <Page form>
       {back}
-      {result.state === 'ready' ? <Request key={id} decision={result.data} reload={reload} /> : <LoadState result={result} retry={() => void reload()} />}
+      {shown !== null ? (
+        <Request
+          key={id}
+          decision={shown}
+          reload={reload}
+          onSaved={(saved) => {
+            last.current = saved;
+          }}
+        />
+      ) : result.state === 'ready' ? null : (
+        <LoadState result={result} retry={() => void reload()} />
+      )}
     </Page>
   );
 }
 
-function Request({ decision, reload }: { decision: DecisionPage; reload(): Promise<void> }) {
+function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload(): Promise<void>; /** 서버가 받아들인 뒤의 요청. 이어서 다시 읽지 못해도 이 내용을 보인다. */ onSaved(saved: DecisionPage): void }) {
   const { t, dateTime, errorText } = useI18n();
   const personName = usePersonName();
   const toast = useToast();
@@ -73,10 +88,10 @@ function Request({ decision, reload }: { decision: DecisionPage; reload(): Promi
   const option = picked === null || picked === CUSTOM ? null : (decision.options[Number(picked) - 1] ?? null);
   const ready = option !== null || (picked === CUSTOM && custom.trim() !== '');
 
-  async function send(run: () => Promise<unknown>, done: string) {
+  async function send(run: () => Promise<DecisionPage>, done: string) {
     setBusy(true);
     try {
-      await run();
+      onSaved(await run());
       setComment('');
       toast(done);
     } catch (error) {

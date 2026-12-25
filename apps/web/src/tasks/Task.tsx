@@ -297,7 +297,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   // 결정 사항은 읽는 글보다 먼저 둔다. 답을 기다리는 것이 있으면 내용을 읽기 전에 보인다.
   const decisionPanels = (
     <>
-      <TaskDecisions decisions={task.decisions} />
+      <TaskDecisions decisions={task.decisions} total={task.decisionTotal} />
       <AgentDecisions items={task.agentDecisions} />
     </>
   );

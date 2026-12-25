@@ -15,11 +15,11 @@ export function decisionTone(decision: Pick<DecisionRequest, 'state'>): TagTone 
 export const stateKey = (decision: Pick<DecisionRequest, 'state'>): MessageKey => `decision.state.${decision.state}`;
 
 /** 업무 상세의 결정 사항: 답을 기다리는 결정 요청과 끝난 것. 줄을 누르면 결정 화면으로 간다. */
-export function TaskDecisions({ decisions }: { decisions: DecisionRequest[] }) {
+export function TaskDecisions({ decisions, total }: { decisions: DecisionRequest[]; /** 싣지 않은 것까지 센 건수 */ total: number }) {
   const { t, dateTime } = useI18n();
   if (decisions.length === 0) return null;
   return (
-    <Panel id="task-decisions-title" title={t('decision.list.title')} note={t('decisions.count', { count: decisions.length })} flush>
+    <Panel id="task-decisions-title" title={t('decision.list.title')} note={total > decisions.length ? t('decision.list.more', { shown: decisions.length, total }) : t('decisions.count', { count: total })} flush>
       <Rows>
         {decisions.map((decision) => (
           <Row

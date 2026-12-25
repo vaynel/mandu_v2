@@ -235,6 +235,8 @@ export interface TaskDetail extends TaskCard {
   changeRequests: ChangeRequest[];
   /** AI 팀원의 결정 요청. 끝나지 않은 것이 먼저다. */
   decisions: DecisionRequest[];
+  /** 결정 요청의 전체 건수. decisions에는 30건까지만 있다. */
+  decisionTotal: number;
   /** AI가 스스로 정한 사항. 최근 것부터. */
   agentDecisions: AgentDecision[];
   /** 내가 이 업무를 고칠 수 없어 수정을 요청해야 하는지. */
@@ -455,8 +457,8 @@ export const api = {
 
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
   decision: (id: string) => request<{ decision: DecisionPage }>(decision(id)).then((body) => body.decision),
-  answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string }) => write<object>(`${decision(target.id)}/answer`, params, target.version),
-  clarifyDecision: (target: { id: string; version: number }, text: string) => write<object>(`${decision(target.id)}/clarify`, text === '' ? {} : { text }, target.version),
+  answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string }) => write<{ decision: DecisionPage }>(`${decision(target.id)}/answer`, params, target.version).then((body) => body.decision),
+  clarifyDecision: (target: { id: string; version: number }, text: string) => write<{ decision: DecisionPage }>(`${decision(target.id)}/clarify`, text === '' ? {} : { text }, target.version).then((body) => body.decision),
   /** 위쪽 줄에 보일 개수: 내가 처리할 결정 요청, 리뷰와 수정 요청의 합. */
   decisionCount: () => request<{ count: number }>('/api/v1/decisions/count').then((body) => body.count),
 
