@@ -476,6 +476,16 @@ test('토큰으로 업무를 등록하고 시작하고 결과를 적고 그림�
   // 이력에는 AI가 한 일이 AI의 것으로 남는다.
   const seen = await taskOf(await t.carol.context.get(`/api/v1/tasks/${task.id}`));
   expect(seen.history.filter((item) => item.byKind === 'agent').length).toBeGreaterThanOrEqual(4);
+
+  // 다시 넘긴 리뷰를 사람이 통과시켜 완료되면, 단계의 자리가 그대로여도 통과로 나온다(마지막 판단 단계).
+  task = await taskOf(await patchByAgent(t.ai, seen, { step: 'next' }));
+  expect(atGate(task)).toBe(true);
+  expect((await taskOf(await patchByHuman(t.carol, task, { step: 'next' }))).status).toBe('done');
+  waiting = (await (await t.ai.worker.get('/worker/v1/waiting')).json()).waiting;
+  expect(waiting.reviewed!.total).toBe(2);
+  expect(waiting.reviewed!.items[0]).toEqual(
+    expect.objectContaining({ outcome: 'passed', step: expect.objectContaining({ key: task.steps[task.stepPosition! - 1]!.key }), by: expect.objectContaining({ id: t.carol.user.publicId }) }),
+  );
 });
 
 test('토큰으로 남의 업무에 수정을 요청하고 거두며, 남의 일반 리뷰를 통과시키고, 자기 업무에 온 요청을 승인한다. 반려와 사람의 결정은 워커 주소에 없다', async () => {
