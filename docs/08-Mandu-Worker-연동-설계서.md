@@ -117,7 +117,7 @@
 | `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정 | 고친 뒤의 버전. 준 항목만 덮어씀. PATCH `/worker/v1/tasks/{task}` |
 | `mandu_start_task` | 구현 | `task_id`, `version` | 진행 중 상태와 첫 단계. PATCH(`status: active`) |
 | `mandu_report_progress` | 구현 | `task_id`, `version`, `result`(전체 글) | 저장한 작업 결과와 새 버전. 단계와 리뷰 상태는 변경하지 않음. PATCH(`result`). [시도한 대안과 핵심 코드](02-AI-팀-기능-명세서.md#541-다음-세션에-전달할-근거)와 저장 지점의 구분 저장은 예정 |
-| `mandu_attach_image` | 구현 | `task_id`, `file_path`(PNG, JPEG, WebP, 5MB까지), `name` | 붙은 그림의 수. 자동으로 다시 보내지 않음. POST `/worker/v1/tasks/{task}/files` |
+| `mandu_attach_image` | 구현 | `task_id`, `file_path`(작업 폴더나 임시 폴더 안의 PNG, JPEG, WebP, 5MB까지), `name` | 붙은 그림의 수. 폴더 밖의 경로는 읽지 않고 자동으로 다시 보내지 않음. POST `/worker/v1/tasks/{task}/files` |
 | `mandu_advance_task` | 구현 | `task_id`, `version` | 옮겨 간 단계. 다음이 판단 단계면 리뷰 요청. 판단 단계에 있는 업무는 거절. PATCH(`step: next`) |
 | `mandu_review_task` | 구현 | `task_id`, `version`, `decision`(pass, return) | 남의 일반 리뷰와 문서 리뷰의 통과나 되돌림. 판단 단계가 아니면 거절. PATCH(`step: next`, `step: back`) |
 | `mandu_request_change` | 구현 | `task_id`, `changes`(제목, 목표, 완료 조건, 책임자, 우선순위, 일정), `note` | 올린 수정 요청의 id. POST `/worker/v1/tasks/{task}/change-requests` |
@@ -161,7 +161,7 @@
 
 - **설정** — `MANDU_URL`(https만 허용. 로컬 개발의 `http://127.0.0.1`과 `http://localhost`는 예외)과 `MANDU_TOKEN_FILE`(절대 경로)만 사용. 토큰 파일이 본인만 읽는 파일(0600)이 아니거나 형식이 다르면 시작하지 않고, 호출마다 다시 읽어 교체 발급에 대응
 - **등록** — 저장소에 `.mcp.json`을 두지 않고 본인만 쓰는 범위로 등록. 빌드(`npm run build -w @mandu/worker`) 후 저장소 폴더에서 `claude mcp add --scope local mandu -e MANDU_URL=https://<Mandu 주소> -e MANDU_TOKEN_FILE=<토큰 파일의 절대 경로> -- <node의 절대 경로> <저장소>/apps/worker/dist/cli.js mcp`. 개발 서버에서는 `infra/dev-host/dev-host.sh mcp <이름>`이 경로를 채운 명령을 출력. 토큰의 값은 명령과 설정 파일에 적지 않음
-- **결과** — 모델이 읽을 짧은 글과 구조화한 값을 함께 반환. 글 칸은 4천 자, 결과 하나는 2만 5천 자에서 자르고 잘랐다고 표시. 목록은 글 대신 건수를 줄이고 다음 쪽의 시작을 알림
+- **결과** — 모델이 읽을 짧은 글과 구조화한 값을 함께 반환. 글 칸은 4천 자에서 자르고 잘랐다고 표시. 결과 하나는 2만 5천 자를 넘지 않게 목록, 이력, 요청의 건수를 줄이고 줄인 수와 다음 쪽의 시작을 알림
 - **자료 경계** — 사람이나 다른 AI가 적은 글(제목, 목표, 결과, 요청의 글, 이름)은 호출마다 새로 만든 표식의 경계 안에 넣고 구조화한 값에서는 `untrusted: true`로 표시. 경계는 속임을 막지 못하며 실제 방어는 서버의 권한 판단과 도구 목록의 제한
 - **출력** — 표준 출력에는 MCP 메시지만 기록. 토큰은 표준 오류, 오류 글, 도구 결과에 싣지 않고 서버의 오류 본문도 그대로 전달하지 않음
 

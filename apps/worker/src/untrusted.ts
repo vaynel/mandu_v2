@@ -57,5 +57,10 @@ export class Fence {
 export function limitResult(text: string, hint: string): string {
   if (text.length <= RESULT_LIMIT) return text;
   const note = `\n[잘림] 결과가 ${RESULT_LIMIT}자를 넘어 뒤를 잘랐습니다. ${hint}`;
-  return Array.from(text).slice(0, RESULT_LIMIT - note.length).join('') + note;
+  // 닫는 경계가 들어갈 자리를 남기고 자른다. 자료 한가운데에서 잘렸으면 경계를 닫은 뒤에 안내를 붙여, 안내가 자료 안에 들어가지 않게 한다.
+  const cut = Array.from(text).slice(0, RESULT_LIMIT - note.length - 40).join('');
+  const lastOpen = [...cut.matchAll(/<자료 ([A-Za-z0-9_-]+)>/g)].at(-1);
+  const closing = lastOpen === undefined ? '' : `</자료 ${lastOpen[1]}>`;
+  const open = lastOpen !== undefined && cut.lastIndexOf(closing) < (lastOpen.index ?? 0);
+  return cut + (open ? closing : '') + note;
 }

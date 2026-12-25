@@ -137,7 +137,10 @@ function stepOf(task: Card) {
   return { position: task.stepPosition, total: task.steps.length, key: current.key, label: current.label, shape: current.shape };
 }
 
-/** 단계 이름은 서버가 정한 값이라 자료로 싸지 않는다. */
+/**
+ * 단계 이름은 서버가 정한 고정 값(mandu_private.set_default_steps)이라 자료로 싸지 않는다.
+ * 프로젝트마다 단계 이름을 정하는 기능이 생기면 이름은 남이 쓴 글이 된다. 그때는 여기와 writtenView에서 경계로 싸야 한다.
+ */
 function stepText(task: Card): string {
   const step = stepOf(task);
   if (step === null) return task.status === 'todo' ? '시작 전' : '없음';
@@ -240,7 +243,12 @@ export interface ContextOptions {
   /** 자르지 않고 받을 칸. 주면 그 칸에 집중해 다른 긴 칸은 짧게 줄이고 이력, 요청, 연결은 싣지 않는다. */
   full: LongField | null;
   myId: string | null;
+  /** 이력, 수정 요청, 이어진 업무를 묶음마다 몇 건까지 실을지. 결과가 상한을 넘으면 호출하는 쪽이 줄여서 다시 만든다. */
+  maxItems?: number;
 }
+
+/** 이어진 업무와 요청을 한 묶음에 싣는 가장 많은 건수. */
+const LIST_LIMIT = 20;
 
 /** 답이 온 요청은 최근 것만 싣는다. 열린 요청은 전부 싣는다. */
 const ANSWERED_REQUESTS = 5;
@@ -273,9 +281,13 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const show = (part: 'history' | 'requests' | 'links') => !focused && options.include.has(part);
   const actions = actionsOf(task);
 
-  const open = task.changeRequests.filter((r) => r.state === 'open');
-  const answered = task.changeRequests.filter((r) => r.state !== 'open').slice(0, ANSWERED_REQUESTS);
+  const cap = options.maxItems ?? Number.MAX_SAFE_INTEGER;
+  const linkCap = Math.min(LIST_LIMIT, cap);
+  const open = task.changeRequests.filter((r) => r.state === 'open').slice(0, cap);
+  const answered = task.changeRequests.filter((r) => r.state !== 'open').slice(0, Math.min(ANSWERED_REQUESTS, cap));
   const requests = show('requests') ? [...open, ...answered] : [];
+  const history = task.history.slice(0, cap);
+  const files = task.files.slice(0, LIST_LIMIT);
 
   const data: Record<string, unknown> = {
     id: task.id,
@@ -298,14 +310,14 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     criteria: long.criteria,
     result: long.result,
     hold: task.hold === null ? null : { reason: quote(task.hold.reason), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
-    files: task.files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
+    files: files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
     actions,
   };
   if (show('links')) {
     data.parent = task.parent === null ? null : { id: task.parent.id, title: quote(task.parent.title, SNIPPET_LIMIT) };
-    data.children = task.children.map((child) => ({ id: child.id, title: quote(child.title, SNIPPET_LIMIT), status: child.status }));
-    data.predecessors = task.predecessors.map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
-    data.successors = task.successors.map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
+    data.children = task.children.slice(0, linkCap).map((child) => ({ id: child.id, title: quote(child.title, SNIPPET_LIMIT), status: child.status }));
+    data.predecessors = task.predecessors.slice(0, linkCap).map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
+    data.successors = task.successors.slice(0, linkCap).map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), status: item.status }));
   }
   if (show('requests')) {
     data.change_requests = requests.map((r) => ({
@@ -325,7 +337,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     data.change_requests_omitted = task.changeRequests.length - requests.length;
   }
   if (show('history')) {
-    data.history = task.history.map((h) => ({
+    data.history_omitted = task.history.length - history.length;
+    data.history = history.map((h) => ({
       version: h.version,
       at: h.at,
       by: h.by === null ? null : quote(h.by, SNIPPET_LIMIT),
@@ -348,11 +361,11 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     lines.push(`${FIELD_LABEL[field]}: ${long[field].text === '' ? '(비어 있음)' : fence.wrap(long[field])}`);
     if (long[field].truncated === true && !focused) lines.push(`  전체를 보려면 full=${field}로 다시 호출하세요.`);
   }
-  if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장: ${task.files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`);
+  if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장: ${files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`);
   if (show('links')) {
     if (task.parent !== null) lines.push(`상위 업무: id=${task.parent.id} ${fence.wrap(quote(task.parent.title, SNIPPET_LIMIT))}`);
     for (const [label, items] of [['하위 업무', task.children], ['선행 업무', task.predecessors], ['후속 업무', task.successors]] as const) {
-      if (items.length > 0) lines.push(`${label} ${items.length}건: ${items.slice(0, 20).map((item) => `id=${item.id} ${fence.wrap(quote(item.title, SNIPPET_LIMIT))}(${item.status})`).join('; ')}`);
+      if (items.length > 0) lines.push(`${label} ${items.length}건: ${items.slice(0, linkCap).map((item) => `id=${item.id} ${fence.wrap(quote(item.title, SNIPPET_LIMIT))}(${item.status})`).join('; ')}`);
     }
   }
   if (show('requests')) {
@@ -365,8 +378,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     }
   }
   if (show('history')) {
-    lines.push(`최근 이력 ${task.history.length}건(새 것부터).`);
-    for (const h of task.history) {
+    lines.push(`최근 이력 ${history.length}건(새 것부터).${history.length < task.history.length ? ` 결과가 길어 ${task.history.length - history.length}건을 싣지 않았습니다.` : ''}`);
+    for (const h of history) {
       const requested = h.requestedBy === null ? '' : `, 요청 ${fence.wrap(quote(h.requestedBy, SNIPPET_LIMIT))}`;
       lines.push(`- 버전 ${h.version} | ${h.at} | ${namedText(fence, h.by, h.byKind)}${requested} | ${fence.wrap(JSON.stringify(clip(h.changes)))}`);
     }

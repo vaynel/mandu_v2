@@ -306,7 +306,8 @@ cmd_mcp() {
   [ -f "$cli" ] || echo "아직 $cli 이 없습니다. 저장소에서 npm run build -w @mandu/worker 를 실행하세요." >&2
   echo "저장소 폴더($REPO)에서 아래 명령을 실행하세요:"
   echo
-  echo "claude mcp add --scope local mandu -e MANDU_URL=https://$MANDU_HOST -e MANDU_TOKEN_FILE=$file -- $(command -v node) $cli mcp"
+  # 경로에 공백이 있어도 붙여 넣은 명령이 깨지지 않게 따옴표를 붙여 적는다.
+  printf 'claude mcp add --scope local mandu -e MANDU_URL=https://%s -e MANDU_TOKEN_FILE=%q -- %q %q mcp\n' "$MANDU_HOST" "$file" "$(command -v node)" "$cli"
   echo
   echo "확인: claude mcp list   지우기: claude mcp remove mandu"
 }

@@ -62,7 +62,8 @@ export async function readToken(tokenFile: string): Promise<string> {
   let handle;
   try {
     // 마지막 구간이 심볼릭 링크면 열지 않는다. 다른 사람이 바꿔 놓은 링크를 따라가지 않는다.
-    handle = await open(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // O_NONBLOCK: 경로가 FIFO나 장치를 가리켜도 여는 데서 멈추지 않는다. 일반 파일인지는 연 뒤에 확인한다.
+    handle = await open(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     throw new ConfigError('토큰 파일을 열 수 없습니다. MANDU_TOKEN_FILE의 경로와 파일이 있는지 확인해 주세요.');
   }

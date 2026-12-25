@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { basename, isAbsolute } from 'node:path';
+import { open, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, isAbsolute, sep } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { ManduApiError, type ManduClient } from './client.js';
@@ -67,19 +68,32 @@ export function sniffImage(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'ima
   return null;
 }
 
-/** 붙일 그림을 읽는다. 일반 파일이고, 5MB 이하이고, 내용이 PNG, JPEG, WebP일 때만 돌려준다. 그 밖의 파일은 서버로 보내지 않는다. */
-export async function readImage(filePath: string): Promise<{ bytes: Uint8Array; contentType: string }> {
+/** 그림을 붙일 수 있는 폴더: 이 프로세스의 작업 폴더(AI 도구를 연 저장소)와 임시 폴더. 그 밖의 폴더에 있는 그림은 내보내지 않는다. */
+export const imageRoots = (): string[] => [process.cwd(), tmpdir()];
+
+const NOT_ATTACHABLE = '붙일 수 없는 경로입니다. 작업 폴더나 임시 폴더 안에 있는 그림 파일의 절대 경로를 주세요.';
+
+/**
+ * 붙일 그림을 읽는다. 허용한 폴더 안의 일반 파일이고, 5MB 이하이고, 내용이 PNG, JPEG, WebP일 때만 돌려준다. 그 밖의 파일은 서버로 보내지 않는다.
+ * 업무의 글에 속은 모델이 이 컴퓨터의 다른 곳에 있는 그림을 프로젝트 구성원에게 내보내지 못하게, 링크를 모두 푼 경로가 허용한 폴더 안인지 확인한다.
+ * 폴더 밖이거나 없는 경로는 같은 글로 거절해, 어떤 파일이 있는지를 알려 주지 않는다.
+ */
+export async function readImage(filePath: string, roots: readonly string[] = imageRoots()): Promise<{ bytes: Uint8Array; contentType: string }> {
   if (!isAbsolute(filePath)) throw new LocalError('file_path는 절대 경로여야 합니다.');
   let handle;
   try {
-    // 심볼릭 링크는 따라가지 않는다. 그림처럼 보이는 이름으로 다른 파일을 가리키는 것을 받지 않는다.
-    handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // 마지막 구간이 심볼릭 링크인 경로는 받지 않고, 중간 구간의 링크는 풀어서 실제 위치로 판단한다.
+    const real = await realpath(filePath);
+    const allowed = await Promise.all(roots.map((root) => realpath(root).catch(() => null)));
+    if (!allowed.some((root) => root !== null && real.startsWith(root.endsWith(sep) ? root : root + sep))) throw new Error('outside');
+    // O_NONBLOCK: FIFO나 장치를 가리켜도 여는 데서 멈추지 않는다. 일반 파일인지는 연 뒤에 확인한다.
+    handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
-    throw new LocalError('그림 파일을 열 수 없습니다. 경로가 맞는지, 일반 파일인지 확인하세요.');
+    throw new LocalError(NOT_ATTACHABLE);
   }
   try {
     const info = await handle.stat();
-    if (!info.isFile()) throw new LocalError('일반 파일만 붙일 수 있습니다.');
+    if (!info.isFile()) throw new LocalError(NOT_ATTACHABLE);
     if (info.size === 0) throw new LocalError('빈 파일입니다.');
     if (info.size > MAX_IMAGE_BYTES) throw new LocalError('그림은 한 장에 5MB까지입니다. 크기를 줄여 다시 시도하세요.');
     const bytes = await handle.readFile();
@@ -217,7 +231,16 @@ export function createServer(client: ManduClient): McpServer {
       const task = taskOf(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: wantsHistory ? args.history_limit : 0 }, signal));
       // 책임자가 나인지 표시하려고 내 계정을 읽는다. 읽지 못해도 맥락은 돌려준다.
       const me = await myAccount(signal).catch(() => null);
-      return result(contextView(new Fence(), task, { include, full: args.full ?? null, myId: me?.id ?? null }), 'include를 줄이거나 history_limit을 줄여 다시 호출하세요.');
+      // 결과가 상한을 넘으면 글을 자르지 않고 이력, 요청, 이어진 업무의 건수를 줄여 다시 만든다. 구조화한 값도 같은 건수로 줄어든다.
+      const fence = new Fence();
+      const options = { include, full: args.full ?? null, myId: me?.id ?? null };
+      let maxItems = 100;
+      let view = contextView(fence, task, { ...options, maxItems });
+      while (maxItems > 0 && (view.text.length > RESULT_LIMIT || JSON.stringify(view.data).length > 2 * RESULT_LIMIT)) {
+        maxItems = Math.floor(maxItems / 2);
+        view = contextView(fence, task, { ...options, maxItems });
+      }
+      return result(view, 'include를 줄이거나 history_limit을 줄여 다시 호출하세요.');
     }),
   );
 
@@ -324,10 +347,10 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '그림 붙이기',
       description:
-        '이 컴퓨터의 그림 파일(PNG, JPEG, WebP, 5MB까지)을 내 업무의 작업 결과에 붙입니다. 화면을 찍은 그림을 리뷰하는 사람에게 보일 때 씁니다. 한 업무에 20장까지. 답을 받지 못하면 다시 올리지 말고 mandu_get_context로 붙었는지 먼저 확인하세요(같은 그림이 두 장 붙을 수 있습니다). 프로젝트의 구성원 모두가 보므로 비밀값이 찍힌 화면은 올리지 않습니다.',
+        '이 컴퓨터의 작업 폴더나 임시 폴더에 있는 그림 파일(PNG, JPEG, WebP, 5MB까지)을 내 업무의 작업 결과에 붙입니다. 화면을 찍은 그림을 리뷰하는 사람에게 보일 때 씁니다. 한 업무에 20장까지. 답을 받지 못하면 다시 올리지 말고 mandu_get_context로 붙었는지 먼저 확인하세요(같은 그림이 두 장 붙을 수 있습니다). 프로젝트의 구성원 모두가 보므로 비밀값이 찍힌 화면은 올리지 않습니다.',
       inputSchema: z.strictObject({
         task_id: id('업무 id'),
-        file_path: z.string().min(1).max(4096).describe('붙일 그림의 절대 경로'),
+        file_path: z.string().min(1).max(4096).describe('붙일 그림의 절대 경로. 작업 폴더(AI 도구를 연 폴더)나 임시 폴더 안이어야 합니다'),
         name: z.string().trim().min(1).max(200).optional().describe('보여 줄 파일 이름. 주지 않으면 경로의 파일 이름'),
       }),
       annotations: add,
