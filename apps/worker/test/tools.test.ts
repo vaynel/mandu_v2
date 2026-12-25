@@ -81,6 +81,7 @@ function detail(over: Record<string, unknown> = {}) {
     history: [{ version: 5, at: '2026-12-25T01:00:00Z', by: 'Claude', byKind: 'agent', requestedBy: null, requestedByKind: null, changes: { status: { from: 'todo', to: 'active' } } }],
     changeRequests: [],
     decisions: [],
+    decisionTotal: 0,
     agentDecisions: [],
     canRequest: false,
     files: [],
@@ -623,6 +624,51 @@ describe('남이 쓴 글의 구분', () => {
     expect(tools).toEqual(expect.arrayContaining(['mandu_explain_decision', 'mandu_withdraw_decision', 'mandu_record_decision', 'mandu_request_decision']));
     // 답변은 include를 비워도 싣는다.
     expect((await call('mandu_get_context', { task_id: TASK, include: [] })).data!.decisions).toHaveLength(2);
+  });
+
+  it('다른 AI 팀원의 요청에 온 답변은 내 책임지는 사람의 결정으로 적지 않는다', async () => {
+    const other = { id: OTHER, displayName: 'Codex', kind: 'agent' };
+    const boss = { id: PROJECT, displayName: 'X', kind: 'human' };
+    const item = (by: object, id: string) => ({
+      id, state: 'decided', question: '질문', background: '배경', options: [{ name: 'A안', impact: '', reversible: true }, { name: 'B안', impact: '', reversible: true }], recommended: 1, blocking: false,
+      requestedBy: by, askedAt: 'x', notes: [], answer: { option: 1, text: 'A안', comment: null, by: boss, byManager: true, at: 'x' },
+    });
+    const read = async (decisions: object[]) => (await connect((request) => (request.path === '/worker/v1/me' ? account : { task: detail({ decisions }) }))).call('mandu_get_context', { task_id: TASK });
+    const theirs = await read([item(other, REQUEST)]);
+    expect(theirs.data).toMatchObject({ decisions: [{ requested_by: { id: OTHER }, requested_by_me: false, answer: { answered_by_manager: false, still_my_manager: false } }] });
+    expect(theirs.data!.answer_notice).toBeUndefined();
+    expect(theirs.text).toContain('다른 AI 팀원의 요청');
+    expect(theirs.text).not.toContain('답변은 서버가 확인한 책임지는 사람의 결정입니다');
+    const both = await read([item(other, REQUEST), item({ id: ME, displayName: 'Claude', kind: 'agent' }, TASK)]);
+    expect(both.data).toMatchObject({ decisions: [{ requested_by_me: false }, { requested_by_me: true, answer: { answered_by_manager: true, still_my_manager: true } }] });
+    expect(both.data!.answer_notice).toContain('허가를 대신하지 않으며');
+  });
+
+  it('긴 답변이 많아도 내 차례인 것이 먼저 남고, 글과 구조화한 값이 상한에 든다', async () => {
+    const long = '가'.repeat(2000);
+    const who = { id: OTHER, displayName: '캐럴', kind: 'human' };
+    const place = { project: { id: PROJECT, name: 'P' }, task: { id: TASK, title: '제'.repeat(200) } };
+    const row = { ...place, id: REQUEST, step: { key: 'check', label: '리뷰' }, owner: who, by: who, at: 'x' };
+    const many = (count: number, item: object) => ({ total: count, items: Array.from({ length: count }, () => item) });
+    const answered = { ...place, id: TASK, question: '질'.repeat(300), answer: { option: null, text: long, comment: long, by: who, byManager: true, at: 'x' } };
+    const waiting = (answers: number) => ({
+      review: many(3, row), request: many(3, row), sent: many(answers, row), submitted: many(answers, { ...row, onHold: false }), answered: many(answers, { ...row, state: 'rejected', note: long }), reviewed: many(answers, { ...row, outcome: 'passed' }),
+      asked: many(1, { ...place, id: REQUEST, question: '질문', state: 'clarify', blocking: true, ask: long, at: 'x' }), decided: many(answers, answered),
+    });
+    for (const answers of [8, 50]) {
+      const { call } = await connect(() => ({ waiting: waiting(answers) }));
+      const result = await call('mandu_list_waiting', { limit: 50 });
+      expect(result.isError, result.text).toBe(false);
+      expect(result.text).not.toContain('[잘림]');
+      expect(result.text.length).toBeLessThanOrEqual(RESULT_LIMIT);
+      expect(JSON.stringify(result.data).length).toBeLessThanOrEqual(2 * RESULT_LIMIT);
+      expect(result.data).toMatchObject({ answered_decisions: { total: answers }, my_open_decisions: { total: 1 } });
+      expect([result.data!.to_review, result.data!.to_approve].map((group) => (group as { items: unknown[] }).items.length)).toEqual([3, 3]);
+      const at = (part: string) => result.text.indexOf(part);
+      expect(at('내 차례: 추가 설명을')).toBeGreaterThan(0);
+      expect(at('내 차례: 내가 승인할')).toBeLessThan(at('결정 요청에 온 답변'));
+      expect(result.text).toContain('전문은 mandu_get_context');
+    }
   });
 
   it('결정 요청을 모르는 이전 서버의 응답도 읽는다', async () => {

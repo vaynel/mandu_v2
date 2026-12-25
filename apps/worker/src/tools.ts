@@ -289,7 +289,19 @@ export function createServer(client: ManduClient): McpServer {
       inputSchema: z.strictObject({ limit: z.number().int().min(1).max(50).default(20).describe('묶음마다 받을 건수(1에서 50). 넘친 만큼은 total로만 알립니다') }),
       annotations: read,
     },
-    guard('read', async (args, signal) => result(waitingView(new Fence(), responses.waiting.parse(await client.get('/worker/v1/waiting', { limit: args.limit }, signal)).waiting), 'limit을 줄여 다시 호출하세요.')),
+    guard('read', async (args, signal) => {
+      const { waiting } = responses.waiting.parse(await client.get('/worker/v1/waiting', { limit: args.limit }, signal));
+      const fence = new Fence();
+      // 결과가 상한을 넘으면 글을 자르지 않고 건수를 줄인다. 내 차례인 것은 남기고 온 답과 기다리는 것부터 줄인다.
+      const cap = { turn: 50, rest: 50 };
+      let view = waitingView(fence, waiting, cap);
+      while (cap.turn > 0 && (view.text.length > RESULT_LIMIT || JSON.stringify(view.data).length > 2 * RESULT_LIMIT)) {
+        if (cap.rest > 0) cap.rest = Math.floor(cap.rest / 2);
+        else cap.turn = Math.floor(cap.turn / 2);
+        view = waitingView(fence, waiting, cap);
+      }
+      return result(view, 'limit을 줄여 다시 호출하세요.');
+    }),
   );
 
   // ---- 쓰기 ----
@@ -508,11 +520,11 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '결정 요청하기',
       description:
-        '내가 책임자인 진행 중 업무에서 사람이 정해야 할 것을 이 계정을 책임지는 사람에게 묻습니다. 요청하는 것: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 사항. 그 밖의 세부는 묻지 말고 스스로 정한 뒤 mandu_record_decision으로 남깁니다. ' +
+        '내가 책임자인 업무의 작업 단계(리뷰나 승인 단계가 아닌 때)에서 사람이 정해야 할 것을 이 계정을 책임지는 사람에게 묻습니다. 요청하는 것: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 사항. 그 밖의 세부는 묻지 말고 스스로 정한 뒤 mandu_record_decision으로 남깁니다. ' +
         '읽는 사람은 이 대화를 보지 못합니다. 업무 용어로 짧게 쓰고, 코드 이름이나 내부 약어 대신 무엇이 어떻게 달라지는지를 적습니다. 한 요청에는 질문 하나만 담습니다. 올린 내용은 고칠 수 없습니다(거둔 뒤 새로 올립니다). ' +
         'blocking이 true면 답변이 오기 전에는 업무를 리뷰로 넘길 수 없습니다. 답변은 mandu_list_waiting으로 확인합니다. 기한이 지나도 자동으로 승인되지 않습니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
       inputSchema: z.strictObject({
-        task_id: id('내가 책임자인 진행 중 업무의 id'),
+        task_id: id('내가 책임자이고 지금 작업 단계에 있는 업무의 id'),
         question: z.string().trim().min(1).max(300).describe('질문 한 문장. 예: 서버 재연결 주기를 며칠로 할까요?'),
         background: z.string().trim().min(1).max(4000).describe('배경: 왜 지금 정해야 하는지, 정하면 무엇을 할 수 있는지. 두세 문장'),
         options: z
