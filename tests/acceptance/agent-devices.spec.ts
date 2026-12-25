@@ -644,26 +644,32 @@ test('동시에 온 교체 두 건은 다음 토큰을 하나만 남기고, 끊�
   expect(await liveOn(hostId)).toBe(1);
 
   // 교체로 잇는 수명에는 끝이 있다: 사람이 마지막으로 이 서버에 토큰을 놓은 때에서 180일.
-  // 그 끝이 가까우면 다음 토큰의 만료가 30일이 아니라 끝에 맞춰지고, 끝에 닿으면 교체가 거절된다. 교체로 만든 토큰은 시작을 미루지 못한다.
-  const age = (days: number) => owner.query("update mandu.agent_tokens set created_at = now() - make_interval(days => $2) where device_id = $1 and not via_rotation", [hostId, days]);
+  // 끝이 가까우면 다음 토큰의 만료가 30일이 아니라 끝에 맞춰지고, 바꿔도 늘어나는 것이 없으면 거절해 다시 붙이라고 알린다. 교체로 만든 토큰은 시작을 미루지 못한다.
+  const age = (days: number) => owner.query('update mandu.agent_tokens set created_at = now() - make_interval(days => $2) where device_id = $1 and not via_rotation', [hostId, days]);
+  const expireIn = (token: string, days: number) => owner.query('update mandu.agent_tokens set expires_at = now() + make_interval(days => $2) where token_hash = $1', [createHash('sha256').update(token).digest(), days]);
   expect(await count('mandu.agent_tokens where device_id = $1 and via_rotation', [hostId])).toBe(1);
-  await age(170);
-  const capped = await rotate(hostNext, newAgentToken());
+  // 165일째, 지금 토큰이 5일 남음: 다음 토큰은 끝(15일 뒤)까지만 산다.
+  await age(165);
+  await expireIn(hostNext, 5);
+  const cappedNext = newAgentToken();
+  const capped = await rotate(hostNext, cappedNext);
   expect(capped.status(), await capped.text()).toBe(201);
   const left = (Date.parse((await capped.json()).token.expiresAt) - Date.now()) / 86_400_000;
-  expect(left).toBeGreaterThan(9);
-  expect(left).toBeLessThan(10.1);
-  await age(180);
-  const due = await rotate(hostNext, newAgentToken());
+  expect(left).toBeGreaterThan(14.9);
+  expect(left).toBeLessThan(15.1);
+  expect(await statusOf(cappedNext)).toBe(200);
+  // 끝에 맞춰진 토큰으로는 더 바꾸지 못한다. 만료만 같은 토큰을 되풀이해 만들지 않는다. 거절해도 지금 토큰은 그대로 쓴다.
+  const before = await count('mandu.agent_tokens where device_id = $1', [hostId]);
+  const due = await rotate(cappedNext, newAgentToken());
   expect(due.status()).toBe(400);
   expect((await due.json()).message).toBe('agent.reattach_due');
-  expect(await statusOf(hostNext)).toBe(200);
-  await age(0);
+  expect(await count('mandu.agent_tokens where device_id = $1', [hostId])).toBe(before);
+  expect(await statusOf(cappedNext)).toBe(200);
 
   // 끊은 서버: 지금 토큰과 쓰지 않은 다음 토큰이 모두 끝나고 교체도 401이다. 다른 서버는 그대로다.
   expect((await disconnect(t.lead, dev3.device.id)).status()).toBe(200);
   await expectError(await rotate(winner, newAgentToken()), 401, 'unauthenticated');
-  expect([await statusOf(winner), await statusOf(pending), await statusOf(hostNext)]).toEqual([401, 401, 200]);
+  expect([await statusOf(winner), await statusOf(pending), await statusOf(cappedNext)]).toEqual([401, 401, 200]);
   expect(await liveOn(dev3Id)).toBe(0);
   // AI의 브라우저 세션과 사람의 세션으로는 교체 경로를 쓸 수 없다(토큰만 받는다).
   for (const context of [t.ai.browser, t.lead.context]) {

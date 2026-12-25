@@ -37,6 +37,8 @@ begin
     perform mandu_private.deny();
   end if;
 
+  -- 계정 행을 먼저 잡는다. 아래의 토큰 넣기가 외래 키로 계정 행을 확인하므로, 계정 행 다음 서버 행의 순서인 책임자 변경(setAgentManager)과 엇갈려 교착하지 않게 한다.
+  perform 1 from mandu.users u where u.id = v_user for key share;
   perform 1 from mandu.agent_devices d where d.id = v_device_id and d.user_id = v_user and d.disconnected_at is null for update;
   if not found then perform mandu_private.deny(); end if;
 
@@ -70,7 +72,9 @@ begin
 
   -- 사람이 마지막으로 이 서버에 토큰을 놓은 때. 거기서 180일이 지나면 교체로는 더 잇지 못하고, 다음 토큰의 만료도 그 끝을 넘지 않는다.
   select max(t.created_at) into v_since from mandu.agent_tokens t where t.device_id = v_device_id and not t.via_rotation;
-  if v_since is null or now() >= v_since + interval '180 days' - interval '1 day' then
+  -- 그 끝이 지금 토큰의 만료보다 하루도 더 늦지 않으면 바꿔도 늘어나는 것이 없다. 만료만 같은 토큰을 되풀이해 만들지 않고 다시 붙이라고 알린다.
+  -- 클라이언트는 만료 10일 전부터 교체를 청하므로, 이 안내는 끝나기 열흘쯤 전부터 나온다.
+  if v_since is null or v_since + interval '180 days' <= v_current.expires_at + interval '1 day' then
     perform mandu_private.reject('agent.reattach_due');
   end if;
 
