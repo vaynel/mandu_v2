@@ -5,6 +5,7 @@ import { I18nProvider, useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
 import { matchRoute, navItemOf, onLinkClick, usePath } from './lib/router.js';
+import { Decision } from './Decision.js';
 import { Decisions } from './Decisions.js';
 import { Guide } from './guide/Guide.js';
 import { Login } from './Login.js';
@@ -43,7 +44,7 @@ function Screens() {
   if (route.page === 'guide') return <Guide />;
 
   const projectId = route.page === 'project' || route.page === 'task' ? route.id : null;
-  const top = route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;
+  const top = route.page === 'decision' ? 'decisions' : route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;
   return (
     // 프로젝트 목록 화면에서 프로젝트를 만들거나 초대를 수락하면 주소가 바뀌므로, 그때 왼쪽 목록도 다시 읽는다.
     <AppShell me={me} projectId={projectId} active={navItemOf(route)} top={top} reloadKey={route.page}>
@@ -53,6 +54,8 @@ function Screens() {
         <Settings me={me} />
       ) : route.page === 'decisions' ? (
         <Decisions />
+      ) : route.page === 'decision' ? (
+        <Decision id={route.id} />
       ) : route.page === 'search' ? (
         <Soon title="soon.search.title" body="soon.search" />
       ) : route.page === 'task' ? (

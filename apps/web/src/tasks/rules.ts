@@ -5,7 +5,7 @@ export type Movable = Exclude<TaskStatus, 'canceled'>;
 export const TASK_DRAG = 'application/x-mandu-task';
 export const COLUMNS: Movable[] = ['todo', 'active', 'review', 'done'];
 
-type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks' | 'waitingOn' | 'onHold'>>;
+type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks' | 'waitingOn' | 'onHold' | 'decisionPending'>>;
 
 /** 사람이 지금 고를 수 있는 동작 하나. 서버가 같은 규칙으로 다시 확인한다. */
 export interface Action {
@@ -44,7 +44,9 @@ export function actionsOf(task: Flowing): Action[] {
   if (task.canAdvance) {
     const next = steps[stepPosition];
     // 하위 업무가 남아 있으면 마지막 단계를 넘겨 완료할 수 없다. 되돌리는 것은 할 수 있다.
-    if (next !== undefined || (task.subtasks?.open ?? 0) === 0) {
+    // 작업이 멈춘 결정 요청의 답을 기다리면 판단 단계로 넘기거나 완료할 수 없다.
+    const undecided = task.decisionPending === true && (next === undefined || next.shape === 'gate');
+    if (!undecided && (next !== undefined || (task.subtasks?.open ?? 0) === 0)) {
       actions.push({ kind: 'next', target: next ?? null, pass: current.shape === 'gate', column: columnOf(next, steps) });
     }
     if (current.shape === 'gate' && current.backTo !== null) {

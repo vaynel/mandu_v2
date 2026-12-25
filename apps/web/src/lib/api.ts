@@ -109,6 +109,8 @@ export interface TaskCard {
   onHold: boolean;
   /** 열려 있는 수정 요청의 수. */
   openRequests: number;
+  /** 작업이 멈춘 결정 요청의 답을 기다리는지. 참이면 리뷰로 넘기거나 완료할 수 없다. */
+  decisionPending: boolean;
   subtasks: { total: number; open: number };
 }
 
@@ -157,6 +159,49 @@ export interface ChangeRequest {
   canCancel: boolean;
 }
 
+/** AI 팀원이 책임지는 사람에게 묻는 것 하나. 질문, 배경, 선택지는 올린 뒤 바뀌지 않는다. */
+export interface DecisionRequest {
+  id: string;
+  /** 답할 때 함께 보낸다. 그사이 설명이 붙었으면 서버가 거절한다. */
+  version: number;
+  /** open: 결정 대기, clarify: 추가 설명 대기, decided: 결정 완료, withdrawn: AI가 거둠, closed: 업무가 끝났거나 책임자가 바뀌어 종료 */
+  state: 'open' | 'clarify' | 'decided' | 'withdrawn' | 'closed';
+  question: string;
+  background: string;
+  options: Array<{ name: string; impact: string; reversible: boolean }>;
+  /** 권장안의 순서(1부터). */
+  recommended: number;
+  recommendReason: string;
+  /** 답이 올 때까지 작업이 멈췄는지. */
+  blocking: boolean;
+  requestedBy: Person | null;
+  createdAt: string;
+  askedAt: string;
+  closedAt: string | null;
+  /** 사람의 추가 설명 요청(ask)과 AI의 설명(explain). 오간 순서대로. */
+  notes: Array<{ kind: 'ask' | 'explain'; body: string; by: Person | null; at: string }>;
+  /** text는 고른 선택지의 이름이거나 직접 입력한 글(option이 null)이다. */
+  answer: { option: number | null; text: string; comment: string | null; by: Person | null; byManager: boolean; at: string } | null;
+  /** 답할 사람의 이름. 책임지는 사람이 프로젝트를 떠났으면 null. */
+  answerer: string | null;
+  canAnswer: boolean;
+}
+
+/** 결정 화면이 읽는 요청. 어느 업무의 것인지를 함께 싣는다. */
+export interface DecisionPage extends DecisionRequest {
+  project: { id: string; name: string };
+  task: { id: string; title: string };
+}
+
+/** AI가 스스로 정한 내용과 사유. */
+export interface AgentDecision {
+  id: string;
+  content: string;
+  reason: string;
+  by: Person | null;
+  at: string;
+}
+
 export interface TaskFile {
   id: string;
   name: string;
@@ -188,6 +233,10 @@ export interface TaskDetail extends TaskCard {
   /** 수정 이력. 최근 것부터. */
   history: TaskRevision[];
   changeRequests: ChangeRequest[];
+  /** AI 팀원의 결정 요청. 끝나지 않은 것이 먼저다. */
+  decisions: DecisionRequest[];
+  /** AI가 스스로 정한 사항. 최근 것부터. */
+  agentDecisions: AgentDecision[];
   /** 내가 이 업무를 고칠 수 없어 수정을 요청해야 하는지. */
   canRequest: boolean;
   /** 작업 결과에 붙인 화면 그림. */
@@ -219,6 +268,8 @@ export interface DecisionGroup {
 }
 
 export interface Decisions {
+  /** 내 답변을 기다리는 AI의 결정 요청. 작업이 멈춘 것이 먼저다. */
+  decision: { total: number; items: Array<DecisionItem & { question: string; recommended: string; blocking: boolean }> };
   /** 내 리뷰를 기다리는 업무. */
   review: DecisionGroup;
   /** 내 승인을 기다리는 수정 요청. */
@@ -333,6 +384,7 @@ function write<T>(path: string, params: object = {}, expectedVersion = 0, method
 
 const project = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 const invitation = (id: string) => `/api/v1/invitations/${encodeURIComponent(id)}`;
+const decision = (id: string) => `/api/v1/decision-requests/${encodeURIComponent(id)}`;
 const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -402,7 +454,10 @@ export const api = {
   disconnectDevice: (deviceId: string) => write<object>(`/api/v1/devices/${encodeURIComponent(deviceId)}/disconnect`),
 
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
-  /** 위쪽 줄에 보일 개수: 내가 처리할 리뷰와 수정 요청의 합. */
+  decision: (id: string) => request<{ decision: DecisionPage }>(decision(id)).then((body) => body.decision),
+  answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string }) => write<object>(`${decision(target.id)}/answer`, params, target.version),
+  clarifyDecision: (target: { id: string; version: number }, text: string) => write<object>(`${decision(target.id)}/clarify`, text === '' ? {} : { text }, target.version),
+  /** 위쪽 줄에 보일 개수: 내가 처리할 결정 요청, 리뷰와 수정 요청의 합. */
   decisionCount: () => request<{ count: number }>('/api/v1/decisions/count').then((body) => body.count),
 
   logout: () => request<{ redirectTo: string }>('/auth/logout', { method: 'POST' }).then((body) => body.redirectTo),

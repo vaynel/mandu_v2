@@ -46,7 +46,7 @@ export function AppShell({
   // 새로 만들거나 초대받은 프로젝트로 들어오면 목록을 다시 읽는다.
   const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
   const projects = result.state === 'ready' ? result.data : [];
-  // 내가 처리할 리뷰와 수정 요청의 수. 화면을 옮길 때와 결정을 처리한 뒤에 다시 읽는다.
+  // 내가 처리할 결정 요청, 리뷰와 수정 요청의 수. 화면을 옮길 때와 결정을 처리한 뒤에 다시 읽는다.
   const waiting = useDecisionCount(usePath());
 
   return (

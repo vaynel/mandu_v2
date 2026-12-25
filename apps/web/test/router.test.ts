@@ -22,6 +22,8 @@ describe('matchRoute', () => {
 
   it('상단의 내 결정함, 검색과 내 설정은 프로젝트 밖의 주소다', () => {
     expect(matchRoute('/decisions')).toEqual({ page: 'decisions' });
+    expect(matchRoute('/decisions/3f0e8a52-1b7c-4d5e-9f60-718293a4b5c6')).toEqual({ page: 'decision', id: '3f0e8a52-1b7c-4d5e-9f60-718293a4b5c6' });
+    for (const path of ['/decisions/1', '/decisions/3f0e8a52-1b7c-4d5e-9f60-718293a4b5c6/answer']) expect(matchRoute(path)).toEqual({ page: 'not-found' });
     expect(matchRoute('/search')).toEqual({ page: 'search' });
     expect(matchRoute('/settings')).toEqual({ page: 'settings' });
   });

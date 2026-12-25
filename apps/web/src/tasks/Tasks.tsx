@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, CircleQuestionMark, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
 import { type DragEvent, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
@@ -447,6 +447,11 @@ function Card({
           </TaskCardChip>
         ) : null}
         {task.onHold ? <TaskCardChip tone="stop" icon={<Pause className={chipIconClass} aria-hidden="true" />} label={t('task.hold.badge')} /> : null}
+        {task.decisionPending ? (
+          <TaskCardChip tone="turn" icon={<CircleQuestionMark className={chipIconClass} aria-hidden="true" />} label={t('decision.state.open')}>
+            {t('decision.state.open')}
+          </TaskCardChip>
+        ) : null}
         {task.openRequests > 0 ? (
           <TaskCardChip tone="turn" icon={<MessageSquare className={chipIconClass} aria-hidden="true" />} label={t('requests.open', { count: task.openRequests })}>
             {task.openRequests}
