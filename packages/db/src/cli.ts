@@ -5,7 +5,9 @@
 //   node dist/cli.js accounts                     로그인한 적 있는 계정과 권한
 //   node dist/cli.js grant <계정 코드> [항목...]    권한 변경
 //       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
-import { listAccounts, setAccountRights } from './accounts.js';
+//   node dist/cli.js agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>
+//       AI 팀원 계정을 책임지는 사람을 정한다. 정하기 전에는 그 계정의 요청이 모두 거절된다.
+import { listAccounts, setAccountRights, setAgentManager } from './accounts.js';
 import { GRANT_ITEMS, parseGrantItems } from './grant.js';
 import { migrate } from './migrate.js';
 
@@ -18,7 +20,9 @@ if (command === 'migrate') {
   const yes = (value: boolean) => (value ? '예' : '아니오');
   for (const account of await listAccounts()) {
     console.log(
-      `${account.id}  ${account.displayName}  프로젝트 생성: ${yes(account.canCreateProjects)}  설치 관리: ${yes(account.isInstallAdmin)}${account.disabled ? '  (정지)' : ''}`,
+      account.kind === 'agent'
+        ? `${account.id}  ${account.displayName}  AI 팀원  책임지는 사람: ${account.managedBy ?? '없음(요청이 거절됨)'}${account.disabled ? '  (정지)' : ''}`
+        : `${account.id}  ${account.displayName}  프로젝트 생성: ${yes(account.canCreateProjects)}  설치 관리: ${yes(account.isInstallAdmin)}${account.disabled ? '  (정지)' : ''}`,
     );
   }
 } else if (command === 'grant') {
@@ -33,7 +37,15 @@ if (command === 'migrate') {
   }
   await setAccountRights({}, accountId, rights);
   console.log('변경했습니다.');
+} else if (command === 'agent') {
+  const [action, agentId, managerId] = args;
+  if (action !== 'set-manager' || agentId === undefined || managerId === undefined) {
+    console.error('사용법: agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>');
+    process.exit(2);
+  }
+  await setAgentManager({}, agentId, managerId);
+  console.log('책임지는 사람을 정했습니다.');
 } else {
-  console.error('명령: migrate | accounts | grant');
+  console.error('명령: migrate | accounts | grant | agent');
   process.exit(2);
 }

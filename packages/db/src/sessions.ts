@@ -15,6 +15,8 @@ export interface SessionUser {
   displayName: string;
   isInstallAdmin: boolean;
   canCreateProjects: boolean;
+  /** 사람 계정인지 AI 팀원 계정인지. */
+  kind: 'human' | 'agent';
 }
 
 /** 로그인 시작 시 Keycloak에서 돌아올 때 대조할 값을 10분간 보관한다. */
@@ -44,10 +46,10 @@ export async function createSession(pool: pg.Pool, tokenHash: Buffer, userId: st
   return row.expires_at;
 }
 
-/** 유효한 세션의 계정을 돌려준다. 없거나 만료됐으면 null. 권한 값은 매번 현재 값이다. */
+/** 유효한 세션의 계정을 돌려준다. 없거나 만료됐거나, 책임지는 사람이 없거나 정지된 AI 팀원 계정이면 null. 권한 값은 매번 현재 값이다. */
 export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<SessionUser | null> {
-  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string; is_install_admin: boolean; can_create_projects: boolean }>(
-    'select user_id, public_id, display_name, is_install_admin, can_create_projects from mandu.find_session($1)',
+  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string; is_install_admin: boolean; can_create_projects: boolean; kind: 'human' | 'agent' }>(
+    'select user_id, public_id, display_name, is_install_admin, can_create_projects, kind from mandu.find_session($1)',
     [tokenHash],
   );
   const row = rows[0];
@@ -58,6 +60,7 @@ export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<Ses
     displayName: row.display_name,
     isInstallAdmin: row.is_install_admin,
     canCreateProjects: row.can_create_projects,
+    kind: row.kind,
   };
 }
 
