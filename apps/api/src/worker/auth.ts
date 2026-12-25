@@ -10,6 +10,8 @@ import { unauthenticated } from '../errors.js';
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]{1,128})$/;
 const authenticated = new WeakMap<FastifyRequest, AgentAccount>();
+// 요청을 인증한 토큰의 지문. 토큰을 교체할 때 "지금 토큰"을 DB에 알리는 데만 쓴다. 원문은 어디에도 두지 않는다.
+const tokenHashes = new WeakMap<FastifyRequest, Buffer>();
 
 /**
  * 요청의 토큰으로 AI 팀원 계정을 찾아 요청에 붙인다. 요청마다 DB에서 토큰과 계정의 지금 상태를 다시 읽는다.
@@ -21,6 +23,7 @@ export async function authenticateAgent(pool: Pool, request: FastifyRequest): Pr
   const agent = hash === null ? null : await findAgentToken(pool, hash);
   if (agent === null) throw unauthenticated();
   authenticated.set(request, agent);
+  tokenHashes.set(request, hash!);
   // 이 요청의 남은 기록에 누구의, 어느 서버의 요청인지 남긴다. 공개 id만 적고 토큰이나 이름은 적지 않는다.
   request.log = request.log.child({ user: agent.publicId, device: agent.devicePublicId, via: 'agent-token' });
   return agent;
@@ -31,4 +34,11 @@ export function agentOf(request: FastifyRequest): AgentAccount {
   const agent = authenticated.get(request);
   if (agent === undefined) throw unauthenticated();
   return agent;
+}
+
+/** 인증을 마친 요청의 토큰 지문. 요청의 본문이나 주소에서 온 값이 아니라 Authorization 헤더에서 계산한 값이다. */
+export function tokenHashOf(request: FastifyRequest): Buffer {
+  const hash = tokenHashes.get(request);
+  if (hash === undefined) throw unauthenticated();
+  return hash;
 }

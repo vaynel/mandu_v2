@@ -1,7 +1,7 @@
 import { enrollmentCodeHash, parseTokenHash, type Pool, redeemAgentEnrollment, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DECISION_LIMIT, decisionGroupSchema } from '../decisions/routes.js';
-import { forbidden, rateLimited, unauthenticated } from '../errors.js';
+import { invalidRequest, rateLimited, unauthenticated } from '../errors.js';
 import { type Outcome, runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { kindSchema, myProjects, personSchema as person, projectParams, projectSummarySchema, wrap } from '../projects/routes.js';
 import { MAX_FILE_BYTES } from '../tasks/files.js';
@@ -20,7 +20,7 @@ import {
   type TaskRouteDeps,
   uploadSchema,
 } from '../tasks/routes.js';
-import { agentOf, authenticateAgent } from './auth.js';
+import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
 
 /* 워커 주소(/worker/v1). AI 팀원이 토큰으로 쓰는 업무 경로다. `mandu mcp`의 도구가 이 경로를 부른다.
    - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
@@ -293,6 +293,35 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       async (request) => {
         const agent = agentOf(request);
         return { device: { id: agent.devicePublicId, name: agent.deviceName, tokenExpiresAt: agent.tokenExpiresAt.toISOString() } };
+      },
+    );
+
+    // 토큰의 교체 발급. `mandu mcp`가 만료가 가까워지면 그 서버에서 다음 토큰을 만들어 지문만 보낸다. 토큰의 원문은 받지 않는다.
+    // 다음 토큰을 처음 쓰는 순간 옛 토큰이 끝난다. 그 전에는 옛 토큰이 살아 있어, 응답을 잃어도 옛 토큰으로 다시 시도할 수 있다.
+    // 어느 서버의 어느 토큰을 바꾸는지는 인증이 찾은 값으로만 정해진다. 본문으로는 다음 토큰의 지문만 받는다.
+    // 응답에 비밀이 없어 다른 쓰기와 같은 규약(요청 번호)을 쓴다. 같은 번호의 재전송은 저장한 결과를 돌려준다.
+    worker.post<{ Body: WriteBody<{ tokenHash: string }> }>(
+      '/worker/v1/device/token',
+      {
+        schema: {
+          querystring: noQuery,
+          body: writeBody('create', { required: ['tokenHash'], properties: { tokenHash: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } } }),
+          response: {
+            201: wrap('token', { type: 'object', additionalProperties: false, required: ['expiresAt'], properties: { expiresAt: { type: 'string' } } }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const agent = agentOf(request);
+        const next = parseTokenHash(request.body.params.tokenHash);
+        if (next === null) throw invalidRequest();
+        const outcome = await write(request, 'rotate_agent_token', agent.devicePublicId, request.body, async (tx) => {
+          const { rows } = await tx.query<{ token: { expiresAt: string } }>('select mandu.rotate_agent_token($1, $2) as token', [tokenHashOf(request), next]);
+          return { status: 201, body: { token: rows[0]!.token } };
+        });
+        // 어느 서버의 토큰이 바뀌었는지는 요청 기록의 user와 device에 있다. 토큰과 지문은 적지 않는다.
+        request.log.info({ security: 'token_rotated' }, 'device token rotated');
+        return reply.code(outcome.status).send(outcome.body);
       },
     );
 
