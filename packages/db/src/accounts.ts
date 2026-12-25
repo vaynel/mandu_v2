@@ -99,7 +99,7 @@ export function setAccountRights(connection: pg.ClientConfig, accountId: string,
 /**
  * AI 팀원 계정을 책임지는 사람을 정한다. 책임지는 사람이 없거나 정지된 AI 계정은 모든 요청이 거절된다.
  * 대상은 AI 계정, 책임지는 사람은 정지되지 않은 사람 계정이어야 한다.
- * 책임지는 사람을 다른 사람으로 바꾸면 그 계정의 토큰을 모두 회수하고 세션을 지운다. 새 책임자가 다시 발급한다.
+ * 책임지는 사람을 다른 사람으로 바꾸면 그 계정의 서버를 모두 끊고(토큰 회수), 열린 등록 코드를 취소하고, 세션을 지운다. 새 책임자가 서버를 다시 붙인다.
  */
 export function setAgentManager(connection: pg.ClientConfig, agentId: string, managerId: string): Promise<void> {
   return connected(connection, async (client) => {
@@ -113,8 +113,8 @@ export function setAgentManager(connection: pg.ClientConfig, agentId: string, ma
       if (agentRow === undefined) throw new Error('No such AI teammate account');
       await client.query('update mandu.users set managed_by = $2 where id = $1', [agentRow.id, managerRow.id]);
       if (agentRow.managed_by !== null && agentRow.managed_by !== managerRow.id) {
-        // 책임지는 사람이 바뀌면 전 책임자의 환경에 남은 토큰과 세션으로 새 책임자의 이름 아래 쓰지 못하게 모두 끝낸다.
-        await client.query('update mandu.agent_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [agentRow.id]);
+        // 책임지는 사람이 바뀌면 전 책임자의 환경에 남은 서버, 토큰, 등록 코드, 세션으로 새 책임자의 이름 아래 쓰지 못하게 모두 끝낸다.
+        await client.query('select mandu_private.disconnect_agent_devices($1)', [agentRow.id]);
         await client.query('delete from mandu.sessions where user_id = $1', [agentRow.id]);
       }
       await client.query('commit');

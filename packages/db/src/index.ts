@@ -8,6 +8,7 @@ export {
   type AgentAccount,
   type AgentTokenRow,
   agentTokenHash,
+  DEFAULT_DEVICE_NAME,
   findAgentToken,
   type IssuedAgentToken,
   issueAgentToken,
@@ -16,6 +17,20 @@ export {
   revokeAgentTokens,
   writeAgentTokenFile,
 } from './tokens.js';
+export { DEVICE_USAGE, parseEnrollCodeArgs, runDeviceCommand, runEnrollCodeCommand } from './device-command.js';
+export {
+  type AgentDeviceRow,
+  createEnrollmentCode,
+  disconnectAgentDevice,
+  type EnrolledDevice,
+  ENROLLMENT_CODE_PREFIX,
+  enrollmentCodeHash,
+  type IssuedEnrollmentCode,
+  listAgentDevices,
+  newEnrollmentCode,
+  parseTokenHash,
+  redeemAgentEnrollment,
+} from './devices.js';
 export { runTokenCommand, TOKEN_USAGE, UsageError } from './token-command.js';
 export type Pool = pg.Pool;
 
@@ -72,6 +87,11 @@ export interface Scope {
    * 생략하면 브라우저 세션의 요청으로 본다. AI 팀원 계정은 그 길에서 읽기 전용 트랜잭션으로만 DB 함수를 부를 수 있다(mandu_private.require_user).
    */
   channel?: 'worker';
+  /**
+   * 요청을 보낸 서버(mandu.agent_devices)의 내부 번호. 토큰 인증이 찾은 값만 넘긴다. 요청에서 온 값을 쓰지 않는다.
+   * 이 범위에서 남는 이력(mandu.task_changes, mandu.operations)에 서버가 함께 적힌다. 생략하면 비워 둔다.
+   */
+  deviceId?: string;
 }
 
 export interface Transaction {
@@ -92,6 +112,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transaction) => Promise<T>): Promise<T> {
   if (!USER_ID.test(scope.userId)) throw new ScopeError('invalid_user');
   if (scope.project !== undefined && !UUID.test(scope.project)) throw new ScopeError('project_not_found');
+  if (scope.deviceId !== undefined && !USER_ID.test(scope.deviceId)) throw new ScopeError('invalid_user');
 
   const client = await pool.connect();
   let broken: Error | undefined;
@@ -99,10 +120,11 @@ export async function withScope<T>(pool: Pool, scope: Scope, run: (tx: Transacti
   try {
     await client.query(scope.access === 'write' ? 'begin read write' : 'begin read only');
     // 길은 요청에서 온 값이 아니라 코드에 적은 상수다. 걸지 않은 요청에는 빈 값을 걸어 좁은 쪽이 기본이 되게 한다.
-    await client.query("select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true), set_config('mandu.channel', $2, true)", [
-      scope.userId,
-      scope.channel === 'worker' ? 'worker' : '',
-    ]);
+    // 서버 번호도 걸지 않은 요청에는 빈 값을 건다. 앞선 요청의 값이 남지 않는다.
+    await client.query(
+      "select set_config('mandu.user_id', $1, true), set_config('mandu.project_id', '', true), set_config('mandu.channel', $2, true), set_config('mandu.device_id', $3, true)",
+      [scope.userId, scope.channel === 'worker' ? 'worker' : '', scope.deviceId ?? ''],
+    );
 
     let projectId: string | null = null;
     if (scope.project !== undefined) {
