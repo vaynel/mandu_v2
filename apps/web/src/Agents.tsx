@@ -176,7 +176,7 @@ function DeviceCard({ device, busy, onReattach, onDisconnect }: { device: AgentD
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const fact = (label: string, value: string) => (
-    <span className="flex min-w-0 gap-1.5">
+    <span className="flex min-w-0 items-baseline gap-1.5">
       {/* 이름은 줄어들지 않는다. 긴 호스트 이름이 와도 이름이 글자마다 끊기지 않고 값만 줄을 바꾼다. */}
       <span className="flex-none">
         <Text tone="faint" size="xs">

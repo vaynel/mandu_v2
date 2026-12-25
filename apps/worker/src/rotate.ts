@@ -89,6 +89,11 @@ export async function rotateIfDue(config: Config, client: ManduClient, options: 
       // 본문에는 다음 토큰의 지문만 있다. 응답을 받지 못하면 client가 같은 요청 번호로 한 번 다시 보내고, 서버는 저장한 결과를 돌려준다.
       const rotated = rotatedShape.safeParse(await client.write('POST', '/worker/v1/device/token', 0, { tokenHash: tokenHashText(token) }));
       if (!rotated.success) throw new ManduApiError(201, 'unavailable');
+      // 답을 기다리는 사이 파일이 바뀌었으면(오래 멈췄다 깨어난 프로세스, 그사이의 다시 붙이기) 덮어쓰지 않는다. 지금 파일의 토큰이 더 새 것이다.
+      if ((await tokenOf(config.tokenFile)) !== before) {
+        await staged.discard();
+        return { state: 'changed' };
+      }
       await staged.commit();
       return { state: 'rotated', expiresAt: rotated.data.token.expiresAt };
     } catch (error) {

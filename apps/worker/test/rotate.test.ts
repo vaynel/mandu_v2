@@ -166,6 +166,18 @@ describe('여러 프로세스', () => {
     expect(existsSync(`${tokenFile}.lock`)).toBe(false);
   });
 
+  it('답을 기다리는 사이 파일이 바뀌었으면(그사이의 다시 붙이기) 덮어쓰지 않고 임시 파일을 지운다', async () => {
+    const { dir, tokenFile, config } = setup();
+    const other = `mandu_agt_${'X'.repeat(43)}`;
+    const { client } = fakeClient(iso(NOW + DAY), () => {
+      writeFileSync(tokenFile, `${other}\n`, { mode: 0o600 });
+      return { token: { expiresAt: iso(NOW + 30 * DAY) } };
+    });
+    expect(await rotateIfDue(config, client, options)).toEqual({ state: 'changed' });
+    expect(await readToken(tokenFile)).toBe(other);
+    expect(readdirSync(dir)).toEqual(['agent.token']);
+  });
+
   it('동시에 시작한 두 교체는 하나만 서버에 보낸다', async () => {
     const { tokenFile, config } = setup();
     let posts = 0;
