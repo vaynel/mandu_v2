@@ -70,8 +70,8 @@ describe('matchTask', () => {
   });
 
   it('담당자: 나, 미배정, 특정 사람', () => {
-    const mine = { owner: { id: ME, displayName: '나' } };
-    const theirs = { owner: { id: 'other', displayName: '남' } };
+    const mine = { owner: { id: ME, displayName: '나', kind: 'human' as const } };
+    const theirs = { owner: { id: 'other', displayName: '남', kind: 'human' as const } };
     expect(match(mine, '?owner=me')).toBe(true);
     expect(match(theirs, '?owner=me')).toBe(false);
     expect(match({}, '?owner=me')).toBe(false);

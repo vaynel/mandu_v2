@@ -56,7 +56,8 @@ function CardDemo({ id }: { id: string }) {
           </DueDate>
         }
         owner="Claude"
-        ownerLabel="Claude"
+        ownerKind="ai"
+        ownerLabel="Claude(AI)"
       >
         <TaskCardChip icon={<ListTree className={iconClass} aria-hidden="true" />} label="하위 업무" expanded={subs} onToggle={() => setSubs((now) => !now)}>
           1/2

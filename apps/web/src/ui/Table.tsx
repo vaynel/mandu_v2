@@ -12,7 +12,8 @@ export interface TableColumn {
 /** 칸마다 뜻이 같은 값을 줄지어 보는 표. 패널 안에 여백 없이(flush) 두고, 좁은 화면에서는 옆으로 민다. 패널 없이 혼자 둘 때는 framed로 바탕을 준다. */
 export function Table({ columns, framed = false, children }: { columns: TableColumn[]; framed?: boolean; children: ReactNode }) {
   return (
-    <div className={cx('overflow-x-auto', framed && 'rounded-xl bg-surface shadow-card')}>
+    // relative: 이름을 감춘 칸의 글(sr-only)이 이 상자 안에 머물게 한다. 없으면 좁은 화면에서 그 글이 화면 전체를 옆으로 밀리게 한다.
+    <div className={cx('relative overflow-x-auto', framed && 'rounded-xl bg-surface shadow-card')}>
       <table className="w-full border-collapse text-sm text-text">
         <thead>
           <tr className="border-b border-line">

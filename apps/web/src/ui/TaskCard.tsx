@@ -48,7 +48,7 @@ export function TaskCard({
 }
 
 /** 카드의 정보 한 줄. 순서는 늘 같다: 기간(period), 표식(children), 오른쪽 끝의 담당자. 담당자는 이름의 첫 글자만 보이고 이름은 화면 읽기 프로그램과 올렸을 때 알린다. */
-export function TaskCardInfo({ period, owner, ownerLabel, children }: { period: ReactNode; /** 담당자의 이름. 정해지지 않았으면 null */ owner: string | null; /** 담당자의 이름, 없으면 없다는 말 */ ownerLabel: string; children?: ReactNode }) {
+export function TaskCardInfo({ period, owner, ownerKind = 'person', ownerLabel, children }: { period: ReactNode; /** 담당자의 이름. 정해지지 않았으면 null */ owner: string | null; /** 담당자가 AI 팀원이면 ai. 둥근 사각형으로 보인다 */ ownerKind?: 'person' | 'ai'; /** 담당자의 이름, 없으면 없다는 말. AI 팀원이면 그 말도 함께 적는다 */ ownerLabel: string; children?: ReactNode }) {
   return (
     <div className="mt-3 flex min-h-ctl-sm flex-wrap items-center gap-x-2 gap-y-1 text-xs whitespace-nowrap text-text-2" data-testid="card-info">
       <span className="inline-flex" data-testid="card-period">
@@ -56,7 +56,7 @@ export function TaskCardInfo({ period, owner, ownerLabel, children }: { period: 
       </span>
       {children}
       <span className="z-10 ml-auto inline-flex flex-none" title={ownerLabel} data-testid="card-owner">
-        <Avatar name={owner} />
+        <Avatar name={owner} kind={ownerKind} />
         <span className="sr-only">{ownerLabel}</span>
       </span>
     </div>

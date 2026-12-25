@@ -4,6 +4,7 @@ import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
+import { shapeOf, usePersonName } from '../lib/people.js';
 import { useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
 import { navigate, onLinkClick } from '../lib/router.js';
@@ -94,6 +95,7 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
 /** 업무 상세: 내용, 세부 정보, 상태 이동, 하위 업무, 취소와 다시 열기. */
 export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
   const { t, date, errorText } = useI18n();
+  const personName = usePersonName();
   const toast = useToast();
   const actionText = useActionText();
   const stepName = useStepName();
@@ -360,7 +362,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           <Rows>
             {task.children.map((child) => (
               <Row key={child.id} href={`/projects/${project.id}/tasks/${child.id}`} onNavigate={onLinkClick} title={child.title} sub={t(`status.${child.status}` as MessageKey)}>
-                <Who name={child.owner?.displayName ?? null} none={t('task.owner.none')} />
+                <Who name={child.owner?.displayName ?? null} kind={shapeOf(child.owner?.kind)} none={t('task.owner.none')} />
                 <Text tone="faint" size="xs">
                   <Due task={child} today={today} />
                 </Text>
@@ -470,11 +472,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           <option value="">{t('task.owner.none')}</option>
           {owners.map((member) => (
             <option key={member.id} value={member.id}>
-              {member.displayName}
+              {personName(member.displayName, member.kind)}
             </option>
           ))}
           {/* 프로젝트를 떠난 사람이 책임자로 남아 있으면 그 이름도 보여 준다. */}
-          {task.owner !== null && !owners.some((member) => member.id === task.owner!.id) ? <option value={task.owner.id}>{task.owner.displayName}</option> : null}
+          {task.owner !== null && !owners.some((member) => member.id === task.owner!.id) ? <option value={task.owner.id}>{personName(task.owner.displayName, task.owner.kind)}</option> : null}
         </Select>
       </Field>
       <Field label={t('task.field.priority')} htmlFor={ids.priority}>
@@ -576,7 +578,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             <PageFacts>
               {statusTag}
               {currentStep === null ? null : <span>{t('task.step.at', { step: stepName(currentStep), at: task.stepPosition!, total: task.steps.length })}</span>}
-              <Who name={task.owner?.displayName ?? null} none={t('task.owner.none')} />
+              <Who name={task.owner?.displayName ?? null} kind={shapeOf(task.owner?.kind)} none={t('task.owner.none')} />
               <Due task={task} today={today} />
               <PriorityLabel priority={task.priority}>{t(`priority.${task.priority}` as MessageKey)}</PriorityLabel>
             </PageFacts>
@@ -597,7 +599,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
         )}
         {task.createdBy === null && task.parent === null ? null : (
           <Text tone="faint" size="xs" block>
-            {task.createdBy === null ? null : t('task.meta', { name: task.createdBy.displayName, date: date(task.createdAt) })}
+            {task.createdBy === null ? null : t('task.meta', { name: personName(task.createdBy.displayName, task.createdBy.kind), date: date(task.createdAt) })}
             {task.parent === null ? null : (
               <>
                 {task.createdBy === null ? null : ', '}
@@ -637,7 +639,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       {task.canEdit || !open ? null : <Note>{t(requesting ? 'requests.hint' : 'task.readonly')}</Note>}
       {task.hold === null ? null : (
         <Note tone="stop" standing>
-          {t('task.hold.note', { name: task.hold.by ?? '', reason: task.hold.reason })}
+          {t('task.hold.note', { name: task.hold.by === null ? '' : personName(task.hold.by, task.hold.byKind), reason: task.hold.reason })}
         </Note>
       )}
       {waitsForSubtasks ? <Note>{t('reason.task.subtasks_open')}</Note> : null}
@@ -730,7 +732,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
               title={t('task.section.plan')}
               facts={
                 <>
-                  <span>{task.owner?.displayName ?? t('task.owner.none')}</span>
+                  <span>{task.owner === null ? t('task.owner.none') : personName(task.owner.displayName, task.owner.kind)}</span>
                   {late ? (
                     <Text tone="stop" strong>
                       {t('task.due.on', { date: date(task.due!) })}

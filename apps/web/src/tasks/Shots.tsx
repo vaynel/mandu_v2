@@ -2,6 +2,7 @@ import { ImagePlus } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { TaskDetail, TaskFile } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
+import { usePersonName } from '../lib/people.js';
 import { Count } from '../ui/Count.js';
 import { Part } from '../ui/Part.js';
 import { ShotAdd, ShotDrop, Shots as ShotList, ShotView } from '../ui/Shots.js';
@@ -29,6 +30,7 @@ export function Shots({
   onReject(reason: 'type' | 'size'): void;
 }) {
   const { t, date } = useI18n();
+  const personName = usePersonName();
   const titleId = useId();
   const [open, setOpen] = useState<TaskFile | null>(null);
   const find = (id: string) => task.files.find((file) => file.id === id) ?? null;
@@ -63,7 +65,7 @@ export function Shots({
               id: file.id,
               src: src(file),
               name: file.name,
-              meta: `${file.uploadedBy ?? ''} ${date(file.createdAt)}`,
+              meta: `${file.uploadedBy === null ? '' : personName(file.uploadedBy, file.uploadedByKind)} ${date(file.createdAt)}`,
               openLabel: t('shots.open', { name: file.name }),
               removeLabel: file.canRemove ? t('shots.remove', { name: file.name }) : undefined,
             }))}

@@ -1,4 +1,4 @@
-import type { Step, TaskCard, TaskRevision, TaskStatus } from '../lib/api.js';
+import type { Kind, Step, TaskCard, TaskRevision, TaskStatus } from '../lib/api.js';
 
 export type Movable = Exclude<TaskStatus, 'canceled'>;
 /** 끌어 옮길 때 싣는 자료의 형식. 다른 곳에서 끌어온 글자가 업무 번호로 읽히지 않게 따로 둔다. */
@@ -80,6 +80,8 @@ export interface StepMove {
   kind: 'next' | 'pass' | 'back' | 'reset';
   /** 넘긴 사람. 알 수 없으면 null. */
   by: string | null;
+  /** 넘긴 쪽이 사람인지 AI 팀원인지. */
+  byKind: Kind | null;
   at: string;
   version: number;
   /** 옮겨 간 단계. 완료했거나 시작 전으로 돌아갔으면 null. */
@@ -112,7 +114,7 @@ export function stepRecords(steps: Step[], history: TaskRevision[]): StepRecord[
       // 마지막 단계를 넘겨 완료하면 단계는 그대로이고 상태만 완료로 바뀐다. 마지막 단계를 넘긴 기록이다.
       const last = steps.length - 1;
       if (revision.changes.status?.to === 'done' && last >= 0) {
-        records[last]!.moves.push({ kind: steps[last]!.shape === 'gate' ? 'pass' : 'next', by: revision.by, at: revision.at, version: revision.version, to: null });
+        records[last]!.moves.push({ kind: steps[last]!.shape === 'gate' ? 'pass' : 'next', by: revision.by, byKind: revision.byKind, at: revision.at, version: revision.version, to: null });
       }
       continue;
     }
@@ -125,7 +127,7 @@ export function stepRecords(steps: Step[], history: TaskRevision[]): StepRecord[
     if (fromIndex === undefined || (to !== null && toIndex === undefined)) continue;
     const forward = to === null ? revision.changes.status?.to === 'done' : toIndex! > fromIndex;
     const kind = to === null && !forward ? 'reset' : !forward ? 'back' : steps[fromIndex]!.shape === 'gate' ? 'pass' : 'next';
-    records[fromIndex]!.moves.push({ kind, by: revision.by, at: revision.at, version: revision.version, to });
+    records[fromIndex]!.moves.push({ kind, by: revision.by, byKind: revision.byKind, at: revision.at, version: revision.version, to });
   }
   return records;
 }
