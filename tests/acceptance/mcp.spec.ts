@@ -483,6 +483,58 @@ test('토큰을 회수하면 서버를 다시 붙이라고 안내하고, 토큰 
   expect(t.mcp.stderr()).not.toContain('mandu_agt_');
 });
 
+test('만료가 가까운 토큰은 떠 있는 mandu mcp가 스스로 바꾼다. 같은 파일을 쓰는 두 프로세스가 함께 떠도 끊기지 않고, 이력에는 서버 이름이 자료로 실린다', async () => {
+  const [lead] = await Promise.all([human('소유자')]);
+  const ai = await addSignedInAgent(owner, 'Claude', secret, lead.user.id);
+  const project = await addProject(owner, `교체 시험 ${randomUUID().slice(0, 8)}`, lead.user.id, { [ai.id]: 'member' });
+  const old = ai.agentToken!;
+  // 운영자가 발급한 토큰과 같은 모양(처음부터 쓰던 토큰, dev-host 서버)이다. 만료를 닷새 뒤로 당긴다.
+  await owner.query("update mandu.agent_tokens set expires_at = now() + interval '5 days' where user_id = $1", [ai.id]);
+  const tokenFile = writeTokenFile(old);
+  const fileToken = () => readFileSync(tokenFile, 'utf8').trim();
+  const live = async () => Number((await owner.query<{ n: string }>('select count(*) as n from mandu.agent_tokens where user_id = $1 and revoked_at is null', [ai.id])).rows[0]!.n);
+
+  // 같은 토큰 파일을 쓰는 두 세션이 동시에 뜬다. 잠금 파일 덕에 하나만 교체한다.
+  const [first, second] = await Promise.all([startMcp(old, { tokenFile }), startMcp(old, { tokenFile })]);
+  await expect.poll(fileToken, { timeout: 10_000 }).not.toBe(old);
+  await expect.poll(() => readdirSync(dir).filter((name) => name.startsWith(`${tokenFile.split('/').pop()}.`)), { timeout: 10_000 }).toEqual([]);
+  const next = fileToken();
+  expect(next).toMatch(/^mandu_agt_[A-Za-z0-9_-]{43}$/);
+  expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+  // 서버에는 지금 것과 다음 것, 둘뿐이다. 다음 토큰을 쓰기 전에는 옛 토큰도 살아 있다.
+  expect(await live()).toBe(2);
+  const statusOf = async (token: string) => {
+    const context = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${token}` } });
+    contexts.push(context);
+    return (await context.get('/worker/v1/device')).status();
+  };
+  expect(await statusOf(old)).toBe(200);
+
+  // 두 세션 모두 다음 호출부터 새 토큰을 쓴다. 처음 쓴 순간 옛 토큰이 끝난다.
+  expect((await first.ok('mandu_whoami')).data).toMatchObject({ id: ai.publicId, device: { name: { text: 'dev-host' } } });
+  expect((await second.ok('mandu_whoami')).data.id).toBe(ai.publicId);
+  expect(await statusOf(old)).toBe(401);
+  expect(await live()).toBe(1);
+  const expires = (await owner.query<{ days: number }>("select extract(epoch from (expires_at - now())) / 86400 as days from mandu.agent_tokens where user_id = $1 and revoked_at is null", [ai.id])).rows[0]!.days;
+  expect(Number(expires)).toBeGreaterThan(29.9);
+  const logs = first.stderr() + second.stderr();
+  expect(logs.match(/새 토큰으로 바꿨습니다/g)).toHaveLength(1);
+  expect(logs).not.toContain('mandu_agt_');
+  expect(logs).not.toContain('바꾸지 못했습니다');
+
+  // 만료가 넉넉한 토큰은 바꾸지 않는다. 새로 띄운 세션이 파일을 건드리지 않는다.
+  const third = await startMcp(next, { tokenFile });
+  await third.ok('mandu_whoami');
+  expect(fileToken()).toBe(next);
+  expect(await live()).toBe(1);
+
+  // 이 서버에서 한 변경의 이력에는 서버 이름이 자료 경계 안에 실린다.
+  const created = await first.ok('mandu_create_task', { project_id: project.publicId, title: '교체 뒤에 등록한 업무', assign_to_me: true });
+  const context = await third.ok('mandu_get_context', { task_id: created.data.task_id });
+  expect(context.data.history[0].device).toEqual({ text: 'dev-host', untrusted: true });
+  expect(context.text).toMatch(/서버 <자료 [A-Za-z0-9_-]+>dev-host<\/자료 [A-Za-z0-9_-]+>/);
+});
+
 test('업무의 글에 든 지시문은 자료로 구분되어 돌아오고, 도구 인수로 다른 사람인 척하거나 정의하지 않은 값을 보낼 수 없다', async () => {
   const t = await team();
   const victim = await createByHuman(t.carol, t.project, { title: '건드리면 안 되는 업무', ownerId: t.carol.user.publicId });

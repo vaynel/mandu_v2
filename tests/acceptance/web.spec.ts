@@ -1,4 +1,8 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { type APIRequestContext, type Browser, type BrowserContext, expect, type Page, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb, testUserPassword } from './env.js';
@@ -2097,4 +2101,222 @@ test('책임지는 사람의 받은 초대에 내 AI 팀원에게 온 초대가 
   const row = mine.page.getByRole('region', { name: '구성원' }).getByRole('row').filter({ hasText: ai.user.displayName });
   await expect(row).toContainText(`책임지는 사람 ${boss.user.displayName}`);
   await mine.context.close();
+});
+
+/** 화면에 보인 명령을 붙일 서버의 터미널에서 친 것처럼 실행한다. 홈 폴더만 빈 폴더로 바꾸고, 코드는 물을 때 표준 입력으로 준다. */
+function runPasted(command: string, home: string, code: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', ['-c', command], { env: { HOME: home, PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ''}` }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    child.on('error', reject);
+    child.on('close', (exit) => resolve({ code: exit, stdout, stderr }));
+    child.stdin.end(`${code}\n`);
+  });
+}
+
+test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, 코드를 취소하고, 끊는다. 코드는 한 번만 보이고 화면의 명령은 그대로 실행된다', async ({ browser }) => {
+  const [boss, stranger, nobody] = await Promise.all([inboxPerson('책임지는 사람'), inboxPerson('다른 책임자'), inboxPerson('AI가 없는 사람')]);
+  const [ai, othersAi] = await Promise.all([inboxAgent('Claude', boss), inboxAgent('남의 AI', stranger)]);
+  const project = await addProject(owner, unique('서버 화면'), boss.user.id, { [ai.user.id]: 'member' });
+  const statusOf = async (token: string) => {
+    const context = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: bearer(token) });
+    const status = (await context.get('/worker/v1/me')).status();
+    await context.dispose();
+    return status;
+  };
+
+  const desk = await inboxPage(browser, boss, { viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const { page } = desk;
+  await page.goto('/settings');
+  const panel = page.getByRole('region', { name: '내 AI 팀원' });
+  // 내가 책임지는 AI만 보인다. 남이 책임지는 AI는 목록에 없다.
+  const mine = panel.getByRole('region', { name: ai.user.displayName });
+  await expect(mine).toBeVisible();
+  await expect(mine.getByText('AI', { exact: true })).toBeVisible();
+  await expect(panel).not.toContainText(othersAi.user.displayName);
+  const servers = mine.getByRole('list', { name: `${ai.user.displayName}의 서버` }).getByRole('listitem');
+  await expect(servers).toHaveCount(1);
+  await expect(servers.first()).toContainText('dev-host');
+  await expect(servers.first()).toContainText('사용 중');
+  await expect(servers.first()).toContainText('토큰 만료');
+
+  // 서버 붙이기: 이름 없이는 만들지 않고 입력 옆에서 알린다.
+  const attach = mine.getByRole('button', { name: `${ai.user.displayName}에 서버 붙이기` });
+  await attach.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('일회용 등록 코드를 만듭니다');
+  await expect(dialog.getByLabel('서버 이름')).toBeFocused();
+  await dialog.getByRole('button', { name: '코드 만들기' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('서버 이름은 1자에서 40자');
+  // 이미 붙어 있는 이름은 서버가 거절하고 같은 자리에서 알린다.
+  await dialog.getByLabel('서버 이름').fill('DEV-HOST');
+  await dialog.getByLabel('서버 이름').press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('같은 이름의 서버가 이미 붙어 있습니다');
+  // 서버가 거절한 요청(400) 하나만 브라우저의 기록에 남는다. 그 밖의 오류는 없어야 한다.
+  expect(desk.errors).toEqual([expect.stringContaining('400')]);
+  desk.errors.length = 0;
+  await dialog.getByLabel('서버 이름').fill('dev3');
+  await dialog.getByLabel('서버 이름').press('Enter');
+
+  // 코드와 붙여 넣을 명령이 한 번 보인다. 10분 뒤 끝나고 한 번만 쓴다는 것을 알린다.
+  await expect(dialog.getByRole('heading', { name: 'dev3 서버에 붙여 넣기' })).toBeVisible();
+  await expect(dialog).toContainText('이 창을 닫으면 코드를 다시 볼 수 없습니다');
+  await expect(dialog).toContainText('만든 뒤 10분');
+  await expect(dialog).toContainText('한 번만 쓸 수 있습니다');
+  const [commandBox, codeBox] = [dialog.locator('code').nth(0), dialog.locator('code').nth(1)];
+  const command = (await commandBox.textContent())!;
+  const code = (await codeBox.textContent())!;
+  expect(code).toMatch(/^mandu_enr_[A-Za-z0-9_-]{43}$/);
+  expect(command).toBe(`mkdir -p ~/.local/share/mandu && curl -fsS ${apiUrl}/cli/mandu.mjs -o ~/.local/share/mandu/mandu.mjs && node ~/.local/share/mandu/mandu.mjs enroll --url ${apiUrl}`);
+  // 코드는 명령에 넣지 않는다(프로세스 목록과 셸 기록). 주소와 브라우저 저장소에도 없다.
+  expect(command).not.toContain('mandu_enr_');
+  const stored = () => page.evaluate<string>('JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }, window.location.href, document.cookie])');
+  expect(await stored()).not.toContain('mandu_enr_');
+  await dialog.getByRole('button', { name: '명령 복사' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '명령을 복사했습니다' })).toBeVisible();
+  expect(await page.evaluate<string>('navigator.clipboard.readText()')).toBe(command);
+  await dialog.getByRole('button', { name: '코드 복사' }).click();
+  expect(await page.evaluate<string>('navigator.clipboard.readText()')).toBe(code);
+
+  // 붙일 서버에서: 화면의 명령을 그대로 실행하고, 물을 때 코드를 붙여 넣는다.
+  const home = mkdtempSync(join(tmpdir(), 'mandu-pasted-'));
+  const first = await runPasted(command, home, code);
+  expect(first.code, first.stderr).toBe(0);
+  expect(first.stdout).toContain('이 서버를 붙였습니다');
+  expect(first.stdout).toContain('claude mcp add --scope user mandu');
+  expect(first.stdout + first.stderr).not.toContain('mandu_enr_');
+  const tokenFile = join(home, '.config', 'mandu', new URL(apiUrl).host.replace(/[^A-Za-z0-9.-]/g, '_'), 'agent.token');
+  expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+  const firstToken = readFileSync(tokenFile, 'utf8').trim();
+  expect(await statusOf(firstToken)).toBe(200);
+
+  // 붙으면 창이 스스로 알리고 코드를 지운다. 닫으면 목록에 새 서버가 호스트와 함께 보인다.
+  await expect(dialog.getByRole('heading', { name: '서버가 붙었습니다' })).toBeVisible({ timeout: 10_000 });
+  await expect(dialog).toContainText(`dev3 서버가 ${ai.user.displayName} 계정에 붙었습니다`);
+  expect(await page.content()).not.toContain('mandu_enr_');
+  await dialog.getByRole('button', { name: '닫기' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'dev3 서버를 붙였습니다' })).toBeVisible();
+  await expect(attach).toBeFocused();
+  await expect(servers).toHaveCount(2);
+  const dev3 = servers.filter({ hasText: 'dev3' });
+  await expect(dev3).toContainText('사용 중');
+  await expect(dev3).toContainText(hostname());
+
+  // 다시 붙이기: 줄의 메뉴에서 고른다. 명령에 --replace가 붙고, 새 코드를 쓰는 순간 그 서버의 옛 토큰이 끝난다.
+  await dev3.getByRole('button', { name: 'dev3 서버의 동작' }).click();
+  await page.getByRole('menuitem', { name: '다시 붙이기' }).click();
+  await expect(dialog.getByRole('heading', { name: 'dev3 서버 다시 붙이기' })).toBeVisible();
+  await expect(dialog).toContainText('코드를 쓰는 순간 이 서버의 지금 토큰은 끝납니다');
+  await dialog.getByRole('button', { name: '코드 만들기' }).click();
+  await expect(dialog.getByRole('heading', { name: 'dev3 서버에 붙여 넣기' })).toBeVisible();
+  const again = (await dialog.locator('code').nth(0).textContent())!;
+  expect(again).toBe(`${command} --replace`);
+  const second = await runPasted(again, home, (await dialog.locator('code').nth(1).textContent())!);
+  expect(second.code, second.stderr).toBe(0);
+  const secondToken = readFileSync(tokenFile, 'utf8').trim();
+  expect(secondToken).not.toBe(firstToken);
+  expect([await statusOf(firstToken), await statusOf(secondToken), await statusOf(ai.user.agentToken!)]).toEqual([401, 200, 200]);
+  await expect(dialog.getByRole('heading', { name: '서버가 붙었습니다' })).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole('button', { name: '닫기' }).click();
+  await expect(servers).toHaveCount(2);
+
+  // 코드를 쓰지 않고 창을 닫으면 코드는 화면에서 사라지고, 열린 코드가 있다는 줄만 남는다. 거기서 취소한다.
+  await attach.click();
+  await dialog.getByLabel('서버 이름').fill('dev4');
+  await dialog.getByRole('button', { name: '코드 만들기' }).click();
+  const unused = (await dialog.locator('code').nth(1).textContent())!;
+  await dialog.getByRole('button', { name: '닫기' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.content()).not.toContain('mandu_enr_');
+  expect(await stored()).not.toContain('mandu_enr_');
+  const open = mine.getByRole('note').filter({ hasText: 'dev4 서버를 붙이는 코드가 열려 있습니다' });
+  await expect(open).toBeVisible();
+  await open.getByRole('button', { name: 'dev4 서버의 코드 취소' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '등록 코드를 취소했습니다' })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  const canceled = await runPasted(command, mkdtempSync(join(tmpdir(), 'mandu-pasted-')), unused);
+  expect(canceled.code).toBe(1);
+  expect(canceled.stderr).toContain('등록하지 못했습니다');
+  // 창 안에서도 취소한다. 취소하면 창이 닫히고 열린 코드가 남지 않는다.
+  await attach.click();
+  await dialog.getByLabel('서버 이름').fill('dev5');
+  await dialog.getByRole('button', { name: '코드 만들기' }).click();
+  await expect(dialog.locator('code').nth(1)).toContainText('mandu_enr_');
+  await dialog.getByRole('button', { name: '코드 취소' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(mine.getByRole('note')).toHaveCount(0);
+  await expect(servers).toHaveCount(2);
+
+  // 끊기: 확인 창에서 Esc로 그만두면 그대로이고, 끊으면 그 서버의 토큰만 끝난다.
+  const menuButton = dev3.getByRole('button', { name: 'dev3 서버의 동작' });
+  await menuButton.click();
+  await page.getByRole('menuitem', { name: '끊기' }).click();
+  await expect(dialog.getByRole('heading', { name: 'dev3 서버를 끊을까요?' })).toBeVisible();
+  await expect(dialog).toContainText('이 서버가 한 일의 기록은 남습니다');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await statusOf(secondToken)).toBe(200);
+  await menuButton.click();
+  await page.getByRole('menuitem', { name: '끊기' }).click();
+  await dialog.getByRole('button', { name: '끊기' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'dev3 서버를 끊었습니다' })).toBeVisible();
+  await expect(servers).toHaveCount(1);
+  await expect(mine.getByRole('list', { name: `${ai.user.displayName}의 끊은 서버` })).toContainText('dev3');
+  expect([await statusOf(secondToken), await statusOf(ai.user.agentToken!)]).toEqual([401, 200]);
+
+  // 업무 이력: AI 팀원이 한 변경 옆에 그 서버의 이름이 보인다. 사람이 한 변경에는 없다.
+  const task = await seedTask(ai, project.publicId, { title: '서버 이름이 남는 업무', ownerId: ai.user.publicId });
+  const renamed = await boss.api.patch(`/api/v1/tasks/${task.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params: { priority: 'high' } } });
+  expect(renamed.status(), await renamed.text()).toBe(200);
+  await page.goto(`/projects/${project.publicId}/tasks/${task.id}`);
+  await page.getByRole('tab', { name: /수정 이력/ }).click();
+  const history = page.getByRole('region', { name: '수정 이력' }).getByRole('listitem');
+  await expect(history.filter({ hasText: ai.user.displayName }).first()).toContainText('dev-host 서버에서');
+  await expect(history.filter({ hasText: boss.user.displayName }).first()).not.toContainText('서버에서');
+  expect(desk.errors).toEqual([]);
+  await desk.context.close();
+
+  // 390px 손가락 기기의 어두운 화면: 가로로 밀리지 않고, 누르는 요소는 44px 이상이며, 코드 창이 화면 안에 있다.
+  const phone = await inboxPage(browser, boss, { ...PHONE, colorScheme: 'dark' });
+  await phone.page.goto('/settings');
+  const narrow = phone.page.getByRole('region', { name: '내 AI 팀원' });
+  await expect(narrow.getByRole('list', { name: `${ai.user.displayName}의 서버` }).getByRole('listitem')).toHaveCount(1);
+  expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  for (const button of await narrow.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await narrow.getByRole('button', { name: 'dev-host 서버의 동작' }).tap();
+  for (const item of await phone.page.getByRole('menuitem').all()) {
+    const box = (await item.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  await phone.page.keyboard.press('Escape');
+  await narrow.getByRole('button', { name: `${ai.user.displayName}에 서버 붙이기` }).tap();
+  const sheet = phone.page.getByRole('dialog');
+  await sheet.getByLabel('서버 이름').fill('휴대전화에서 만든 서버');
+  await sheet.getByRole('button', { name: '코드 만들기' }).tap();
+  await expect(sheet.locator('code').nth(1)).toContainText('mandu_enr_');
+  const box = (await sheet.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  for (const button of await sheet.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole('button', { name: '코드 취소' }).tap();
+  await expect(phone.page.getByRole('dialog')).toHaveCount(0);
+  await expect(narrow.getByRole('note')).toHaveCount(0);
+  expect(phone.errors).toEqual([]);
+  await phone.context.close();
+
+  // 책임지는 AI가 없는 사람과 AI 팀원 계정의 내 설정에는 이 패널이 없다.
+  for (const who of [nobody, ai]) {
+    const other = await inboxPage(browser, who);
+    await other.page.goto('/settings');
+    await expect(other.page.getByRole('region', { name: '계정', exact: true })).toBeVisible();
+    await expect(other.page.getByRole('region', { name: '내 AI 팀원' })).toHaveCount(0);
+    expect(other.errors).toEqual([]);
+    await other.context.close();
+  }
 });
