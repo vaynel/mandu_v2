@@ -253,8 +253,9 @@ cmd_agent_token() {
   local file="$CONFIG/agent-$name.token"
   case "$action" in
     issue)
-      if [ -n "${3:-}" ]; then admin agent token issue "$name" --out "$file" --note "$3"; else admin agent token issue "$name" --out "$file"; fi
-      echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 전에 쓰던 토큰은 agent-token revoke 로 회수하세요."
+      # 이 서버에는 계정마다 토큰 파일이 하나뿐이다. 새 토큰을 파일에 쓴 뒤 전에 쓰던 토큰을 모두 회수한다(--replace).
+      if [ -n "${3:-}" ]; then admin agent token issue "$name" --out "$file" --replace --note "$3"; else admin agent token issue "$name" --out "$file" --replace; fi
+      echo "MCP 설정의 MANDU_TOKEN_FILE 에 이 파일의 경로를 적으세요. 전에 쓰던 토큰은 회수했습니다."
       ;;
     list) if [ -n "$name" ]; then admin agent token list "$name"; else admin agent token list; fi ;;
     revoke) if [ -n "${3:-}" ]; then admin agent token revoke "$name" "$3"; else admin agent token revoke "$name"; fi ;;

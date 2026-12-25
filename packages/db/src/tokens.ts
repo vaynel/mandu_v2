@@ -143,6 +143,20 @@ export function revokeAgentTokens(connection: pg.ClientConfig, account: string, 
   });
 }
 
+/** 방금 발급한 토큰 하나만 남기고 그 계정의 다른 토큰을 모두 끝낸다. 토큰을 교체할 때 쓴다. 회수한 수를 돌려준다. */
+export function revokeOtherAgentTokens(connection: pg.ClientConfig, accountId: string, keepTokenId: string): Promise<number> {
+  if (!UUID.test(keepTokenId)) return Promise.reject(new Error('Token number must be a UUID'));
+  return connected(connection, async (client) => {
+    const { rowCount } = await client.query(
+      `update mandu.agent_tokens t set revoked_at = now()
+       from mandu.users u
+       where u.id = t.user_id and u.public_id = $1 and u.kind = 'agent' and t.revoked_at is null and t.public_id <> $2`,
+      [accountId, keepTokenId],
+    );
+    return rowCount ?? 0;
+  });
+}
+
 /**
  * 토큰을 본인만 읽는 파일(0600)에 쓴다. 폴더가 없으면 본인만 들어가는 폴더(0700)로 만든다.
  * 임시 파일에 다 쓴 뒤 이름을 바꿔, 쓰다 만 파일이나 넓은 권한의 파일이 잠깐이라도 보이지 않게 한다.

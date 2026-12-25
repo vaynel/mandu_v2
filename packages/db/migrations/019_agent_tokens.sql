@@ -140,6 +140,7 @@ end $$;
 -- 현재 요청의 사용자. 018의 조건에 하나를 더한다.
 -- AI 계정은 워커 주소로 온 요청(mandu.channel = 'worker')이 아니면 읽기 전용 트랜잭션에서만 통과한다.
 --   - 모든 DB 함수가 이 함수를 첫 줄에서 부르므로, 새 쓰기 함수나 새 경로가 생겨도 AI의 브라우저 세션으로는 쓸 수 없다.
+--     함수를 지나지 않는 쓰기는 요청 번호 기록(mandu.operations) 하나이고, 이 파일의 끝에서 그 정책에 같은 조건을 건다.
 --   - 읽기 전용 트랜잭션에서는 PostgreSQL이 쓰기를 거절한다. 그래서 "읽기 전용이 아니면 거절"만으로 쓰기가 모두 막힌다.
 --   - 길을 걸지 않은 요청은 워커 주소가 아닌 것으로 본다(좁은 쪽이 기본).
 -- 사람 계정은 그대로다.
@@ -655,3 +656,25 @@ as $$
         and not mandu_private.agent_cannot_apply(mine.role, k, r.changes))
     )
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 요청 번호 기록(mandu.operations)에도 같은 길의 조건을 건다
+-- ---------------------------------------------------------------------------
+
+-- 앱 계정이 DB 함수를 지나지 않고 직접 쓰는 표는 mandu.operations 하나다(003). require_user의 확인이 닿지 않는 곳이라 정책에 같은 조건을 둔다.
+-- AI 계정은 워커 주소로 온 요청에서만 요청 번호를 남길 수 있다. 사람 계정은 그대로다.
+-- 정책은 앱 계정의 권한으로 평가되고 앱 계정은 남의 계정 행을 읽지 못하므로, 계정의 종류는 테이블 소유자 권한의 함수로 읽는다.
+create function mandu_private.may_write_here() returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(current_setting('mandu.channel', true), '') = 'worker'
+    or not exists (select 1 from mandu.users u where u.id = mandu.current_user_id() and u.kind = 'agent')
+$$;
+revoke all on function mandu_private.may_write_here() from public;
+grant execute on function mandu_private.may_write_here() to mandu_app;
+
+drop policy operations_insert_own on mandu.operations;
+create policy operations_insert_own on mandu.operations
+  for insert to mandu_app
+  with check (user_id = (select mandu.current_user_id()) and (select mandu_private.may_write_here()));

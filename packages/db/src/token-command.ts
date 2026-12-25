@@ -1,12 +1,12 @@
 import { isAbsolute } from 'node:path';
 import type pg from 'pg';
-import { issueAgentToken, listAgentTokens, revokeAgentTokens, writeAgentTokenFile } from './tokens.js';
+import { issueAgentToken, listAgentTokens, revokeAgentTokens, revokeOtherAgentTokens, writeAgentTokenFile } from './tokens.js';
 
 /* 운영자 명령 "agent token". 마이그레이션 계정으로만 실행된다.
    토큰의 원문은 명령의 인수로 받지 않는다(프로세스 목록에 보인다). 이 명령이 만들어 파일에 쓰거나 한 번만 출력한다. */
 
 export const TOKEN_USAGE = [
-  '사용법: agent token issue <AI 계정 코드나 이름> [--out <파일의 절대 경로>] [--note <메모>]',
+  '사용법: agent token issue <AI 계정 코드나 이름> [--out <파일의 절대 경로>] [--note <메모>] [--replace]',
   '        agent token list [<AI 계정 코드나 이름>]',
   '        agent token revoke <AI 계정 코드나 이름> [<토큰 번호>]',
 ].join('\n');
@@ -17,15 +17,23 @@ interface IssueArgs {
   account: string;
   out?: string;
   note?: string;
+  /** 새 토큰을 파일에 쓴 뒤 그 계정의 다른 토큰을 모두 회수한다. 파일이 하나뿐인 곳에서 토큰을 교체할 때 쓴다. */
+  replace: boolean;
 }
 
 /** issue의 인수를 읽는다. 모르는 옵션이나 값이 빠진 옵션이 있으면 아무것도 하지 않게 오류를 낸다. */
 export function parseIssueArgs(args: readonly string[]): IssueArgs {
   const [account, ...rest] = args;
   if (account === undefined || account.startsWith('--')) throw new UsageError('Account is missing');
-  const parsed: IssueArgs = { account };
-  for (let index = 0; index < rest.length; index += 2) {
-    const [key, value] = [rest[index], rest[index + 1]];
+  const parsed: IssueArgs = { account, replace: false };
+  for (let index = 0; index < rest.length; ) {
+    const key = rest[index];
+    if (key === '--replace') {
+      parsed.replace = true;
+      index += 1;
+      continue;
+    }
+    const value = rest[index + 1];
     if (value === undefined || (key !== '--out' && key !== '--note')) throw new UsageError(`Unknown or incomplete option: ${key}`);
     if (key === '--out') {
       if (!isAbsolute(value)) throw new UsageError('--out must be an absolute path');
@@ -33,7 +41,10 @@ export function parseIssueArgs(args: readonly string[]): IssueArgs {
     } else {
       parsed.note = value;
     }
+    index += 2;
   }
+  // 다른 토큰을 끝내는 것은 새 토큰이 파일에 안전하게 쓰인 뒤여야 한다. 화면에만 내보내는 발급과는 함께 쓰지 않는다.
+  if (parsed.replace && parsed.out === undefined) throw new UsageError('--replace needs --out');
   return parsed;
 }
 
@@ -46,7 +57,7 @@ const STATES = { live: '사용 중', expired: '만료', unused: '14일 미사용
 export async function runTokenCommand(connection: pg.ClientConfig, args: readonly string[], print: (line: string) => void): Promise<void> {
   const [action, ...rest] = args;
   if (action === 'issue') {
-    const { account, out, note } = parseIssueArgs(rest);
+    const { account, out, note, replace } = parseIssueArgs(rest);
     const issued = await issueAgentToken(connection, account, note ?? '');
     print(`계정: ${issued.displayName} (${issued.accountId})`);
     print(`토큰 번호: ${issued.tokenId}`);
@@ -64,6 +75,11 @@ export async function runTokenCommand(connection: pg.ClientConfig, args: readonl
       throw error;
     }
     print(`토큰 파일: ${out}`);
+    if (replace) print(`회수한 이전 토큰: ${await revokeOtherAgentTokens(connection, issued.accountId, issued.tokenId)}개`);
+    else {
+      const others = (await listAgentTokens(connection, issued.accountId)).filter((token) => token.state === 'live' && token.tokenId !== issued.tokenId);
+      for (const other of others) print(`아직 살아 있는 다른 토큰: ${other.tokenId}. 쓰지 않으면 revoke로 회수하세요.`);
+    }
     return;
   }
   if (action === 'list') {

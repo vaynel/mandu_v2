@@ -57,12 +57,13 @@ describe('토큰 파일', () => {
 
 describe('agent token issue의 인수', () => {
   it('계정과 옵션을 읽는다', () => {
-    expect(parseIssueArgs(['claude'])).toEqual({ account: 'claude' });
-    expect(parseIssueArgs(['claude', '--out', '/tmp/a.token', '--note', '메모'])).toEqual({ account: 'claude', out: '/tmp/a.token', note: '메모' });
+    expect(parseIssueArgs(['claude'])).toEqual({ account: 'claude', replace: false });
+    expect(parseIssueArgs(['claude', '--out', '/tmp/a.token', '--note', '메모'])).toEqual({ account: 'claude', out: '/tmp/a.token', note: '메모', replace: false });
+    expect(parseIssueArgs(['claude', '--out', '/tmp/a.token', '--replace', '--note', '메모'])).toEqual({ account: 'claude', out: '/tmp/a.token', note: '메모', replace: true });
   });
 
   it('토큰을 인수로 받는 옵션은 없다. 모르는 옵션, 값이 빠진 옵션, 상대 경로는 받지 않는다', () => {
-    for (const args of [[], ['--out', '/tmp/a'], ['claude', '--token', 'mandu_agt_x'], ['claude', '--out'], ['claude', '--out', 'a.token'], ['claude', 'extra'], ['claude', '--note']]) {
+    for (const args of [[], ['--out', '/tmp/a'], ['claude', '--token', 'mandu_agt_x'], ['claude', '--out'], ['claude', '--out', 'a.token'], ['claude', 'extra'], ['claude', '--note'], ['claude', '--replace']]) {
       expect(() => parseIssueArgs(args), args.join(' ')).toThrow(UsageError);
     }
   });

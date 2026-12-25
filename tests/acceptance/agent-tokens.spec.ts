@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
-import { AGENT_TOKEN_PREFIX, createPool, issueAgentToken, listAgentTokens, newAgentToken, type Pool, revokeAgentTokens, runTokenCommand, setAccountRights, type Transaction, UsageError, withScope } from '@mandu/db';
+import { AGENT_TOKEN_PREFIX, createPool, issueAgentToken, listAgentTokens, newAgentToken, type Pool, revokeAgentTokens, runTokenCommand, setAccountRights, setAgentManager, type Transaction, UsageError, withScope } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
 import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, write } from './http.js';
@@ -311,13 +311,25 @@ test('운영자 명령은 토큰을 본인만 읽는 파일에 쓰고 화면에�
 
   // --out을 주면 파일에만 쓴다. 폴더는 본인만 들어가고(0700) 파일은 본인만 읽는다(0600).
   const issued = await run('issue', t.ai.user.publicId, '--out', file, '--note', '개발 서버의 Claude');
-  const token = readFileSync(file, 'utf8').trim();
+  let token = readFileSync(file, 'utf8').trim();
   expect(token).toMatch(/^mandu_agt_[A-Za-z0-9_-]{43}$/);
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(statSync(folder).mode & 0o777).toBe(0o700);
   expect(issued).not.toContain('mandu_agt_');
   expect(issued).toContain(file);
   expect((await (await contextWith(bearer(token))).get('/worker/v1/me')).status()).toBe(200);
+
+  // --replace는 새 토큰을 같은 파일에 쓴 뒤 전에 쓰던 토큰을 회수한다. 샌 토큰이 다시 발급한 뒤에도 살아 있지 않게 한다.
+  const first = token;
+  const replaced = await run('issue', t.ai.user.publicId, '--out', file, '--replace', '--note', '개발 서버의 Claude');
+  token = readFileSync(file, 'utf8').trim();
+  expect(token).not.toBe(first);
+  expect(replaced).toContain('회수한 이전 토큰: 1개');
+  expect(replaced).not.toContain('mandu_agt_');
+  await expectError(await (await contextWith(bearer(first))).get('/worker/v1/me'), 401, 'unauthenticated');
+  expect((await (await contextWith(bearer(token))).get('/worker/v1/me')).status()).toBe(200);
+  // 화면에만 내보내는 발급과는 함께 쓸 수 없다(새 토큰이 안전하게 쓰인 뒤에만 회수한다).
+  await expect(run('issue', t.ai.user.publicId, '--replace')).rejects.toBeInstanceOf(UsageError);
 
   // --out이 없으면 마지막 줄로 한 번만 출력한다.
   const shown = await run('issue', t.ai.user.publicId);
@@ -351,6 +363,26 @@ test('운영자 명령은 토큰을 본인만 읽는 파일에 쓰고 화면에�
   expect(await run('revoke', t.ai.user.publicId)).toContain('2개');
   await expectError(await (await contextWith(bearer(token))).get('/worker/v1/me'), 401, 'unauthenticated');
   expect(await run('list', t.ai.user.publicId)).not.toContain('사용 중');
+});
+
+test('책임지는 사람을 다른 사람으로 바꾸면 그 AI 팀원의 토큰과 세션이 모두 끝나고, 같은 사람으로 다시 정하면 그대로다', async () => {
+  const t = await team();
+  // 같은 사람으로 다시 정하는 것은 아무것도 끝내지 않는다.
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.lead.user.publicId);
+  expect((await t.ai.worker.get('/worker/v1/me')).status()).toBe(200);
+  expect((await t.ai.browser.get('/api/v1/me')).status()).toBe(200);
+
+  // 다른 사람으로 바꾸면 전 책임자의 환경에 남은 토큰과 세션으로는 더 쓰거나 읽을 수 없다.
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.carol.user.publicId);
+  await expectError(await t.ai.worker.get('/worker/v1/me'), 401, 'unauthenticated');
+  await expectError(await t.ai.browser.get('/api/v1/me'), 401, 'unauthenticated');
+  expect((await tokenRow(t.ai.token)).revoked_at).not.toBeNull();
+
+  // 새 책임자가 다시 발급하면 된다.
+  const again = await issueAgentToken(migratorDb, t.ai.user.publicId, '새 책임자의 환경');
+  const me = await (await contextWith(bearer(again.token))).get('/worker/v1/me');
+  expect(me.status()).toBe(200);
+  expect((await me.json()).account.managedBy).toEqual({ displayName: t.carol.user.displayName });
 });
 
 test('마지막으로 쓴 때는 요청마다 고치지 않고 한 시간에 한 번만 고친다', async () => {
@@ -730,6 +762,17 @@ test('AI 팀원의 브라우저 세션으로는 읽기만 되고 쓰기는 고�
   await expect(
     withScope(app, { userId: t.ai.user.id, access: 'write', channel: 'worker' }, async (tx) => {
       await create(tx);
+      throw new Error('rollback');
+    }),
+  ).rejects.toThrow('rollback');
+
+  // 앱 계정이 함수 없이 직접 쓰는 요청 번호 기록도 같다: 브라우저의 길에서는 정책이 거절하고 워커 주소의 길에서만 된다.
+  const record = (tx: Transaction) =>
+    tx.query("insert into mandu.operations (user_id, operation_id, action, request_digest, result) values ($1, $2, 'direct', $3, '{}')", [t.ai.user.id, randomUUID(), Buffer.alloc(32)]);
+  await expect(withScope(app, { userId: t.ai.user.id, access: 'write' }, record)).rejects.toMatchObject({ code: '42501' });
+  await expect(
+    withScope(app, { userId: t.ai.user.id, access: 'write', channel: 'worker' }, async (tx) => {
+      await record(tx);
       throw new Error('rollback');
     }),
   ).rejects.toThrow('rollback');
