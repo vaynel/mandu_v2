@@ -498,13 +498,17 @@ export interface ContextOptions {
   guidance?: Guidance | undefined;
   /** 결정 기록과 참고 문서를 묶음마다 몇 건까지 실을지. 규칙은 줄이지 않는다. */
   maxGuides?: number;
+  /** 사유(상태와 보류)의 길이, 그림 이름의 수, 할 수 있는 것의 수. 결과가 아주 길 때만 줄인다. */
+  reasonLimit?: number;
+  maxFiles?: number;
+  maxActions?: number;
 }
 
 /**
  * 결과가 상한을 넘을 때 줄이는 순서. 규칙은 줄이지 않는다.
  * 이력, 요청, 이어진 업무의 건수를 먼저 줄이고, 그래도 넘으면 업무의 긴 글과 결정 기록을 번갈아 줄인다. 줄인 것은 모두 표시하고 다시 받을 방법을 알린다.
  */
-export const CONTEXT_STEPS: ReadonlyArray<{ maxItems: number; textLimit: number; maxGuides: number }> = [
+export const CONTEXT_STEPS: ReadonlyArray<Required<Pick<ContextOptions, 'maxItems' | 'textLimit' | 'maxGuides'>> & Pick<ContextOptions, 'reasonLimit' | 'maxFiles' | 'maxActions'>> = [
   ...[100, 50, 25, 12, 6, 3, 1, 0].map((maxItems) => ({ maxItems, textLimit: TEXT_LIMIT, maxGuides: 30 })),
   { maxItems: 0, textLimit: 2000, maxGuides: 30 },
   { maxItems: 0, textLimit: 2000, maxGuides: 10 },
@@ -512,6 +516,9 @@ export const CONTEXT_STEPS: ReadonlyArray<{ maxItems: number; textLimit: number;
   { maxItems: 0, textLimit: 1000, maxGuides: 5 },
   { maxItems: 0, textLimit: SNIPPET_LIMIT, maxGuides: 5 },
   { maxItems: 0, textLimit: SNIPPET_LIMIT, maxGuides: 0 },
+  // 끝에 적는 "내가 할 수 있는 것"까지 잘리지 않게, 마지막에는 사유와 그림 이름과 요청마다의 동작도 줄인다.
+  { maxItems: 0, textLimit: SNIPPET_LIMIT, maxGuides: 0, reasonLimit: SNIPPET_LIMIT, maxFiles: 5, maxActions: 12 },
+  { maxItems: 0, textLimit: 100, maxGuides: 0, reasonLimit: 100, maxFiles: 0, maxActions: 12 },
 ];
 
 /** 이어진 업무와 요청을 한 묶음에 싣는 가장 많은 건수. */
@@ -553,7 +560,9 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const limitOf = (field: LongField) => (options.full === field ? Number.MAX_SAFE_INTEGER : focused ? SNIPPET_LIMIT : (options.textLimit ?? TEXT_LIMIT));
   const long: Record<LongField, Quoted> = { goal: quote(task.goal, limitOf('goal')), criteria: quote(task.criteria, limitOf('criteria')), result: quote(task.result, limitOf('result')) };
   const show = (part: 'history' | 'requests' | 'links') => !focused && options.include.has(part);
-  const actions = actionsOf(task, options.myId);
+  const allActions = actionsOf(task, options.myId);
+  const actions = allActions.slice(0, options.maxActions);
+  const reasonLimit = options.reasonLimit ?? TEXT_LIMIT;
 
   const cap = options.maxItems ?? Number.MAX_SAFE_INTEGER;
   const linkCap = Math.min(LIST_LIMIT, cap);
@@ -561,7 +570,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const answered = task.changeRequests.filter((r) => r.state !== 'open').slice(0, Math.min(ANSWERED_REQUESTS, cap));
   const requests = show('requests') ? [...open, ...answered] : [];
   const history = task.history.slice(0, cap);
-  const files = task.files.slice(0, LIST_LIMIT);
+  const files = task.files.slice(0, options.maxFiles ?? LIST_LIMIT);
   // 답변은 AI가 이어서 일하는 데 필요하므로 include와 상관없이 싣는다. 한 칸에 집중할 때만 뺀다.
   const allDecisions = task.decisions ?? [];
   const decisions = focused ? [] : allDecisions.slice(0, Math.min(LIST_LIMIT, cap));
@@ -579,7 +588,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     version: task.version,
     title: quote(task.title, SNIPPET_LIMIT),
     status: task.status,
-    status_reason: task.statusReason === null ? null : quote(task.statusReason),
+    status_reason: task.statusReason === null ? null : quote(task.statusReason, reasonLimit),
     step: stepOf(task),
     steps: task.steps.map((step, index) => ({ position: index + 1, key: step.key, label: step.label, shape: step.shape })),
     owner: personData(task.owner),
@@ -593,9 +602,11 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     goal: long.goal,
     criteria: long.criteria,
     result: long.result,
-    hold: task.hold === null ? null : { reason: quote(task.hold.reason), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
+    hold: task.hold === null ? null : { reason: quote(task.hold.reason, reasonLimit), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
     files: files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
+    files_omitted: task.files.length - files.length,
     actions,
+    actions_omitted: allActions.length - actions.length,
     ...(guided === null ? {} : guided.data),
   };
   if (!focused) {
@@ -663,16 +674,16 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     ...(guided === null ? [] : guided.rules),
     `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,
     `제목: ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
-    `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason))})`} | 지금 단계: ${stepText(task)} | 흐름: ${task.steps.map((s) => `${s.label}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
+    `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason, reasonLimit))})`} | 지금 단계: ${stepText(task)} | 흐름: ${task.steps.map((s) => `${s.label}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
-  if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);
+  if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason, reasonLimit))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);
   for (const field of ['goal', 'criteria', 'result'] as const) {
     lines.push(`${FIELD_LABEL[field]}: ${long[field].text === '' ? '(비어 있음)' : fence.wrap(long[field])}`);
     if (long[field].truncated === true && !focused) lines.push(`  전체를 보려면 full=${field}로 다시 호출하세요.`);
   }
-  if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장: ${files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`);
+  if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장${files.length === 0 ? '' : `: ${files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`}${files.length < task.files.length ? ` (이름 ${task.files.length - files.length}개를 싣지 않음)` : ''}`);
   if (decisions.length > 0) {
     lines.push(`결정 요청 ${decisionTotal}건${decisions.length < decisionTotal ? ` 가운데 ${decisions.length}건` : ''}(끝나지 않은 것과 최근 것부터).`);
     if (decisions.some((item) => item.answer !== null && isMine(item))) lines.push(ANSWER_NOTICE);
@@ -716,7 +727,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   if (focused && guides !== undefined && guides.rules.length + guides.common.length + guides.decisions.total > 0) {
     lines.push(`작업 규칙 ${guides.rules.length}건, 공통 규칙 ${guides.common.length}건, 결정 기록 ${guides.decisions.total}건도 싣지 않았습니다. 아직 읽지 않았으면 full 없이 다시 호출해 먼저 읽으세요.`);
   }
-  lines.push(actions.length === 0 ? '내가 할 수 있는 것: 없음(읽기만).' : `내가 할 수 있는 것: ${actions.map((a) => `${a.tool}(${a.why})`).join(', ')}`);
+  lines.push(actions.length === 0 ? '내가 할 수 있는 것: 없음(읽기만).' : `내가 할 수 있는 것: ${actions.map((a) => `${a.tool}(${a.why})`).join(', ')}${actions.length < allActions.length ? `. 자리가 모자라 ${allActions.length - actions.length}개를 싣지 않았습니다` : ''}`);
   return { text: lines.join('\n'), data };
 }
 

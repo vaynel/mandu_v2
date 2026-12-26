@@ -51,6 +51,7 @@ const REASONS: Record<string, string> = {
   'document.request_not_needed': '승인 없이 직접 할 수 있는 일입니다. 새 참고 문서는 mandu_create_document, AI가 쓴 참고 문서의 수정은 mandu_update_document를 쓰세요.',
   'document.request_closed': '이미 승인됐거나 반려됐거나 거둔 요청입니다. mandu_list_waiting으로 답을 확인하세요.',
   'document.request_too_many': '승인을 기다리는 문서 변경 요청이 이미 5건입니다. 더 올리지 말고 답을 기다리거나 필요 없는 요청을 거두세요.',
+  'document.hidden_characters': '화면에 보이지 않는 문자가 있어 저장할 수 없습니다. 글을 다시 적으세요.',
   'document.retired': '폐지한 문서라 바꿀 수 없습니다. 필요하면 사용자에게 복원을 요청하세요.',
   'document.no_changes': '바뀐 내용이 없어 저장하지 않았습니다. 같은 값을 다시 보내지 마세요.',
   'document.kind_invalid': '문서의 종류나 동작이 맞지 않습니다. 인수를 확인하세요.',
