@@ -322,3 +322,84 @@ test('반려는 사유를 적어야 하고 보내지 못해도 사유가 남으�
   await Promise.all([context.close(), member.context.close()]);
   await t.dispose();
 });
+
+test('고치는 동안 문서가 폐지되거나 권한을 잃거나, 반려 사유를 적는 동안 요청이 처리돼도 적던 글은 남고 저장만 막힌다', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const t = await seed();
+  await owner.query("update mandu.memberships set role = 'admin' where project_id = $1 and user_id = $2", [t.project.id, t.carol.user.id]);
+  const { page, context } = await open(browser, t.carol, PHONE);
+  const field = page.getByLabel('내용', { exact: true });
+  const save = page.getByRole('group', { name: '문서' }).getByRole('button');
+  const edit = async (title: string) => {
+    const doc = await t.add('rule', title, '처음 내용');
+    await page.goto(`/projects/${t.project.publicId}/wiki/${doc.id}/edit`);
+    await field.fill('적던 글');
+    return doc;
+  };
+  const kept = async (note: string) => {
+    await save.click();
+    await expect(page.getByRole('alert')).toContainText(note);
+    await expect(field).toHaveValue('적던 글');
+    await expect(save).toBeDisabled();
+  };
+  const retired = await edit('폐지될 규칙');
+  expect((await write(t.lead.api, `/api/v1/documents/${retired.id}/retire`, {}, { expectedVersion: 1 })).status()).toBe(200);
+  await kept('폐지되어 저장할 수 없습니다');
+  await fits(page);
+  await shots(page, '3-edit-retired');
+
+  // 반려 사유를 적는 동안 다른 사람이 승인하면 창과 글이 남는다.
+  const rule = await t.add('rule', '규칙', '내용');
+  const asked = await t.ai.api.post(`/worker/v1/documents/${rule.id}/requests`, { data: { update: { operationId: randomUUID(), expectedVersion: 1 }, params: { action: 'edit', body: '내용\u00a0', title: '규\u00a0칙', reason: '사유' } } });
+  const { requestId } = await asked.json();
+  await page.goto(`/document-requests/${requestId}`);
+  await page.getByRole('button', { name: '반려' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('반려 사유').fill('적던 사유');
+  expect((await write(t.lead.api, `/api/v1/document-requests/${requestId}/approve`)).status()).toBe(200);
+  await dialog.getByRole('button', { name: '반려' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('이미 처리됐거나');
+  await expect(dialog.getByLabel('반려 사유')).toHaveValue('적던 사유');
+
+  // 팀원으로 바뀌거나 프로젝트에서 빠져도 같다.
+  await edit('역할이 바뀔 규칙');
+  await owner.query("update mandu.memberships set role = 'member' where project_id = $1 and user_id = $2", [t.project.id, t.carol.user.id]);
+  await kept('권한이 없어졌습니다');
+  await owner.query("update mandu.memberships set role = 'admin' where project_id = $1 and user_id = $2", [t.project.id, t.carol.user.id]);
+  await edit('구성원에서 빠질 규칙');
+  await owner.query("update mandu.memberships set state = 'removed' where project_id = $1 and user_id = $2", [t.project.id, t.carol.user.id]);
+  await kept('권한이 없어졌습니다');
+  await context.close();
+  await t.dispose();
+});
+
+test('눈에 같아 보이는 변경은 글로 알리고, 적는 동안 보이지 않는 문자가 빠지며, 예전에 저장된 질문으로도 결정 기록에 등록된다', async ({ browser }) => {
+  const t = await seed();
+  const rule = await t.add('rule', '규칙', '첫 줄\n둘째 줄');
+  const asked = await t.ai.api.post(`/worker/v1/documents/${rule.id}/requests`, { data: { update: { operationId: randomUUID(), expectedVersion: 1 }, params: { action: 'edit', body: '첫 줄\n둘째\u00a0줄', reason: '사유' } } });
+  const { requestId } = await asked.json();
+  const { page, context } = await open(browser, t.lead, PHONE);
+  await page.goto(`/document-requests/${requestId}`);
+  await expect(page.getByRole('note').filter({ hasText: '눈에는 같아 보이지만' })).toContainText('2번째 줄');
+  await shots(page, '4-request-look');
+  await page.goto(`/projects/${t.project.publicId}/wiki/new`);
+  await page.getByLabel('제목').fill('규칙\u202e 이름');
+  await expect(page.getByLabel('제목')).toHaveValue('규칙 이름');
+
+  // 024만 있던 때에 저장된 요청처럼, 질문과 선택지에 방향을 바꾸는 문자를 직접 넣는다.
+  const task = await (await write(t.ai.api, `/worker/v1/projects/${t.project.publicId}/tasks`, { title: '업무', ownerId: t.ai.user.publicId })).json();
+  const { rows } = await owner.query<{ public_id: string }>(
+    `insert into mandu.decision_requests (task_id, requested_by, question, background, options, recommended, recommend_reason, blocking)
+     select k.id, $2, $3, '배경', $4, 1, '사유', false from mandu.tasks k where k.public_id = $1 returning public_id`,
+    [task.task.id, t.ai.user.id, '\u2067\u2066주기를\u2069 \u2066정할까요\u2069\u2069', JSON.stringify(['\u2067\u2066180일\u2069\u2069', '90일'].map((name) => ({ name, impact: '영향', reversible: true })))],
+  );
+  await page.goto(`/decisions/${rows[0]!.public_id}`);
+  await page.getByRole('radio').first().check();
+  await page.getByRole('checkbox', { name: /프로젝트 결정 기록에 등록/ }).check();
+  await expect(page.getByLabel('제목')).toHaveValue('주기를 정할까요');
+  await expect(page.getByLabel('결정 내용')).toHaveValue('결정: 180일');
+  await page.getByRole('group', { name: '결정', exact: true }).getByRole('button', { name: /결정$/ }).click();
+  await expect(page.getByRole('status')).toContainText('결정 기록에 등록했습니다');
+  await context.close();
+  await t.dispose();
+});

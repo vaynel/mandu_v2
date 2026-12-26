@@ -7,6 +7,7 @@ import { useI18n } from '../lib/i18n.js';
 import { useKeptLoad } from '../lib/load.js';
 import { usePersonName } from '../lib/people.js';
 import { onLinkClick } from '../lib/router.js';
+import { stripHidden } from '../lib/visible.js';
 import { ActionBar } from '../ui/ActionBar.js';
 import { Button } from '../ui/Button.js';
 import { Remark } from '../ui/Changes.js';
@@ -138,7 +139,7 @@ function Shown({ request, reload, keep }: { request: DocumentRequestDetail; relo
           {buttons}
         </div>
       )}
-      {rejecting && request.canDecide ? (
+      {rejecting ? (
         <Dialog
           open
           title={t('wiki.reject.title')}
@@ -146,14 +147,15 @@ function Shown({ request, reload, keep }: { request: DocumentRequestDetail; relo
           actions={
             <>
               <Button onClick={() => setRejecting(false)}>{t('confirm.cancel')}</Button>
-              <Button variant="primary" disabled={busy || note.trim() === ''} onClick={() => void decide(false)}>
+              <Button variant="primary" disabled={busy || !request.canDecide || note.trim() === ''} onClick={() => void decide(false)}>
                 {t('wiki.request.reject')}
               </Button>
             </>
           }
         >
+          {request.canDecide ? null : <Note tone="stop">{t('wiki.reject.closed')}</Note>}
           <Field label={t('wiki.request.note.label')} htmlFor={noteId} hint={t('wiki.reject.hint')}>
-            <Textarea id={noteId} value={note} maxLength={1000} autoFocus disabled={busy} onChange={(event) => setNote(event.target.value)} />
+            <Textarea id={noteId} value={note} maxLength={1000} autoFocus disabled={busy} onChange={(event) => setNote(stripHidden(event.target.value))} />
           </Field>
         </Dialog>
       ) : null}

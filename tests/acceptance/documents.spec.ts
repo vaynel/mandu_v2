@@ -4,6 +4,7 @@ import { createPool, type Pool, setAgentManager, withScope } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
 import { addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, projectDetail, write } from './http.js';
+import { stripHidden } from '../../apps/web/src/lib/visible.js';
 
 /* 프로젝트 문서(작업 규칙, 결정 기록, 참고 문서)와 공통 규칙, AI의 변경 요청.
    - 소유자와 팀장이 등록하고 고치고 폐지한다. 팀원과 AI는 하지 못한다. 공통 규칙은 본인만 읽고 바꾼다.
@@ -479,4 +480,60 @@ test('보이지 않는 문자는 저장되지 않고, 결정 기록이 많으면
   expect([decisions.total, decisions.items.length, decisions.items[0]!.title]).toEqual([30, 10, '결정 1']);
   const page = await (await t.ai.worker.get(`/worker/v1/projects/${t.project.publicId}/documents?kind=decision&limit=10&offset=25`)).json();
   expect([page.total, page.documents.length]).toEqual([30, 5]);
+});
+
+test('결정 요청과 AI가 정한 사항의 보이지 않는 문자는 저장되지 않고, 사람이 보낸 글에 있으면 조용히 빼지 않고 거절한다', async () => {
+  const t = await team();
+  const mine = await agent('팀장의 AI', t.bob.user.id);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, mine.user.id]);
+  const isolate = (text: string) => `\u2067${text.split(' ').map((word) => `\u2066${word}\u2069`).join(' ')}\u2069\u202e`;
+  const hidden = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f]/;
+
+  // 질문, 배경, 선택지, 권장 사유, 설명, 정한 사항과 그 이력에 남지 않는다.
+  const task = await body<{ id: string; version: number }>(await post(mine, `/projects/${t.project.publicId}/tasks`, { title: '업무', ownerId: mine.user.publicId }), 'task', 201);
+  await body(await patchAs(mine.worker, `/worker/v1/tasks/${task.id}`, { status: 'active' }, task.version), 'task');
+  const dirty = { ...QUESTION, question: isolate(QUESTION.question), background: isolate('배경 글'), recommendReason: isolate('사유 글'), options: QUESTION.options.map((o) => ({ ...o, name: isolate(o.name), impact: isolate(o.impact) })) };
+  const id = await body<string>(await post(mine, `/tasks/${task.id}/decision-requests`, dirty), 'decisionId', 201);
+  const path = `/api/v1/decision-requests/${id}`;
+  expect((await write(t.bob.context, `${path}/clarify`, {}, { expectedVersion: 1 })).status()).toBe(200);
+  expect((await post(mine, `/decision-requests/${id}/explain`, { text: isolate('설명 글') })).status()).toBe(200);
+  expect((await post(mine, `/tasks/${task.id}/agent-decisions`, { content: isolate('정한 내용'), reason: isolate('정한 사유') })).status()).toBe(201);
+  expect(await body(await t.bob.context.get(path), 'decision')).toMatchObject({ question: QUESTION.question, options: QUESTION.options, notes: [{ kind: 'ask' }, { body: '설명 글' }] });
+  expect(JSON.stringify(await body(await t.bob.context.get(`/api/v1/tasks/${task.id}`), 'task'))).not.toMatch(hidden);
+
+  // 답변과 함께 등록할 글에 있으면 답변까지 거절한다. 예전에 저장된 질문을 그대로 옮긴 경우도 같다.
+  const send = (record: Record<string, string>) => write(t.bob.context, `${path}/answer`, { option: 1, record }, { expectedVersion: 3 });
+  expect(await reasonOf(await send({ title: isolate('재연결 주기'), body: '180일' }))).toBe('document.hidden_characters');
+  expect(await reasonOf(await send({ title: '재연결 주기', body: isolate('허용 금지') }))).toBe('document.hidden_characters');
+  expect(await body(await t.bob.context.get(path), 'decision')).toMatchObject({ state: 'open' });
+  expect((await send({ title: '재연결 주기', body: ' 결정: 180일\r\n👨‍👩‍👧 ❤️ ' })).status()).toBe(200);
+  expect((await list(t.lead, t.project)).decision.items).toMatchObject([{ title: '재연결 주기' }]);
+
+  // 사람이 직접 등록하고 고치는 글, 공통 규칙, 반려 사유도 같다.
+  expect(await reasonOf(await add(t.lead, t.project, 'rule', '규칙', isolate('허용 금지')))).toBe('document.hidden_characters');
+  expect(await reasonOf(await addCommon(t.lead, isolate('규칙 이름')))).toBe('document.hidden_characters');
+  const rule = await added(t.lead, t.project, 'rule', '규칙');
+  expect(await reasonOf(await edit(t.lead, rule, '규칙', isolate('허용 금지')))).toBe('document.hidden_characters');
+  const asked = await requested(await askEdit(t.ai, rule, isolate('바꿀 내용')));
+  expect(await reasonOf(await decide(t.lead, asked, 'reject', isolate('반려 사유')))).toBe('document.hidden_characters');
+  // AI의 요청은 뺀 글을 사람이 보고, 본 글이 그대로 적용된다.
+  const seen = await body<{ proposed: { body: string } }>(await t.lead.context.get(`/api/v1/document-requests/${asked}`), 'request');
+  expect(seen.proposed.body).toBe('바꿀 내용');
+  expect((await decide(t.lead, asked, 'approve')).status()).toBe(200);
+  expect((await read(t.lead, rule.id)).body).toBe(seen.proposed.body);
+});
+
+test('화면이 빼는 보이지 않는 문자는 서버가 빼는 것과 같다', async () => {
+  // 글자와 그림 글자가 있는 영역(U+1에서 U+1FFFF)과 꼬리표 문자(U+E0000대)의 문자마다, 글자 뒤와 그림 글자 뒤에 놓아 본다.
+  const { rows } = await owner.query<{ code: number; plain: boolean; emoji: boolean }>(
+    `select n as code, mandu_private.strip_hidden('가' || chr(n) || '나') <> '가' || chr(n) || '나' as plain, mandu_private.strip_hidden('😀' || chr(n) || '나') <> '😀' || chr(n) || '나' as emoji
+     from (select generate_series(1, 131071) n union all select generate_series(917504, 921599)) codes where n not between 55296 and 57343 and n <> 13`,
+  );
+  const wrong = rows.filter(({ code, plain, emoji }) => {
+    const letter = String.fromCodePoint(code);
+    return (stripHidden(`가${letter}나`) !== `가${letter}나`) !== plain || (stripHidden(`😀${letter}나`) !== `😀${letter}나`) !== emoji;
+  });
+  expect(wrong).toEqual([]);
+  const samples = ['👨‍👩‍👧 ❤️‍🔥 1️⃣ ™️', '가\ufe0f\u200d나', '😀\u200d\u200d끝', 'a\r\nb\rc', '😀\u200b\u200d나'];
+  for (const text of samples) expect((await owner.query('select mandu_private.strip_hidden($1) as text', [text])).rows[0].text, JSON.stringify(text)).toBe(stripHidden(text));
 });

@@ -4,6 +4,7 @@ import { api, ApiError, type DocumentContent, type DocumentDetail, type Document
 import { useI18n } from '../lib/i18n.js';
 import { useKeptLoad, useLoad } from '../lib/load.js';
 import { navigate, onLinkClick } from '../lib/router.js';
+import { stripHidden } from '../lib/visible.js';
 import { ActionBar } from '../ui/ActionBar.js';
 import { Button } from '../ui/Button.js';
 import { Field } from '../ui/Field.js';
@@ -37,12 +38,16 @@ export function NewDocument({ projectId }: { projectId: string | null }) {
 export function EditDocument({ projectId, id }: { projectId: string | null; id: string }) {
   const { t } = useI18n();
   const { data, result, reload } = useKeptLoad(() => api.document(id), id);
+  // 한 번 고치기 시작했으면 그사이 폐지되거나 권한을 잃어도 폼을 치우지 않는다. 적던 글을 남기고 저장만 막는다.
+  const [started, setStarted] = useState<string | null>(null);
+  const editable = data !== null && data.canManage && !data.retired;
+  if (editable && started !== id) setStarted(id);
   return (
     <>
       <BackToDocuments projectId={projectId} />
       {data === null ? (
         result.state === 'ready' ? null : <LoadState result={result} retry={() => void reload()} />
-      ) : data.canManage && !data.retired ? (
+      ) : editable || started === id ? (
         <Form key={id} projectId={projectId} document={data} reload={reload} />
       ) : (
         <Note>{t(data.retired ? 'wiki.retired.note' : 'wiki.readOnly')}</Note>
@@ -61,10 +66,13 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
   const [body, setBody] = useState(document?.body ?? '');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  // 저장이 권한 때문에 거절됐는지. 프로젝트에서 빠지면 문서를 다시 읽을 수도 없어 거절로만 안다.
+  const [refused, setRefused] = useState(false);
+  const blocked = document?.retired === true ? 'retired' : refused || document?.canManage === false ? 'lost' : null;
   // 고치기 시작할 때 읽은 문서. 그사이 바뀌었으면 무엇이 바뀌었는지 보이고, 사용자가 보고 다시 저장할 때 새 버전으로 보낸다.
   const [base, setBase] = useState<(DocumentContent & { version: number }) | null>(document);
   const [conflict, setConflict] = useState(false);
-  const moved = conflict && document !== null && base !== null && document.version !== base.version;
+  const moved = blocked === null && conflict && document !== null && base !== null && document.version !== base.version;
 
   // 규칙 전체의 합계. 읽지 못해도 적을 수 있고, 한도는 서버가 다시 확인한다.
   const { result: usage } = useLoad(async () => (projectId === null ? api.commonRules() : api.documents(projectId)), projectId ?? 'common');
@@ -73,7 +81,7 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
   const total = (kind === 'rule' || kind === 'common') && usage.state === 'ready' ? { used: usage.data.used - own + size, limit: usage.data.limit } : kind === 'decision' ? { used: size, limit: DECISION_MAX } : null;
   const over = (total !== null && total.used > total.limit) || lengthOf(body) > BODY_MAX;
   const titleOver = lengthOf(title) > TITLE_MAX;
-  const ready = title.trim() !== '' && body.trim() !== '' && !over && !titleOver;
+  const ready = title.trim() !== '' && body.trim() !== '' && blocked === null && !over && !titleOver;
 
   async function save() {
     setBusy(true);
@@ -87,11 +95,12 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
       return;
     } catch (error) {
       // 적던 글은 그대로 둔다. 그사이 바뀌었으면 새 내용을 읽어 와 아래에 보인다.
-      if (error instanceof ApiError && error.code === 'version_conflict' && reload !== null && document !== null) {
+      if (error instanceof ApiError && (error.code === 'version_conflict' || error.code === 'forbidden' || error.message === 'document.retired') && reload !== null && document !== null) {
         if (moved) setBase(document);
         setConflict(true);
         await reload();
       }
+      if (error instanceof ApiError && error.code === 'forbidden') setRefused(true);
       toast(errorText(error));
     }
     setBusy(false);
@@ -114,6 +123,7 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
   return (
     <>
       <PageHead title={t(document !== null ? 'wiki.edit.title' : projectId === null ? 'wiki.new.common' : 'wiki.add')} />
+      {blocked === null ? null : <Note tone="stop">{t(`wiki.blocked.${blocked}`)}</Note>}
       {moved ? (
         <Panel id="document-moved" title={t('wiki.moved.title')}>
           <div className="flex flex-col gap-4">
@@ -136,14 +146,14 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
             </Field>
           ) : null}
           <Field label={t('wiki.field.title')} htmlFor={ids.title} error={titleOver ? t('reason.document.title_too_long') : null}>
-            <Input id={ids.title} value={title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setTitle(event.target.value)} />
+            <Input id={ids.title} value={title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setTitle(stripHidden(event.target.value))} />
           </Field>
           <Field label={t('wiki.field.body')} htmlFor={ids.body} hint={over ? null : sizeText} error={over ? (sizeText === null ? t('reason.document.body_too_long') : `${sizeText}. ${t('wiki.size.over')}`) : null}>
-            <Textarea id={ids.body} rows={12} value={body} disabled={busy} aria-invalid={over || undefined} onChange={(event) => setBody(event.target.value)} />
+            <Textarea id={ids.body} rows={12} value={body} disabled={busy} aria-invalid={over || undefined} onChange={(event) => setBody(stripHidden(event.target.value))} />
           </Field>
           {document === null ? null : (
             <Field label={t('wiki.field.reason')} htmlFor={ids.reason} hint={t('wiki.field.reason.hint')}>
-              <Input id={ids.reason} value={reason} maxLength={1000} disabled={busy} autoComplete="off" onChange={(event) => setReason(event.target.value)} />
+              <Input id={ids.reason} value={reason} maxLength={1000} disabled={busy} autoComplete="off" onChange={(event) => setReason(stripHidden(event.target.value))} />
             </Field>
           )}
         </div>

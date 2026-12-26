@@ -486,7 +486,8 @@ test('리뷰 중 열에 있어도 작업 단계(문서화)이면 요청할 수 �
   for (const name of ['180\u200b일', '180일\ufeff', '180\u2060일', '180일'.normalize('NFD')]) {
     expect(await reasonOf(await post(t.ai, path, { ...QUESTION, options: [first, { ...second, name }] })), JSON.stringify(name)).toBe('decision.options_invalid');
   }
-  expect(await reasonOf(await post(t.ai, path, { ...QUESTION, options: [first, { ...second, name: '\u200b\u200b' }] }))).toBe('decision.options_invalid');
+  // 보이지 않는 문자는 저장하기 전에 빠지므로, 그것만 있는 이름은 빈 글이다.
+  expect(await reasonOf(await post(t.ai, path, { ...QUESTION, options: [first, { ...second, name: '\u200b\u200b' }] }))).toBe('decision.text_required');
   const id = await ask(t.ai, task);
   expect(await reasonOf(await patch(t.ai, task, { step: 'next' }))).toBe('task.decision_pending');
   expect((await answer(t.carol.context, id, 1, { option: 1 })).status()).toBe(200);

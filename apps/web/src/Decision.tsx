@@ -9,6 +9,7 @@ import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import { shapeOf, usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
+import { stripHidden } from './lib/visible.js';
 import { decisionTone, stateKey } from './tasks/Decisions.js';
 import { Prose } from './tasks/Prose.js';
 import { ActionBar } from './ui/ActionBar.js';
@@ -97,8 +98,9 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   const answered = option !== null ? option.name : picked === CUSTOM ? custom.trim() : '';
   const wantsRecord = decision.canRecord && recording;
   const record = {
-    title: recordTitle ?? decision.question,
-    body: recordBody ?? (answered === '' ? '' : [t('decision.record.answer', { answer: answered }), ...(comment.trim() === '' ? [] : [t('decision.comment.line', { comment: comment.trim() })])].join('\n')),
+    // 예전에 저장된 질문과 선택지에는 보이지 않는 문자가 있을 수 있다. 보고 고치는 글이 저장되는 글과 같게 미리 채우기 전에 뺀다.
+    title: recordTitle ?? stripHidden(decision.question),
+    body: recordBody ?? (answered === '' ? '' : [t('decision.record.answer', { answer: stripHidden(answered) }), ...(comment.trim() === '' ? [] : [t('decision.comment.line', { comment: comment.trim() })])].join('\n')),
   };
   const recordSize = lengthOf(record.title) + lengthOf(record.body);
   const titleOver = lengthOf(record.title) > TITLE_MAX;
@@ -213,7 +215,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
             <Choice
               value={CUSTOM}
               title={t('decision.custom')}
-              extra={<Textarea value={custom} maxLength={2000} autoFocus aria-label={t('decision.custom')} placeholder={t('decision.custom.placeholder')} onChange={(event) => setCustom(event.target.value)} />}
+              extra={<Textarea value={custom} maxLength={2000} autoFocus aria-label={t('decision.custom')} placeholder={t('decision.custom.placeholder')} onChange={(event) => setCustom(stripHidden(event.target.value))} />}
             >
               <span>{t('decision.custom.hint')}</span>
             </Choice>
@@ -227,7 +229,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
                 {recording ? (
                   <>
                     <Field label={t('wiki.field.title')} htmlFor={ids.recordTitle} error={titleOver ? t('reason.document.title_too_long') : null}>
-                      <Input id={ids.recordTitle} value={record.title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setRecordTitle(event.target.value)} />
+                      <Input id={ids.recordTitle} value={record.title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setRecordTitle(stripHidden(event.target.value))} />
                     </Field>
                     <Field
                       label={t('decision.record.body')}
@@ -235,7 +237,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
                       hint={recordSize > DECISION_MAX ? null : t('wiki.size.decision', { used: recordSize, limit: DECISION_MAX })}
                       error={recordSize > DECISION_MAX ? `${t('wiki.size.decision', { used: recordSize, limit: DECISION_MAX })}. ${t('wiki.size.over')}` : null}
                     >
-                      <Textarea id={ids.recordBody} value={record.body} disabled={busy} aria-invalid={recordSize > DECISION_MAX || undefined} onChange={(event) => setRecordBody(event.target.value)} />
+                      <Textarea id={ids.recordBody} value={record.body} disabled={busy} aria-invalid={recordSize > DECISION_MAX || undefined} onChange={(event) => setRecordBody(stripHidden(event.target.value))} />
                     </Field>
                   </>
                 ) : null}
@@ -243,7 +245,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
             </Card>
           ) : null}
           <Field label={t('decision.comment.optional')} htmlFor={ids.comment} hint={decision.state === 'open' ? t('decision.comment.hint') : null}>
-            <Textarea id={ids.comment} value={comment} maxLength={2000} disabled={busy} placeholder={t('decision.comment.placeholder')} onChange={(event) => setComment(event.target.value)} />
+            <Textarea id={ids.comment} value={comment} maxLength={2000} disabled={busy} placeholder={t('decision.comment.placeholder')} onChange={(event) => setComment(stripHidden(event.target.value))} />
           </Field>
           {narrow ? (
             <ActionBar label={t('decision.bar')}>{buttons}</ActionBar>
