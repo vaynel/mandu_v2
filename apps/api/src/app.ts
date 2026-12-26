@@ -15,6 +15,7 @@ import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
 import { registerDecisionRequestRoutes } from './decisions/requests.js';
 import { registerDecisionRoutes } from './decisions/routes.js';
+import { registerDocumentRoutes } from './documents/routes.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
@@ -56,6 +57,7 @@ const DOCS_CONTENT_SECURITY_POLICY = [
 // 문서에서 API를 묶어 보여 줄 이름. 주소의 앞부분으로 정한다.
 const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/auth\//, '로그인'],
+  [/^\/api\/v1\/(documents|document-requests|common-rules)|\/documents(\/|$)/, '문서'],
   [/^\/api\/v1\/(tasks|change-requests|decisions|decision-requests)|\/tasks(\/|$)/, '업무'],
   [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
@@ -169,7 +171,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
             '/api/v1의 쓰기 요청은 Mandu 화면에서 보낸 것만 받는다(같은 출처). 로그인은 세션 쿠키로 확인한다. /worker/v1은 AI 팀원이 쓰는 주소이고 Authorization 헤더의 AI 팀원 토큰으로만 인증한다. 새 서버를 붙이는 POST /worker/v1/enrollments만 일회용 등록 코드로 인증한다.',
           version: '1',
         },
-        tags: ['로그인', '프로젝트', '초대', '업무', 'AI 팀원의 서버', 'AI 팀원(워커 주소)'].map((name) => ({ name })),
+        tags: ['로그인', '프로젝트', '초대', '업무', '문서', 'AI 팀원의 서버', 'AI 팀원(워커 주소)'].map((name) => ({ name })),
       },
       transform: ({ schema, url }) => {
         const tag = DOC_TAGS.find(([pattern]) => pattern.test(url))?.[1];
@@ -238,6 +240,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);
   registerDecisionRequestRoutes(app, deps);
+  registerDocumentRoutes(app, deps);
   registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
   await registerEnrollmentRoute(app, deps);
