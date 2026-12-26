@@ -13,27 +13,28 @@
 -- ---------------------------------------------------------------------------
 
 -- 답을 기다리는 요청인지. 공통 규칙의 요청은 책임지는 사람이 바뀌면 누구의 처리할 것도 아니다.
-create function mandu_private.document_request_live(r mandu.document_requests) returns boolean
+create function mandu_private.document_request_live(p_state text, p_owner_id bigint, p_agent bigint) returns boolean
 language sql stable
 set search_path = ''
 as $$
-  select r.state = 'open' and (r.owner_id is null or exists (select 1 from mandu.users a where a.id = r.requested_by and a.managed_by = r.owner_id))
+  select p_state = 'open' and (p_owner_id is null or exists (select 1 from mandu.users a where a.id = p_agent and a.managed_by = p_owner_id))
 $$;
 
--- 목록의 한 줄. 내용은 싣지 않는다.
-create function mandu_private.document_summary(d mandu.documents) returns jsonb
+-- 목록의 한 줄. 내용은 싣지 않는다. 행이 아니라 번호를 받는다. 행을 통째로 넘기면 긴 본문까지 풀어 읽어 목록이 느려진다.
+create function mandu_private.document_summary(p_id bigint) returns jsonb
 language sql stable
 set search_path = ''
 as $$
   select jsonb_build_object(
     'id', d.public_id, 'kind', d.kind, 'title', d.title, 'version', d.version, 'retired', d.retired,
     'writtenBy', mandu_private.person(d.written_by), 'approvedBy', mandu_private.person(d.approved_by), 'changedAt', d.changed_at,
-    'openRequests', (select count(*) from mandu.document_requests r where r.document_id = d.id and mandu_private.document_request_live(r)))
+    'openRequests', (select count(*) from mandu.document_requests r where r.document_id = d.id and mandu_private.document_request_live(r.state, r.owner_id, r.requested_by)))
+  from mandu.documents d where d.id = p_id
 $$;
 
 -- 변경 요청의 한 줄. 있는 문서의 요청이면 문서의 지금 제목을, 새 문서의 요청이면 요청한 제목을 싣는다.
 -- stale은 요청한 뒤 원문이 바뀌어 승인할 수 없는지다. mandu.decide_document_request의 조건과 함께 고친다.
-create function mandu_private.document_request_summary(r mandu.document_requests) returns jsonb
+create function mandu_private.document_request_summary(p_id bigint) returns jsonb
 language sql stable
 set search_path = ''
 as $$
@@ -43,8 +44,9 @@ as $$
     'title', case when r.action = 'create' then r.title else d.title end,
     'by', mandu_private.person(r.requested_by), 'at', r.created_at,
     'stale', r.state = 'open' and r.action <> 'create' and d.version is distinct from r.base_version)
-  from (select 1) one
+  from mandu.document_requests r
   left join mandu.documents d on d.id = r.document_id
+  where r.id = p_id
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -63,19 +65,20 @@ begin
   select * into v_project from mandu.projects p where p.public_id = p_project;
   if v_project.id is null or mandu_private.role_of(v_project.id, v_user) is null then perform mandu_private.deny(); end if;
   return (
-    with found as (
-      select d, case when d.retired then 'retired' else d.kind end as part,
+    -- 순서는 번호로만 정하고, 싣기로 한 줄만 다시 읽는다. 내용이 긴 문서가 많아도 본문을 읽지 않는다.
+    with found as materialized (
+      select d.id, case when d.retired then 'retired' else d.kind end as part,
         row_number() over (partition by case when d.retired then 'retired' else d.kind end
           order by case when d.kind = 'rule' and not d.retired then d.id end, d.changed_at desc, d.id desc) as place
       from mandu.documents d where d.project_id = v_project.id
     )
     select jsonb_object_agg(g.part, jsonb_build_object(
       'total', (select count(*) from found f where f.part = g.part),
-      'items', (select coalesce(jsonb_agg(mandu_private.document_summary(f.d) order by f.place), '[]'::jsonb) from found f where f.part = g.part and f.place <= 200)))
+      'items', (select coalesce(jsonb_agg(mandu_private.document_summary(f.id) order by f.place), '[]'::jsonb) from found f where f.part = g.part and f.place <= 200)))
       || jsonb_build_object(
         'requests', (
-          select coalesce(jsonb_agg(mandu_private.document_request_summary(r) order by r.created_at, r.id), '[]'::jsonb)
-          from (select * from mandu.document_requests r where r.project_id = v_project.id and r.state = 'open' order by r.created_at, r.id limit 200) r),
+          select coalesce(jsonb_agg(mandu_private.document_request_summary(r.id) order by r.created_at, r.id), '[]'::jsonb)
+          from (select r.id, r.created_at from mandu.document_requests r where r.project_id = v_project.id and r.state = 'open' order by r.created_at, r.id limit 200) r),
         'canManage', v_project.state = 'active' and mandu_private.can_manage_document(v_project.id, null, v_user),
         'used', mandu_private.rules_used('rule', v_project.id, null, null), 'limit', mandu_private.rules_limit('rule'))
     from (values ('rule'), ('decision'), ('reference'), ('retired')) g (part)
@@ -91,10 +94,10 @@ declare
   v_user bigint := mandu_private.require_user();
 begin
   return jsonb_build_object(
-    'items', (select coalesce(jsonb_agg(mandu_private.document_summary(d) order by d.retired, d.id), '[]'::jsonb) from mandu.documents d where d.owner_id = v_user),
+    'items', (select coalesce(jsonb_agg(mandu_private.document_summary(d.id) order by d.retired, d.id), '[]'::jsonb) from mandu.documents d where d.owner_id = v_user),
     'requests', (
-      select coalesce(jsonb_agg(mandu_private.document_request_summary(r) order by r.created_at, r.id), '[]'::jsonb)
-      from mandu.document_requests r where r.owner_id = v_user and mandu_private.document_request_live(r)),
+      select coalesce(jsonb_agg(mandu_private.document_request_summary(r.id) order by r.created_at, r.id), '[]'::jsonb)
+      from mandu.document_requests r where r.owner_id = v_user and mandu_private.document_request_live(r.state, r.owner_id, r.requested_by)),
     'used', mandu_private.rules_used('common', null, v_user, null), 'limit', mandu_private.rules_limit('common'));
 end $$;
 
@@ -112,7 +115,7 @@ begin
   select * into v_document from mandu.documents d where d.public_id = p_document;
   if v_document.id is null or not mandu_private.can_read_document(v_document.project_id, v_document.owner_id, v_user) then perform mandu_private.deny(); end if;
   v_active := v_document.project_id is null or exists (select 1 from mandu.projects p where p.id = v_document.project_id and p.state = 'active');
-  return mandu_private.document_summary(v_document) || jsonb_build_object(
+  return mandu_private.document_summary(v_document.id) || jsonb_build_object(
     'body', v_document.body, 'change', v_document.change, 'reason', v_document.reason,
     'approvedByManager', v_document.approved_by is not null and v_document.approved_by = (select u.managed_by from mandu.users u where u.id = v_user),
     'project', (select jsonb_build_object('id', p.public_id, 'name', p.name) from mandu.projects p where p.id = v_document.project_id),
@@ -126,8 +129,8 @@ begin
       from (select * from mandu.document_versions v where v.document_id = v_document.id order by v.version desc limit 50) v
     ),
     'requests', (
-      select coalesce(jsonb_agg(mandu_private.document_request_summary(r) order by r.created_at, r.id), '[]'::jsonb)
-      from mandu.document_requests r where r.document_id = v_document.id and mandu_private.document_request_live(r)
+      select coalesce(jsonb_agg(mandu_private.document_request_summary(r.id) order by r.created_at, r.id), '[]'::jsonb)
+      from mandu.document_requests r where r.document_id = v_document.id and mandu_private.document_request_live(r.state, r.owner_id, r.requested_by)
     ),
     'canManage', v_active and mandu_private.can_manage_document(v_document.project_id, v_document.owner_id, v_user),
     -- AI가 직접 고칠 수 있는지. mandu.update_document의 조건과 함께 고친다. 거짓이면 변경 요청으로 한다.
@@ -166,7 +169,7 @@ begin
      or (v_request.owner_id is not null and v_user not in (v_request.owner_id, v_request.requested_by)) then
     perform mandu_private.deny();
   end if;
-  return mandu_private.document_request_summary(v_request) || jsonb_build_object(
+  return mandu_private.document_request_summary(v_request.id) || jsonb_build_object(
     'state', v_request.state, 'reason', v_request.reason,
     'project', (select jsonb_build_object('id', p.public_id, 'name', p.name) from mandu.projects p where p.id = v_request.project_id),
     'proposed', case when v_request.action <> 'retire' then jsonb_build_object('title', v_request.title, 'body', v_request.body) end,
@@ -200,14 +203,15 @@ begin
   if p_kind is not null and p_kind not in ('rule', 'common', 'decision', 'reference') then perform mandu_private.reject('document.kind_invalid'); end if;
   select case when u.kind = 'agent' then u.managed_by else u.id end into v_owner from mandu.users u where u.id = v_user;
   return (
+    -- 순서는 번호로만 정하고, 이 쪽에 싣는 줄만 다시 읽는다.
     with found as materialized (
-      select d, row_number() over (order by array_position(array['rule', 'common', 'decision', 'reference'], d.kind),
+      select d.id, row_number() over (order by array_position(array['rule', 'common', 'decision', 'reference'], d.kind),
         case when d.kind in ('rule', 'common') then d.id end, d.changed_at desc, d.id desc) as place
       from mandu.documents d
       where (d.project_id = v_project_id or d.owner_id = v_owner) and not d.retired and (p_kind is null or d.kind = p_kind)
     )
     select jsonb_build_object('total', (select count(*) from found), 'limit', v_limit, 'offset', v_offset,
-      'items', (select coalesce(jsonb_agg(mandu_private.document_summary(f.d) order by f.place), '[]'::jsonb) from found f where f.place > v_offset and f.place <= v_offset + v_limit))
+      'items', (select coalesce(jsonb_agg(mandu_private.document_summary(f.id) order by f.place), '[]'::jsonb) from found f where f.place > v_offset and f.place <= v_offset + v_limit))
   );
 end $$;
 
@@ -229,12 +233,15 @@ begin
   if v_project_id is null or mandu_private.role_of(v_project_id, v_user) is null then perform mandu_private.deny(); end if;
   select case when u.kind = 'agent' then u.managed_by else u.id end into v_owner from mandu.users u where u.id = v_user;
   return (
-    with entries as materialized (
+    -- 결정 기록은 계속 쌓이므로 최근 20건의 번호를 먼저 고른 뒤 그 내용만 읽는다.
+    with latest as materialized (
+      select d.id from mandu.documents d where d.project_id = v_project_id and d.kind = 'decision' and not d.retired order by d.changed_at desc, d.id desc limit 20
+    ), entries as materialized (
       select d.id, d.kind, d.changed_at, length(d.title) + length(d.body) as size, jsonb_build_object(
         'id', d.public_id, 'title', d.title, 'body', d.body, 'version', d.version,
         'approvedBy', mandu_private.person(d.approved_by), 'approvedByManager', d.approved_by = v_owner, 'at', d.changed_at) as item
       from mandu.documents d
-      where not d.retired and ((d.project_id = v_project_id and d.kind in ('rule', 'decision')) or d.owner_id = v_owner)
+      where not d.retired and ((d.project_id = v_project_id and d.kind = 'rule') or d.owner_id = v_owner or d.id in (select l.id from latest l))
     ), recent as (
       select e.*, row_number() over w as place, sum(e.size) over w as filled
       from entries e where e.kind = 'decision'
@@ -243,13 +250,13 @@ begin
     select jsonb_build_object(
       'rules', (select coalesce(jsonb_agg(e.item order by e.id), '[]'::jsonb) from entries e where e.kind = 'rule'),
       'common', (select coalesce(jsonb_agg(e.item order by e.id), '[]'::jsonb) from entries e where e.kind = 'common'),
-      'decisions', jsonb_build_object('total', (select count(*) from recent),
-        'items', (select coalesce(jsonb_agg(r.item order by r.place), '[]'::jsonb) from recent r where r.place <= 20 and r.filled <= 4000)),
+      'decisions', jsonb_build_object('total', (select count(*) from mandu.documents d where d.project_id = v_project_id and d.kind = 'decision' and not d.retired),
+        'items', (select coalesce(jsonb_agg(r.item order by r.place), '[]'::jsonb) from recent r where r.filled <= 4000)),
       'references', jsonb_build_object(
         'total', (select count(*) from mandu.documents d where d.project_id = v_project_id and d.kind = 'reference' and not d.retired),
         'items', (
           select coalesce(jsonb_agg(jsonb_build_object('id', d.public_id, 'title', d.title, 'byAgent', d.approved_by is null, 'at', d.changed_at) order by d.changed_at desc, d.id desc), '[]'::jsonb)
-          from (select * from mandu.documents d where d.project_id = v_project_id and d.kind = 'reference' and not d.retired order by d.changed_at desc, d.id desc limit 30) d)))
+          from (select d.id, d.public_id, d.title, d.approved_by, d.changed_at from mandu.documents d where d.project_id = v_project_id and d.kind = 'reference' and not d.retired order by d.changed_at desc, d.id desc limit 30) d)))
   );
 end $$;
 
@@ -393,7 +400,7 @@ begin
       left join mandu.task_change_requests r on f.kind in ('request', 'sent') and r.id = f.request_id
       where f.kind <> 'document' and f.place <= v_limit
       union all
-      select f.kind, f.place, mandu_private.document_request_summary(r) || jsonb_build_object(
+      select f.kind, f.place, mandu_private.document_request_summary(r.id) || jsonb_build_object(
         'project', (select jsonb_build_object('id', p.public_id, 'name', p.name) from mandu.projects p where p.id = r.project_id))
       from found f
       join mandu.document_requests r on r.id = f.request_id
@@ -517,11 +524,11 @@ begin
     )
     select jsonb_build_object(
       'documentAsked', jsonb_build_object('total', (select count(*) from documents d where d.open),
-        'items', (select coalesce(jsonb_agg(mandu_private.document_request_summary(r) order by q.since, q.id), '[]'::jsonb)
+        'items', (select coalesce(jsonb_agg(mandu_private.document_request_summary(r.id) order by q.since, q.id), '[]'::jsonb)
           from (select * from documents d where d.open order by d.since, d.id limit v_limit) q
           join mandu.document_requests r on r.id = q.id)),
       'documentAnswered', jsonb_build_object('total', (select count(*) from documents d where not d.open),
-        'items', (select coalesce(jsonb_agg(mandu_private.document_request_summary(r) || jsonb_build_object(
+        'items', (select coalesce(jsonb_agg(mandu_private.document_request_summary(r.id) || jsonb_build_object(
             'state', r.state, 'decidedBy', mandu_private.person(r.decided_by), 'note', r.decision_note, 'decidedAt', r.closed_at) order by q.since desc, q.id desc), '[]'::jsonb)
           from (select * from documents d where not d.open order by d.since desc, d.id desc limit v_limit) q
           join mandu.document_requests r on r.id = q.id)),

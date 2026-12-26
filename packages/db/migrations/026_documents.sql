@@ -16,7 +16,8 @@
 -- 5. 한도. 작업 규칙은 프로젝트마다 20건, 합계 8,000자. 공통 규칙은 사람마다 10건, 합계 4,000자. 결정 기록은 한 건에 제목과 내용을 더해 500자.
 --    참고 문서는 한 건에 20,000자, 프로젝트마다 200건. 규칙 전체가 도구 결과 하나(25,000자)에 잘리지 않고 들어가는 크기로 정했다.
 --    넘는 등록은 거절한다. 받은 뒤에 자르지 않는다.
--- 6. 보이지 않는 문자는 저장하기 전에 뺀다. 사람이 승인할 때 보지 못한 글이 AI에게 전달되지 않게 한다.
+-- 6. AI가 보낸 글의 보이지 않는 문자는 저장하기 전에 뺀다. 사람이 승인할 때 보지 못한 글이 AI에게 전달되지 않게 한다.
+--    사람이 보낸 글에 있으면 거절한다(화면이 적는 동안 뺀다). 본 글과 저장되는 글이 언제나 같다. 결정 요청과 AI가 정한 사항의 글도 같은 방법으로 뺀다.
 --
 -- 잠금 순서: 문서의 범위(프로젝트나 사람마다 하나인 자문 잠금), 문서 행, 변경 요청 행, AI 계정 행(for share).
 -- 결정 요청에 답하며 결정 기록을 등록할 때는 024의 순서(업무, 결정 요청, AI 계정) 뒤에 새 행을 넣기만 한다. 합계 한도가 없는 종류라 범위를 잠그지 않는다.
@@ -195,14 +196,47 @@ create trigger document_requests_lock_content
 -- 내부 도우미
 -- ---------------------------------------------------------------------------
 
--- 저장할 글. 줄바꿈을 하나로 맞추고, 폭이 없거나 방향을 바꾸거나 화면에 보이지 않는 문자를 뺀다. 그림 글자를 잇는 문자(200D, FE0F)는 남긴다.
-create function mandu_private.visible_text(p_text text) returns text
+-- 줄바꿈을 하나로 맞추고, 폭이 없거나 방향을 바꾸거나 화면에 보이지 않는 문자를 뺀다.
+-- 그림 글자를 잇고 꾸미는 문자(200D, FE0F)는 그림 글자 바로 뒤에서만 남긴다(FE0F는 숫자를 네모에 넣는 20E3 앞에서도 남긴다).
+-- 화면도 같은 목록으로 뺀다(apps/web/src/lib/visible.ts). 함께 고친다. 두 곳이 같은지 인수 시험이 문자마다 대조한다.
+create function mandu_private.strip_hidden(p_text text) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select btrim(regexp_replace(regexp_replace(coalesce(p_text, ''), E'\r\n?', E'\n', 'g'),
-    '[\u0001-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\U000E0000-\U000E0FFF]', '', 'g'), E' \t\n')
+  select regexp_replace(regexp_replace(coalesce(p_text, ''), E'\r\n?', E'\n', 'g'),
+    '[\u0001-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]'
+    || '|(?<![\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23ff\u24c2\u25aa-\u25fe\u2600-\u27bf\u2934\u2935\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001F000-\U0001FAFF]\ufe0f?)\u200d'
+    || '|(?<![\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23ff\u24c2\u25aa-\u25fe\u2600-\u27bf\u2934\u2935\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001F000-\U0001FAFF])\ufe0f(?!\u20e3)', '', 'g')
 $$;
+
+-- 저장할 글. 보이지 않는 문자와 앞뒤의 빈칸을 뺀다.
+create function mandu_private.visible_text(p_text text) returns text
+language sql immutable
+set search_path = ''
+as $$ select btrim(mandu_private.strip_hidden(p_text), E' \t\n') $$;
+
+-- 사람이 화면에서 보고 보낸 글에 보이지 않는 문자가 있으면 거절한다. 조용히 빼면 방향을 바꾸는 문자 때문에 본 글과 저장되는 글의 어순이 달라질 수 있다.
+-- AI가 보낸 글은 저장하기 전에 빼고, 사람은 뺀 뒤의 글을 보고 승인한다.
+create function mandu_private.require_visible(p_text text) returns void
+language plpgsql immutable
+set search_path = ''
+as $$
+begin
+  if mandu_private.strip_hidden(p_text) <> regexp_replace(coalesce(p_text, ''), E'\r\n?', E'\n', 'g') then perform mandu_private.reject('document.hidden_characters'); end if;
+end $$;
+
+-- 결정 요청의 질문, 배경, 선택지와 사유, 설명, AI가 정한 사항, 직접 입력한 답변의 글. 024의 정의에서 보이지 않는 문자를 함께 뺀다.
+create or replace function mandu_private.decision_text(p_text text, p_max int) returns text
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  v_text text := mandu_private.visible_text(p_text);
+begin
+  if v_text = '' then perform mandu_private.reject('decision.text_required'); end if;
+  if length(v_text) > p_max then perform mandu_private.reject('decision.text_too_long'); end if;
+  return v_text;
+end $$;
 
 create function mandu_private.document_title(p_text text) returns text
 language plpgsql immutable
@@ -401,6 +435,7 @@ begin
     if not (mandu_private.can_manage_document(v_project_id, null, v_user) or (v_agent and p_kind = 'reference')) then perform mandu_private.deny(); end if;
     perform mandu_private.require_active_project(v_project_id);
   end if;
+  if not v_agent then perform mandu_private.require_visible(p_title), mandu_private.require_visible(p_body); end if;
   perform mandu_private.lock_document_scope(v_project_id, v_owner);
   return (mandu_private.insert_document(p_kind, v_project_id, v_owner, p_title, p_body, '', v_user, case when not v_agent then v_user end, null, null)).public_id;
 end $$;
@@ -421,6 +456,7 @@ begin
     perform mandu_private.deny();
   end if;
   perform mandu_private.require_document_version(v_document, p_expected_version);
+  if not v_agent then perform mandu_private.require_visible(p_title), mandu_private.require_visible(p_body), mandu_private.require_visible(p_reason); end if;
   return mandu_private.change_document(v_document, 'edit', p_title, p_body, null, mandu_private.document_reason(p_reason, false), v_user, case when not v_agent then v_user end, null);
 end $$;
 
@@ -435,6 +471,7 @@ declare
 begin
   if not mandu_private.can_manage_document(v_document.project_id, v_document.owner_id, v_user) then perform mandu_private.deny(); end if;
   perform mandu_private.require_document_version(v_document, p_expected_version);
+  perform mandu_private.require_visible(p_reason);
   return mandu_private.change_document(v_document, 'retire', null, null, null, mandu_private.document_reason(p_reason, false), v_document.written_by, v_user, null);
 end $$;
 
@@ -590,6 +627,7 @@ begin
   end if;
   if p_approve is null then perform mandu_private.reject('document.kind_invalid'); end if;
   if v_request.state <> 'open' then perform mandu_private.reject('document.request_closed'); end if;
+  perform mandu_private.require_visible(p_note);
   v_note := mandu_private.document_reason(p_note, not p_approve);
 
   if p_approve then
@@ -623,7 +661,7 @@ as $$
 declare
   v_user bigint := mandu_private.require_user();
   v_request mandu.decision_requests := mandu_private.lock_decision_to_answer(p_request, v_user, p_expected_version);
-  v_comment text := nullif(btrim(coalesce(p_comment, ''), E' \t\r\n'), '');
+  v_comment text := nullif(mandu_private.visible_text(p_comment), '');
   v_project_id bigint;
 begin
   if num_nonnulls(p_option, p_text) <> 1 or p_option not between 1 and jsonb_array_length(v_request.options) then
@@ -634,6 +672,8 @@ begin
   if p_record is not null then
     select k.project_id into v_project_id from mandu.tasks k where k.id = v_request.task_id;
     if not mandu_private.can_manage_document(v_project_id, null, v_user) then perform mandu_private.deny(); end if;
+    -- 예전에 저장된 질문을 옮겨 적은 글처럼, 뺐을 때 사람이 본 것과 달라지는 글은 받지 않는다.
+    perform mandu_private.require_visible(p_record ->> 'title'), mandu_private.require_visible(p_record ->> 'body');
   end if;
   update mandu.decision_requests set
     state = 'decided', answer_option = p_option,
@@ -643,6 +683,32 @@ begin
   if p_record is not null then
     perform mandu_private.insert_document('decision', v_project_id, null, p_record ->> 'title', p_record ->> 'body', '', v_user, v_user, null, v_request.id);
   end if;
+end $$;
+
+-- 024의 정의에서 이력에도 저장한 글과 같은 글을 남긴다. 받은 글을 그대로 남기면 보이지 않는 문자가 이력으로 들어간다.
+create or replace function mandu.record_agent_decision(p_task uuid, p_content text, p_reason text) returns uuid
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_user bigint := mandu_private.require_user();
+  v_task mandu.tasks := mandu_private.lock_task(p_task, v_user);
+  v_role text := mandu_private.role_of(v_task.project_id, v_user);
+  v_content text;
+  v_id uuid;
+begin
+  if v_role is distinct from 'agent' or not mandu_private.can_edit_task(v_role, v_task, v_user) then perform mandu_private.deny(); end if;
+  perform mandu_private.require_active_project(v_task.project_id);
+  if v_task.status in ('done', 'canceled') then perform mandu_private.reject('task.move_not_allowed'); end if;
+  if (select count(*) from mandu.agent_decisions d where d.task_id = v_task.id) >= 50 then perform mandu_private.reject('decision.record_too_many'); end if;
+
+  v_content := mandu_private.decision_text(p_content, 500);
+  insert into mandu.agent_decisions (task_id, decided_by, content, reason)
+  values (v_task.id, v_user, v_content, mandu_private.decision_text(p_reason, 1000))
+  returning public_id into v_id;
+  insert into mandu.task_changes (task_id, version, changed_by, changes)
+  values (v_task.id, v_task.version, v_user, jsonb_build_object('agentDecision', jsonb_build_object('from', null, 'to', v_content)));
+  return v_id;
 end $$;
 
 grant execute on function
