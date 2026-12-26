@@ -21,13 +21,14 @@ import {
   type TaskRouteDeps,
   uploadSchema,
 } from '../tasks/routes.js';
+import { documentAnsweredSchema, documentAskedSchema, guidanceOf, guidanceSchema, registerWorkerDocumentRoutes } from './documents.js';
 import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
 
 /* 워커 주소(/worker/v1). AI 팀원이 토큰으로 쓰는 업무 경로다. `mandu mcp`의 도구가 이 경로를 부른다.
    - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
    - 하나만 예외다. 새 서버를 붙이는 등록 경로(POST /worker/v1/enrollments)는 아직 토큰이 없어 일회용 등록 코드로 인증한다.
      이 경로는 토큰 범위 밖의 따로 둔 범위에 혼자 등록한다(registerEnrollmentRoute). 코드를 만드는 경로는 워커 주소에 없다(사람의 세션으로만 만든다).
-   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 결정 요청의 답변, 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
+   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 결정 요청의 답변, 문서 변경 요청의 승인, 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
    - 허용 여부는 /api/v1과 같은 DB 함수가 판단한다. 여기서는 형식을 확인해 넘길 뿐이고 역할을 비교하지 않는다.
    - 사람이 적은 글(제목, 목표, 결과, 요청의 글)은 그대로 준다. 자료임을 표시해 모델에 넘기는 것은 MCP 쪽이 한다. */
 
@@ -169,7 +170,7 @@ const group = (item: object) => ({
 const waitingSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['review', 'request', 'sent', 'submitted', 'answered', 'reviewed', 'asked', 'decided'],
+  required: ['review', 'request', 'sent', 'submitted', 'answered', 'reviewed', 'asked', 'decided', 'documentAsked', 'documentAnswered'],
   properties: {
     // 내 결정함과 같은 세 묶음: 내가 통과시키거나 되돌릴 수 있는 리뷰, 내가 승인할 수 있는 수정 요청, 내가 올려 답을 기다리는 요청.
     review: decisionGroupSchema,
@@ -227,6 +228,9 @@ const waitingSchema = {
       required: ['id', 'project', 'task', 'question', 'answer'],
       properties: { id: { type: 'string' }, project: projectRef, task: taskRef, question: { type: 'string' }, answer: decisionAnswerSchema },
     }),
+    // 내가 올린 문서 변경 요청: 답을 기다리는 것과, 최근 7일에 승인되거나 반려된 것.
+    documentAsked: group(documentAskedSchema),
+    documentAnswered: group(documentAnsweredSchema),
   },
 } as const;
 
@@ -393,20 +397,24 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       },
     );
 
-    // 업무 하나의 맥락: 목표, 완료 조건, 결과, 흐름과 지금 단계, 이어진 업무, 수정 요청, 최근 이력, 붙은 그림, 내가 할 수 있는 것.
+    // 업무 하나의 맥락과, 이 프로젝트에서 지킬 규칙(전체 내용), 결정 기록, 참고 문서의 제목. 규칙만 빠진 응답이 나가지 않게 한 트랜잭션에서 함께 읽는다.
+    // 업무의 것은 목표, 완료 조건, 결과, 흐름과 지금 단계, 이어진 업무, 수정 요청, 최근 이력, 붙은 그림, 내가 할 수 있는 것.
     worker.get(
       '/worker/v1/tasks/:task',
       {
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: wrap('task', detailSchema) },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance'], properties: { task: detailSchema, guidance: guidanceSchema } } },
         },
       },
       async (request) => {
         const { task } = request.params as { task: string };
         const { history } = request.query as { history?: string };
-        return { task: shorten(await read(request, (tx) => detailOf(tx, task)), history === undefined ? HISTORY_DEFAULT : Number(history)) };
+        return read(request, async (tx) => {
+          const detail = await detailOf(tx, task);
+          return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId) };
+        });
       },
     );
 
@@ -421,8 +429,8 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
             Math.min(limit, DECISION_LIMIT),
             limit,
           ]);
-          // 결정 요청에 답하는 묶음은 사람의 것이다. AI 팀원은 책임지는 사람이 될 수 없어 언제나 비어 있으므로 싣지 않는다.
-          const { decision: _decision, ...mine } = rows[0]!.decisions;
+          // 결정 요청에 답하고 문서 변경 요청을 승인하는 묶음은 사람의 것이다. AI 팀원에게는 언제나 비어 있으므로 싣지 않는다.
+          const { decision: _decision, document: _document, ...mine } = rows[0]!.decisions;
           return { ...mine, ...rows[0]!.waiting };
         });
         return { waiting };
@@ -642,6 +650,8 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         return reply.code(outcome.status).send(outcome.body);
       },
     );
+
+    registerWorkerDocumentRoutes(worker, { read, write });
 
     // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).
     await worker.register(async (scope) => {

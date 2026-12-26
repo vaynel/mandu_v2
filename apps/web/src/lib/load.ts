@@ -28,3 +28,19 @@ export function useLoad<T>(load: () => Promise<T>, key: string): { result: Loade
 
   return { result, reload: run };
 }
+
+/**
+ * useLoad와 같지만, 다시 읽지 못해도 앞서 읽은 자료를 그대로 준다. 적던 글이 있는 화면이 읽기 실패로 사라지지 않게 한다.
+ * data가 null이면 아직 한 번도 읽지 못한 것이므로 result로 안내를 보인다. keep은 저장한 뒤 서버가 돌려준 자료를 바로 보이게 한다.
+ */
+export function useKeptLoad<T>(load: () => Promise<T>, key: string): { data: T | null; result: Loaded<T>; reload(): Promise<void>; keep(data: T): void } {
+  const { result, reload } = useLoad(load, key);
+  const [kept, setKept] = useState<{ key: string; data: T } | null>(null);
+  useEffect(() => {
+    if (result.state === 'ready') setKept({ key, data: result.data });
+    // 대상이 바뀐 직후에는 result가 앞 대상의 것이므로, 새로 읽은 결과가 왔을 때만 담는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+  const keep = useCallback((data: T) => setKept({ key, data }), [key]);
+  return { data: kept !== null && kept.key === key ? kept.data : null, result, reload, keep };
+}

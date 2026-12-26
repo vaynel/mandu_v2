@@ -333,7 +333,7 @@ test('구성원이 아닌 프로젝트, 나간 프로젝트와 보관한 프로�
 
   // 어느 프로젝트에도 속하지 않은 사람에게는 아무것도 나오지 않는다.
   const outsider = await person('바깥 사람');
-  expect(await decisions(outsider)).toEqual({ decision: { total: 0, items: [] }, review: { total: 0, items: [] }, request: { total: 0, items: [] }, sent: { total: 0, items: [] } });
+  expect(await decisions(outsider)).toEqual({ decision: { total: 0, items: [] }, document: { total: 0, items: [] }, review: { total: 0, items: [] }, request: { total: 0, items: [] }, sent: { total: 0, items: [] } });
   expect(await count(outsider)).toBe(0);
 
   // 프로젝트에서 내보낸 사람에게는 그 프로젝트의 것이 더는 나오지 않는다. 자기가 올린 요청도 마찬가지다.

@@ -2,6 +2,7 @@ import { type Pool, withScope } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
+import { documentRequestItem, documentRequestSummary } from '../documents/routes.js';
 import { personSchema as person, wrap } from '../projects/routes.js';
 
 /* 내 결정함. 무엇이 내가 처리할 것인지는 DB 함수(mandu.my_decisions)가 업무 상세와 같은 기준으로 판단하고,
@@ -51,11 +52,24 @@ const requestItemSchema = {
   properties: { ...itemSchema.properties, question: { type: 'string' }, recommended: { type: 'string' }, blocking: { type: 'boolean' } },
 } as const;
 
+// 문서 변경 요청의 한 줄. 업무에 속하지 않는다. 공통 규칙의 요청이면 project가 null이다.
+const documentItemSchema = {
+  ...documentRequestItem,
+  required: [...documentRequestItem.required, 'project'],
+  properties: { ...documentRequestSummary, project: nullable(itemSchema.properties.project) },
+} as const;
+
 const decisionsSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['decision', 'review', 'request', 'sent'],
-  properties: { decision: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: requestItemSchema } } }, review: decisionGroupSchema, request: decisionGroupSchema, sent: decisionGroupSchema },
+  required: ['decision', 'document', 'review', 'request', 'sent'],
+  properties: {
+    decision: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: requestItemSchema } } },
+    document: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: documentItemSchema } } },
+    review: decisionGroupSchema,
+    request: decisionGroupSchema,
+    sent: decisionGroupSchema,
+  },
 } as const;
 
 const countSchema = { type: 'object', additionalProperties: false, required: ['count'], properties: { count: { type: 'integer' } } } as const;
@@ -63,7 +77,7 @@ const countSchema = { type: 'object', additionalProperties: false, required: ['c
 export function registerDecisionRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
   const { config, pool } = deps;
 
-  // 내가 답할 AI의 결정 요청, 내가 처리할 리뷰와 수정 요청, 그리고 내가 올려 답을 기다리는 요청. 참여 중인 모든 프로젝트에서 모은다.
+  // 내가 답할 AI의 결정 요청, 내가 승인하거나 반려할 문서 변경 요청, 내가 처리할 리뷰와 수정 요청, 그리고 내가 올려 답을 기다리는 요청. 참여 중인 모든 프로젝트에서 모은다.
   app.get('/api/v1/decisions', { schema: { response: { 200: wrap('decisions', decisionsSchema) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     const decisions = await withScope(pool, { userId: user.id }, async (tx) => {

@@ -10,9 +10,13 @@ export type Block =
   | { kind: 'data'; text: string };
 
 const HEADING = /^\[([^\]\n]{1,60})\]\s*$/;
-const ORDERED = /^\s*\d+[.)]\s+/;
+// 화면이 적은 그대로 보일 수 있는 번호만 목록으로 본다. 앞에 0이 붙었거나 아주 큰 번호는 다른 숫자로 바뀌어 보이므로 문단으로 둔다.
+const ORDERED = /^\s*(?:0|[1-9]\d{0,8})[.)]\s+/;
 const BULLET = /^\s*[-•]\s+/;
-const FENCE = /^\s*```/;
+/** 울타리를 여는 줄. 뒤에 이어 적은 글(자료의 이름)도 자료의 첫 줄로 보인다. 원문의 글자는 하나도 버리지 않는다. */
+const FENCE = /^\s*```([^`]*)$/;
+/** 울타리를 닫는 줄. 백틱만 있어야 한다. 뒤에 글이 있으면 자료의 한 줄이다. */
+const FENCE_END = /^\s*```\s*$/;
 /** 들여 쓰고 칸 사이를 두 칸 이상 띄운 줄은 칸을 맞춘 자료로 본다. */
 const ALIGNED = /^\s{2,}\S.*\S\s{2,}\S/;
 
@@ -23,10 +27,12 @@ export function parseProse(text: string): Block[] {
   const last = () => blocks[blocks.length - 1];
   while (index < lines.length) {
     const line = lines[index]!;
-    if (FENCE.test(line)) {
-      const body: string[] = [];
+    const fence = FENCE.exec(line);
+    if (fence !== null) {
+      const name = fence[1]!.trim();
+      const body: string[] = name === '' ? [] : [name];
       index += 1;
-      while (index < lines.length && !FENCE.test(lines[index]!)) body.push(lines[index++]!);
+      while (index < lines.length && !FENCE_END.test(lines[index]!)) body.push(lines[index++]!);
       index += 1;
       blocks.push({ kind: 'data', text: body.join('\n') });
       continue;

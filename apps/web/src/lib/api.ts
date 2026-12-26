@@ -185,6 +185,10 @@ export interface DecisionRequest {
   /** 답할 사람의 이름. 책임지는 사람이 프로젝트를 떠났으면 null. */
   answerer: string | null;
   canAnswer: boolean;
+  /** 답하면서 프로젝트 결정 기록에 등록할 수 있는지(소유자와 팀장). */
+  canRecord: boolean;
+  /** 답하면서 등록한 결정 기록. */
+  record: { id: string; title: string; retired: boolean } | null;
 }
 
 /** 결정 화면이 읽는 요청. 어느 업무의 것인지를 함께 싣는다. */
@@ -269,9 +273,109 @@ export interface DecisionGroup {
   items: DecisionItem[];
 }
 
+/** 문서의 종류. rule: 작업 규칙, decision: 결정 기록, reference: 참고 문서, common: 내 공통 규칙 */
+export type DocumentKind = 'rule' | 'decision' | 'reference' | 'common';
+
+export interface DocumentContent {
+  title: string;
+  body: string;
+}
+
+export interface DocumentSummary {
+  id: string;
+  kind: DocumentKind;
+  title: string;
+  version: number;
+  retired: boolean;
+  writtenBy: Person | null;
+  /** 이 버전을 직접 쓰거나 승인한 사람. null이면 AI가 승인 없이 쓴 참고 문서다. */
+  approvedBy: Person | null;
+  changedAt: string;
+  /** 답을 기다리는 변경 요청의 수. */
+  openRequests: number;
+}
+
+/** AI의 문서 변경 요청 한 줄. */
+export interface DocumentRequestSummary {
+  id: string;
+  action: 'create' | 'edit' | 'retire';
+  kind: DocumentKind;
+  /** 새 문서의 요청이면 승인하기 전에는 null. */
+  documentId: string | null;
+  title: string;
+  by: Person | null;
+  at: string;
+  /** 요청한 뒤 원문이 바뀌어 승인할 수 없는지. */
+  stale: boolean;
+}
+
+interface DocumentGroup {
+  total: number;
+  items: DocumentSummary[];
+}
+
+export interface DocumentList {
+  rule: DocumentGroup;
+  decision: DocumentGroup;
+  reference: DocumentGroup;
+  retired: DocumentGroup;
+  requests: DocumentRequestSummary[];
+  canManage: boolean;
+  /** 적용 중인 작업 규칙의 합계와 한도(글자 수). */
+  used: number;
+  limit: number;
+}
+
+export interface CommonRuleList {
+  items: DocumentSummary[];
+  requests: DocumentRequestSummary[];
+  used: number;
+  limit: number;
+}
+
+export interface DocumentVersion {
+  version: number;
+  change: 'create' | 'edit' | 'retire' | 'restore';
+  restoredFrom: number | null;
+  reason: string;
+  writtenBy: Person | null;
+  approvedBy: Person | null;
+  /** 변경 요청을 승인한 것이면 그 요청을 올린 AI. */
+  requestedBy: Person | null;
+  device: string | null;
+  at: string;
+}
+
+export interface DocumentDetail extends DocumentSummary {
+  body: string;
+  project: { id: string; name: string } | null;
+  /** 결정 요청에 답하며 등록한 것이면 그 요청. */
+  source: { id: string; question: string } | null;
+  /** 최근 것부터 50건. */
+  versions: DocumentVersion[];
+  requests: DocumentRequestSummary[];
+  canManage: boolean;
+}
+
+export interface DocumentRequestDetail extends DocumentRequestSummary {
+  state: 'open' | 'approved' | 'rejected' | 'withdrawn';
+  reason: string;
+  project: { id: string; name: string } | null;
+  /** 바꿀 내용. 폐지 요청이면 null. */
+  proposed: DocumentContent | null;
+  /** 요청한 때의 원문. 새 문서의 요청이면 null. */
+  base: DocumentContent | null;
+  decidedBy: Person | null;
+  note: string | null;
+  decidedAt: string | null;
+  canDecide: boolean;
+}
+
 export interface Decisions {
   /** 내 답변을 기다리는 AI의 결정 요청. 작업이 멈춘 것이 먼저다. */
   decision: { total: number; items: Array<DecisionItem & { question: string; recommended: string; blocking: boolean }> };
+  /** 내 승인을 기다리는 문서 변경 요청. 공통 규칙의 요청이면 project가 null이다. */
+  document: { total: number; items: Array<DocumentRequestSummary & { project: { id: string; name: string } | null }> };
   /** 내 리뷰를 기다리는 업무. */
   review: DecisionGroup;
   /** 내 승인을 기다리는 수정 요청. */
@@ -387,6 +491,8 @@ function write<T>(path: string, params: object = {}, expectedVersion = 0, method
 const project = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 const invitation = (id: string) => `/api/v1/invitations/${encodeURIComponent(id)}`;
 const decision = (id: string) => `/api/v1/decision-requests/${encodeURIComponent(id)}`;
+const document = (id: string) => `/api/v1/documents/${encodeURIComponent(id)}`;
+const documentRequest = (id: string) => `/api/v1/document-requests/${encodeURIComponent(id)}`;
 const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -455,11 +561,26 @@ export const api = {
   cancelEnrollment: (enrollmentId: string) => write<object>(`/api/v1/enrollments/${encodeURIComponent(enrollmentId)}/cancel`),
   disconnectDevice: (deviceId: string) => write<object>(`/api/v1/devices/${encodeURIComponent(deviceId)}/disconnect`),
 
+  documents: (projectId: string) => request<{ documents: DocumentList }>(`${project(projectId)}/documents`).then((body) => body.documents),
+  commonRules: () => request<{ rules: CommonRuleList }>('/api/v1/common-rules').then((body) => body.rules),
+  document: (id: string) => request<{ document: DocumentDetail }>(document(id)).then((body) => body.document),
+  documentVersion: (id: string, version: number) => request<{ version: DocumentContent & { version: number; at: string } }>(`${document(id)}/versions/${version}`).then((body) => body.version),
+  createDocument: (projectId: string, params: DocumentContent & { kind: DocumentKind }) => write<{ document: DocumentDetail }>(`${project(projectId)}/documents`, params).then((body) => body.document),
+  createCommonRule: (params: DocumentContent) => write<{ document: DocumentDetail }>('/api/v1/common-rules', params).then((body) => body.document),
+  updateDocument: (target: { id: string; version: number }, params: DocumentContent & { reason: string }) =>
+    write<{ document: DocumentDetail }>(document(target.id), params, target.version, 'PATCH').then((body) => body.document),
+  retireDocument: (target: { id: string; version: number }) => write<{ document: DocumentDetail }>(`${document(target.id)}/retire`, {}, target.version).then((body) => body.document),
+  /** 이전 버전의 내용을 새 버전으로 되살린다. 폐지한 문서면 다시 적용된다. */
+  restoreDocument: (target: { id: string; version: number }, version: number) => write<{ document: DocumentDetail }>(`${document(target.id)}/restore`, { version }, target.version).then((body) => body.document),
+  documentRequest: (id: string) => request<{ request: DocumentRequestDetail }>(documentRequest(id)).then((body) => body.request),
+  approveDocumentRequest: (id: string) => write<{ request: DocumentRequestDetail }>(`${documentRequest(id)}/approve`).then((body) => body.request),
+  rejectDocumentRequest: (id: string, note: string) => write<{ request: DocumentRequestDetail }>(`${documentRequest(id)}/reject`, { note }).then((body) => body.request),
+
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
   decision: (id: string) => request<{ decision: DecisionPage }>(decision(id)).then((body) => body.decision),
-  answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string }) => write<{ decision: DecisionPage }>(`${decision(target.id)}/answer`, params, target.version).then((body) => body.decision),
+  answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string; record?: DocumentContent }) => write<{ decision: DecisionPage }>(`${decision(target.id)}/answer`, params, target.version).then((body) => body.decision),
   clarifyDecision: (target: { id: string; version: number }, text: string) => write<{ decision: DecisionPage }>(`${decision(target.id)}/clarify`, text === '' ? {} : { text }, target.version).then((body) => body.decision),
-  /** 위쪽 줄에 보일 개수: 내가 처리할 결정 요청, 리뷰와 수정 요청의 합. */
+  /** 위쪽 줄에 보일 개수: 내가 처리할 결정 요청, 문서 변경 요청, 리뷰와 수정 요청의 합. */
   decisionCount: () => request<{ count: number }>('/api/v1/decisions/count').then((body) => body.count),
 
   logout: () => request<{ redirectTo: string }>('/auth/logout', { method: 'POST' }).then((body) => body.redirectTo),

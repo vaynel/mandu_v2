@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
+import { Diff, DiffPart } from '../ui/Diff.js';
 import { Count } from '../ui/Count.js';
 import { Flow, FlowDetail, FlowFact, FlowFacts, FlowHint, FlowLegend, FlowLine, type FlowStep } from '../ui/Flow.js';
 import { Fold } from '../ui/Fold.js';
@@ -286,6 +287,18 @@ export function ElementsTask() {
               </Entry>
             </Entries>
           </Panel>
+        )}
+      </Specimen>
+
+      <Specimen name="Diff" title="변경 비교" note="변경 전후의 글을 줄 단위로 비교해 바뀐 곳만 보인다. 줄 앞의 -와 +, 묶음의 이름으로도 구분한다.">
+        {() => (
+          <div className="rounded-xl bg-surface p-4 shadow-card">
+            <Diff>
+              <DiffPart where="2번째 줄" from={['업무는 번호로 표시한다.']} to={['업무는 번호 대신 내용을 알 수 있는 이름으로 표시한다.', '', '번호는 끝에 적는다.']} fromLabel="변경 전" toLabel="변경 후" blank="(빈 줄)" />
+              <DiffPart where="7번째 줄" from={['더 쓰지 않는 기준']} to={[]} fromLabel="변경 전" toLabel="변경 후" blank="(빈 줄)" />
+              <DiffPart from={[]} to={['새 문서의 전체 내용']} fromLabel="변경 전" toLabel="등록할 내용" blank="(빈 줄)" />
+            </Diff>
+          </div>
         )}
       </Specimen>
 

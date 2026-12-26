@@ -28,6 +28,20 @@ describe('matchRoute', () => {
     expect(matchRoute('/settings')).toEqual({ page: 'settings' });
   });
 
+  it('문서는 프로젝트의 Wiki 아래에, 공통 규칙은 내 설정 아래에, 변경 요청은 프로젝트 밖에 있다', () => {
+    expect(matchRoute(`/projects/${P}/wiki/${T}`)).toEqual({ page: 'document', project: P, id: T, edit: false });
+    expect(matchRoute(`/projects/${P}/wiki/${T}/edit`)).toEqual({ page: 'document', project: P, id: T, edit: true });
+    expect(matchRoute(`/projects/${P}/wiki/new`)).toEqual({ page: 'document-new', project: P });
+    expect(matchRoute(`/settings/rules/${T}/edit`)).toEqual({ page: 'document', project: null, id: T, edit: true });
+    expect(matchRoute('/settings/rules/new')).toEqual({ page: 'document-new', project: null });
+    expect(matchRoute(`/document-requests/${T}`)).toEqual({ page: 'document-request', id: T });
+    expect(navItemOf(matchRoute(`/projects/${P}/wiki/${T}`))).toBe('wiki');
+    expect(navItemOf(matchRoute(`/settings/rules/${T}`))).toBeNull();
+    for (const path of ['/settings/rules', '/settings/other', '/document-requests/1', `/projects/${P}/wiki/x`, `/projects/${P}/wiki/${T}/remove`, `/projects/${P}/wiki/${T}/edit/more`, `/settings/rules/${T}/edit/more`]) {
+      expect(matchRoute(path), path).toEqual({ page: 'not-found' });
+    }
+  });
+
   it('디자인 가이드의 견본 화면은 프로젝트 밖의 주소다', () => {
     expect(matchRoute('/guide')).toEqual({ page: 'guide' });
   });

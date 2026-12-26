@@ -4,9 +4,13 @@ import { api, ApiError } from './lib/api.js';
 import { I18nProvider, useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
-import { matchRoute, navItemOf, onLinkClick, usePath } from './lib/router.js';
+import { matchRoute, navItemOf, onLinkClick, type Route, usePath } from './lib/router.js';
 import { Decision } from './Decision.js';
 import { Decisions } from './Decisions.js';
+import { Document } from './documents/Document.js';
+import { EditDocument, NewDocument } from './documents/DocumentForm.js';
+import { DocumentRequest } from './documents/Request.js';
+import { Wiki } from './documents/Wiki.js';
 import { Guide } from './guide/Guide.js';
 import { Login } from './Login.js';
 import { ProjectScope } from './projects/ProjectLayout.js';
@@ -43,8 +47,9 @@ function Screens() {
   // 견본 화면은 옛 스타일의 앱 틀 없이 새 값만으로 그린다.
   if (route.page === 'guide') return <Guide />;
 
-  const projectId = route.page === 'project' || route.page === 'task' ? route.id : null;
-  const top = route.page === 'decision' ? 'decisions' : route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;
+  const isDocument = route.page === 'document' || route.page === 'document-new';
+  const projectId = route.page === 'project' || route.page === 'task' ? route.id : isDocument ? route.project : null;
+  const top = route.page === 'decision' || route.page === 'document-request' ? 'decisions' : isDocument && route.project === null ? 'settings' : route.page === 'decisions' || route.page === 'search' || route.page === 'settings' ? route.page : null;
   return (
     // 프로젝트 목록 화면에서 프로젝트를 만들거나 초대를 수락하면 주소가 바뀌므로, 그때 왼쪽 목록도 다시 읽는다.
     <AppShell me={me} projectId={projectId} active={navItemOf(route)} top={top} reloadKey={route.page}>
@@ -56,6 +61,10 @@ function Screens() {
         <Decisions />
       ) : route.page === 'decision' ? (
         <Decision id={route.id} />
+      ) : route.page === 'document-request' ? (
+        <DocumentRequest id={route.id} />
+      ) : route.page === 'document' || route.page === 'document-new' ? (
+        <DocumentScope route={route} />
       ) : route.page === 'search' ? (
         <Soon title="soon.search.title" body="soon.search" />
       ) : route.page === 'task' ? (
@@ -77,10 +86,32 @@ function Screens() {
             <ProjectSettings me={me} project={project} tab={route.view === 'settings' ? 'general' : (route.view as 'members' | 'account')} onChanged={reload} />
           )}
         </ProjectScope>
+      ) : route.view === 'wiki' ? (
+        <ProjectScope projectId={route.id} narrow>
+          {(project) => <Wiki project={project} />}
+        </ProjectScope>
       ) : (
         <Soon title={`nav.${route.view}` as MessageKey} body={`soon.${route.view}` as MessageKey} />
       )}
     </AppShell>
+  );
+}
+
+/** 문서와 그 입력 화면. 프로젝트 문서는 프로젝트의 정보를 읽은 뒤에, 공통 규칙은 바로 그린다. */
+function DocumentScope({ route }: { route: Extract<Route, { page: 'document' | 'document-new' }> }) {
+  const screen =
+    route.page === 'document-new' ? (
+      <NewDocument projectId={route.project} />
+    ) : route.edit ? (
+      <EditDocument projectId={route.project} id={route.id} />
+    ) : (
+      <Document projectId={route.project} id={route.id} />
+    );
+  if (route.project === null) return <Page form>{screen}</Page>;
+  return (
+    <ProjectScope projectId={route.project} narrow>
+      {() => screen}
+    </ProjectScope>
   );
 }
 

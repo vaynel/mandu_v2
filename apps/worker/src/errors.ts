@@ -47,6 +47,24 @@ const REASONS: Record<string, string> = {
   'decision.text_required': '비어 있는 칸이 있습니다. 질문, 배경, 선택지의 이름과 영향, 사유를 모두 적으세요.',
   'decision.text_too_long': '글이 너무 깁니다. 줄여서 다시 보내세요.',
   'decision.record_too_many': '이 업무에 스스로 정한 사항이 50건입니다. 더 남기지 말고 작업 결과에 모아 적으세요.',
+  'document.request_required': '직접 고칠 수 없는 문서입니다. 작업 규칙, 결정 기록, 공통 규칙과 사람이 쓰거나 승인한 참고 문서는 mandu_request_document_change로 변경을 요청하세요.',
+  'document.request_not_needed': '승인 없이 직접 할 수 있는 일입니다. 새 참고 문서는 mandu_create_document, AI가 쓴 참고 문서의 수정은 mandu_update_document를 쓰세요.',
+  'document.request_closed': '이미 승인됐거나 반려됐거나 거둔 요청입니다. mandu_list_waiting으로 답을 확인하세요.',
+  'document.request_too_many': '승인을 기다리는 문서 변경 요청이 이미 5건입니다. 더 올리지 말고 답을 기다리거나 필요 없는 요청을 거두세요.',
+  'document.hidden_characters': '화면에 보이지 않는 문자가 있어 저장할 수 없습니다. 글을 다시 적으세요.',
+  'document.retired': '폐지한 문서라 바꿀 수 없습니다. 필요하면 사용자에게 복원을 요청하세요.',
+  'document.no_changes': '바뀐 내용이 없어 저장하지 않았습니다. 같은 값을 다시 보내지 마세요.',
+  'document.kind_invalid': '문서의 종류나 동작이 맞지 않습니다. 인수를 확인하세요.',
+  'document.title_required': '문서 제목이 비어 있습니다.',
+  'document.title_too_long': '문서 제목은 120자까지입니다.',
+  'document.body_required': '문서 내용이 비어 있습니다.',
+  'document.body_too_long': '문서 내용은 2만 자까지입니다. 나눠서 등록하세요.',
+  'document.reason_required': '사유가 비어 있습니다. 왜 필요한지 적으세요.',
+  'document.reason_too_long': '사유는 1천 자까지입니다.',
+  'document.decision_too_long': '결정 기록은 제목과 내용을 더해 500자까지입니다. 결정한 것만 짧게 적고 설명은 참고 문서로 나누세요.',
+  'document.rules_too_long': '이 프로젝트의 작업 규칙이 합계 8천 자를 넘습니다. 내용을 줄이거나, 필요 없는 규칙의 폐지를 먼저 요청하세요. 설명은 참고 문서로 나눕니다.',
+  'document.common_too_long': '공통 규칙이 합계 4천 자를 넘습니다. 내용을 줄이거나, 필요 없는 규칙의 폐지를 먼저 요청하세요.',
+  'document.too_many': '이 종류의 문서가 한도에 닿았습니다(작업 규칙 20건, 공통 규칙 10건, 참고 문서 200건). 있는 문서를 고치거나 사용자에게 정리를 요청하세요.',
   'file.type_not_allowed': 'PNG, JPEG, WebP 그림만 붙일 수 있습니다.',
   'file.too_large': '그림은 한 장에 5MB까지입니다.',
   'file.too_many': '한 업무에 그림은 20장까지입니다. 더 올리지 말고 사용자에게 알리세요.',
@@ -97,7 +115,7 @@ export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Fail
       return {
         ...base,
         retry: 'after_reread',
-        message: '그사이 다른 사람이 이 업무를 바꿨습니다. 같은 인수로 다시 보내지 마세요. mandu_get_context로 다시 읽고 달라진 내용을 확인해, 여전히 필요한지 판단한 뒤 새 version으로 한 번만 호출하세요.',
+        message: '그사이 다른 사람이 이 업무나 문서를 바꿨습니다. 같은 인수로 다시 보내지 마세요. mandu_get_context로(문서면 mandu_get_document로) 다시 읽고 달라진 내용을 확인해, 여전히 필요한지 판단한 뒤 새 version으로 한 번만 호출하세요.',
       };
     case 'operation_conflict':
       return { ...base, retry: 'no', message: '같은 요청 번호가 다른 내용으로 이미 쓰였습니다. 도구의 오류입니다. 사용자에게 알리세요.' };

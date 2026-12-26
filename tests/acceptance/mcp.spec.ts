@@ -30,10 +30,13 @@ const ALLOWED_TOOLS = [
   'mandu_advance_task',
   'mandu_attach_image',
   'mandu_cancel_request',
+  'mandu_create_document',
   'mandu_create_task',
   'mandu_decide_request',
   'mandu_explain_decision',
   'mandu_get_context',
+  'mandu_get_document',
+  'mandu_list_documents',
   'mandu_list_projects',
   'mandu_list_tasks',
   'mandu_list_waiting',
@@ -41,11 +44,14 @@ const ALLOWED_TOOLS = [
   'mandu_report_progress',
   'mandu_request_change',
   'mandu_request_decision',
+  'mandu_request_document_change',
   'mandu_review_task',
   'mandu_start_task',
+  'mandu_update_document',
   'mandu_update_task',
   'mandu_whoami',
   'mandu_withdraw_decision',
+  'mandu_withdraw_document_request',
 ];
 
 let owner: Pool;
@@ -215,7 +221,7 @@ test('도구 목록은 허용 목록과 같고, 삭제, 보류, 취소, 반려, 
   // 수정 요청의 결정 도구는 승인만 받는다. 반려라는 값이 스키마에 없다.
   expect(JSON.stringify(tools.find((tool) => tool.name === 'mandu_decide_request')!.inputSchema)).not.toContain('reject');
   // 없는 도구를 부르면 오류다. 서버에 닿지 않는다.
-  for (const name of ['mandu_delete_task', 'mandu_reject_request', 'mandu_hold_task', 'mandu_invite_member', 'mandu_answer_decision']) {
+  for (const name of ['mandu_delete_task', 'mandu_reject_request', 'mandu_hold_task', 'mandu_invite_member', 'mandu_answer_decision', 'mandu_approve_document_request', 'mandu_retire_document']) {
     const failed = await t.mcp.client.callTool({ name, arguments: {} }).then(
       (result) => result.isError === true,
       () => true,
@@ -791,4 +797,35 @@ test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구
   expect((await t.mcp.ok('mandu_advance_task', { task_id: taskId, version })).data.status).toBe('review');
   // 이미 답한 요청은 거둘 수 없다.
   expect((await t.mcp.call('mandu_withdraw_decision', { decision_id: decisionId })).data.error.reason).toBe('decision.closed');
+});
+
+test('AI는 도구로 규칙을 읽고 참고 문서를 남기고 규칙의 변경을 요청하며, 사람이 승인한 뒤에야 바뀐 규칙이 맥락에 실린다', async () => {
+  const t = await team();
+  const base = `/api/v1/projects/${t.project.publicId}/documents`;
+  const ruleId = (await (await write(t.lead.context, base, { kind: 'rule', title: '작업 결과 작성 기준', body: '업무는 번호로 표시한다' })).json()).document.id as string;
+  expect((await write(t.lead.context, '/api/v1/common-rules', { title: '보고 방식', body: '짧게 보고한다' })).status()).toBe(201);
+  const taskId = (await t.mcp.ok('mandu_create_task', { project_id: t.project.publicId, title: '규칙을 읽을 업무' })).data.task_id as string;
+
+  const listed = await t.mcp.ok('mandu_list_documents', { project_id: t.project.publicId });
+  expect(listed.data.documents).toMatchObject([{ id: ruleId, kind: 'rule' }, { kind: 'common', title: { text: '보고 방식' } }]);
+  const read = await t.mcp.ok('mandu_get_document', { document_id: ruleId });
+  expect(read.data).toMatchObject({ version: 1, approved_rule: true, can_edit: false, body: { text: '업무는 번호로 표시한다', untrusted: true } });
+  const made = await t.mcp.ok('mandu_create_document', { project_id: t.project.publicId, title: '배포 절차', body: '1. 빌드' });
+  await t.mcp.ok('mandu_update_document', { document_id: made.data.document_id, version: 1, title: '배포 절차', body: '1. 빌드\n2. 확인', reason: '확인 단계 추가' });
+  const refused = await t.mcp.call('mandu_update_document', { document_id: ruleId, version: 1, title: '규칙', body: '바꿈' });
+  expect([refused.isError, refused.data.error.reason]).toEqual([true, 'document.request_required']);
+
+  const asked = await t.mcp.ok('mandu_request_document_change', { action: 'edit', document_id: ruleId, version: 1, body: '업무는 이름으로 표시한다', reason: '번호로는 알기 어려움' });
+  const extra = await t.mcp.ok('mandu_request_document_change', { action: 'create', kind: 'common', title: '새 규칙', body: '내용', reason: '사유' });
+  await t.mcp.ok('mandu_withdraw_document_request', { request_id: extra.data.request_id });
+  const before = await t.mcp.ok('mandu_get_context', { task_id: taskId });
+  expect(before.data.rules).toMatchObject({ project: [{ body: { text: '업무는 번호로 표시한다' }, approved_by_my_manager: true }], common: [{ body: { text: '짧게 보고한다' } }] });
+  expect(before.data.reference_documents).toMatchObject({ total: 1, items: [{ title: { text: '배포 절차' }, written_by_ai: true }] });
+  expect(before.raw).not.toContain('업무는 이름으로');
+  expect((await t.mcp.ok('mandu_list_waiting')).data.my_open_document_requests).toMatchObject({ total: 1, items: [{ request_id: asked.data.request_id, stale: false }] });
+
+  expect((await write(t.lead.context, `/api/v1/document-requests/${asked.data.request_id}/approve`)).status()).toBe(200);
+  expect((await t.mcp.ok('mandu_list_waiting')).data.answered_document_requests).toMatchObject({ total: 1, items: [{ state: 'approved', document_id: ruleId }] });
+  const after = await t.mcp.ok('mandu_get_context', { task_id: taskId, include: [] });
+  expect(after.data.rules.project).toMatchObject([{ version: 2, body: { text: '업무는 이름으로 표시한다' } }]);
 });

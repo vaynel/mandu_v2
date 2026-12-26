@@ -2,6 +2,7 @@ import { type Pool, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
+import { documentFields } from '../documents/routes.js';
 import { runOperation, UUID, type WriteBody, writeBody } from '../operations.js';
 import { personSchema as person, wrap } from '../projects/routes.js';
 
@@ -63,6 +64,9 @@ const decisionProperties = {
   // 답할 사람의 이름. 책임지는 사람이 프로젝트를 떠났으면 null.
   answerer: nullable({ type: 'string' }),
   canAnswer: { type: 'boolean' },
+  // 답하면서 프로젝트 결정 기록에 등록할 수 있는지(소유자와 팀장)와, 그렇게 등록한 문서.
+  canRecord: { type: 'boolean' },
+  record: nullable({ type: 'object', additionalProperties: false, required: ['id', 'title', 'retired'], properties: { id: { type: 'string' }, title: { type: 'string' }, retired: { type: 'boolean' } } }),
 } as const;
 
 /** 업무 상세에 싣는 결정 요청. */
@@ -105,13 +109,19 @@ export function registerDecisionRequestRoutes(app: FastifyInstance, deps: { conf
   });
 
   // 결정한다. 선택지의 순서(option)와 직접 입력한 글(text) 가운데 하나만 받는다. 읽은 요청의 버전을 함께 보낸다.
-  app.post<{ Body: WriteBody<{ option?: number; text?: string; comment?: string }> }>(
+  // record를 주면 그 제목과 내용을 프로젝트 결정 기록에도 등록한다. 등록할 수 없는 사람이거나 한도를 넘으면 답변까지 함께 거절된다.
+  app.post<{ Body: WriteBody<{ option?: number; text?: string; comment?: string; record?: { title: string; body: string } }> }>(
     '/api/v1/decision-requests/:decision/answer',
     {
       schema: {
         params: decisionParams,
         body: writeBody('change', {
-          properties: { option: { type: 'integer', minimum: 1, maximum: 3 }, text: { type: 'string', minLength: 1, maxLength: 2000 }, comment: { type: 'string', maxLength: 2000 } },
+          properties: {
+            option: { type: 'integer', minimum: 1, maximum: 3 },
+            text: { type: 'string', minLength: 1, maxLength: 2000 },
+            comment: { type: 'string', maxLength: 2000 },
+            record: { type: 'object', additionalProperties: false, required: ['title', 'body'], properties: documentFields },
+          },
         }),
         response: { 200: wrap('decision', pageSchema) },
       },
@@ -122,7 +132,14 @@ export function registerDecisionRequestRoutes(app: FastifyInstance, deps: { conf
       const { update, params } = request.body;
       const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
         runOperation(tx, update, 'answer_decision', decision, params, async () => {
-          await tx.query('select mandu.answer_decision($1, $2, $3, $4, $5)', [decision, update.expectedVersion, params.option ?? null, params.text ?? null, params.comment ?? null]);
+          await tx.query('select mandu.answer_decision($1, $2, $3, $4, $5, $6)', [
+            decision,
+            update.expectedVersion,
+            params.option ?? null,
+            params.text ?? null,
+            params.comment ?? null,
+            params.record === undefined ? null : JSON.stringify(params.record),
+          ]);
           const body = await decisionOf(tx, decision);
           return { status: 200, body: { decision: body }, project: body.project.id };
         }),
