@@ -1,6 +1,7 @@
 import { LogOut } from 'lucide-react';
 import { useId, useState } from 'react';
 import { MyAgents } from './Agents.js';
+import { CommonRules } from './documents/CommonRules.js';
 import { useToast } from './feedback.js';
 import { api, type Me } from './lib/api.js';
 import { type Lang, useI18n } from './lib/i18n.js';
@@ -98,6 +99,7 @@ export function Settings({ me }: { me: Me }) {
     <Page form>
       <PageHead title={t('account.settings')} />
       <AccountSettings me={me} />
+      <CommonRules me={me} />
       {/* 내가 책임지는 AI 팀원이 있을 때만 보인다. 프로젝트 설정의 내 계정 탭에는 두지 않는다. */}
       <MyAgents me={me} />
     </Page>

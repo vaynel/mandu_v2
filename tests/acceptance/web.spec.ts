@@ -274,12 +274,17 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await expect(current.getByRole('link')).toHaveText(['대시보드', '업무', '팀', 'Wiki', '설정']);
 
   // 아직 만들지 않은 화면은 무엇이 들어올 자리인지와 준비 중임을 알린다.
-  for (const item of ['대시보드', '팀', 'Wiki']) {
+  for (const item of ['대시보드', '팀']) {
     await menu.getByRole('link', { name: item }).click();
     await expect(page.getByRole('heading', { name: item, level: 1 })).toBeVisible();
     await expect(page.getByText('이 화면은 아직 만들고 있습니다')).toBeVisible();
     await expect(menu.getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page');
   }
+
+  // Wiki에는 문서의 종류마다 묶음이 있다.
+  await menu.getByRole('link', { name: 'Wiki' }).click();
+  await expect(page.getByRole('main').getByRole('region')).toHaveCount(3);
+  await expect(menu.getByRole('link', { name: 'Wiki' })).toHaveAttribute('aria-current', 'page');
 
   // 설정의 일반 탭에는 프로젝트 정보와 표시 언어가 있다.
   await menu.getByRole('link', { name: '설정' }).click();

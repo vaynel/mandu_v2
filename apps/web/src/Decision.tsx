@@ -1,5 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { DECISION_MAX, lengthOf, TITLE_MAX } from './documents/DocumentForm.js';
+import { documentHref } from './documents/kinds.js';
 import { LoadState, useToast } from './feedback.js';
 import { api, type DecisionPage } from './lib/api.js';
 import { decisionsChanged } from './lib/decisions.js';
@@ -12,9 +14,11 @@ import { Prose } from './tasks/Prose.js';
 import { ActionBar } from './ui/ActionBar.js';
 import { Button } from './ui/Button.js';
 import { Entries, Entry, Remark } from './ui/Changes.js';
+import { Card } from './ui/Card.js';
+import { Checkbox } from './ui/Checkbox.js';
 import { Choice, Choices } from './ui/Choice.js';
 import { Field } from './ui/Field.js';
-import { Textarea } from './ui/Input.js';
+import { Input, Textarea } from './ui/Input.js';
 import { Note } from './ui/Note.js';
 import { Page } from './ui/Page.js';
 import { PageFacts, PageHead } from './ui/PageHead.js';
@@ -70,11 +74,15 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   const personName = usePersonName();
   const toast = useToast();
   const narrow = useNarrow();
-  const ids = { background: useId(), notes: useId(), options: useId(), answer: useId(), comment: useId() };
+  const ids = { background: useId(), notes: useId(), options: useId(), answer: useId(), comment: useId(), recordTitle: useId(), recordBody: useId() };
   // 권장안도 미리 고르지 않는다. 사람이 읽고 직접 고른다.
   const [picked, setPicked] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
   const [comment, setComment] = useState('');
+  // 프로젝트 결정 기록에 등록할지. 기본은 선택하지 않음이다. 제목과 내용은 고친 적이 없으면(null) 질문과 고른 답을 따라간다.
+  const [recording, setRecording] = useState(false);
+  const [recordTitle, setRecordTitle] = useState<string | null>(null);
+  const [recordBody, setRecordBody] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // 설명이 새로 붙었으면 다시 읽고 고르게 한다. 적어 둔 글은 남긴다.
   const [seen, setSeen] = useState(decision.version);
@@ -86,13 +94,23 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
 
   const waiting = decision.state === 'open' || decision.state === 'clarify';
   const option = picked === null || picked === CUSTOM ? null : (decision.options[Number(picked) - 1] ?? null);
-  const ready = option !== null || (picked === CUSTOM && custom.trim() !== '');
+  const answered = option !== null ? option.name : picked === CUSTOM ? custom.trim() : '';
+  const wantsRecord = decision.canRecord && recording;
+  const record = {
+    title: recordTitle ?? decision.question,
+    body: recordBody ?? (answered === '' ? '' : [t('decision.record.answer', { answer: answered }), ...(comment.trim() === '' ? [] : [t('decision.comment.line', { comment: comment.trim() })])].join('\n')),
+  };
+  const recordSize = lengthOf(record.title) + lengthOf(record.body);
+  const titleOver = lengthOf(record.title) > TITLE_MAX;
+  const recordReady = record.title.trim() !== '' && record.body.trim() !== '' && !titleOver && recordSize <= DECISION_MAX;
+  const ready = answered !== '' && (!wantsRecord || recordReady);
 
   async function send(run: () => Promise<DecisionPage>, done: string) {
     setBusy(true);
     try {
       onSaved(await run());
       setComment('');
+      setRecording(false);
       toast(done);
     } catch (error) {
       toast(errorText(error));
@@ -104,8 +122,8 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   }
   const answer = () =>
     void send(
-      () => api.answerDecision(decision, { ...(option === null ? { text: custom.trim() } : { option: Number(picked) }), ...(comment.trim() === '' ? {} : { comment: comment.trim() }) }),
-      t('decision.answered'),
+      () => api.answerDecision(decision, { ...(option === null ? { text: custom.trim() } : { option: Number(picked) }), ...(comment.trim() === '' ? {} : { comment: comment.trim() }), ...(wantsRecord ? { record } : {}) }),
+      t(wantsRecord ? 'decision.answered.recorded' : 'decision.answered'),
     );
   const clarify = () => void send(() => api.clarifyDecision(decision, comment.trim()), t('decision.clarified'));
 
@@ -151,6 +169,14 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
               {decision.answer.text}
             </Text>
             {decision.answer.comment === null ? null : <Remark by={t('decision.comment')}>{decision.answer.comment}</Remark>}
+            {decision.record === null ? null : (
+              <Text block>
+                {t('decision.recorded')}{' '}
+                <TextLink href={documentHref(decision.project.id, decision.record.id)} onClick={onLinkClick}>
+                  {decision.record.title}
+                </TextLink>
+              </Text>
+            )}
             <Text tone="faint" size="xs" block>
               {t('decision.meta', { name: decision.answer.by?.displayName ?? '', at: dateTime(decision.answer.at) })}
             </Text>
@@ -192,6 +218,30 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
               <span>{t('decision.custom.hint')}</span>
             </Choice>
           </Choices>
+          {decision.canRecord ? (
+            <Card>
+              <div className="flex flex-col gap-4">
+                <Checkbox checked={recording} disabled={busy} hint={t('decision.record.hint')} onChange={(event) => setRecording(event.target.checked)}>
+                  {t('decision.record')}
+                </Checkbox>
+                {recording ? (
+                  <>
+                    <Field label={t('wiki.field.title')} htmlFor={ids.recordTitle} error={titleOver ? t('reason.document.title_too_long') : null}>
+                      <Input id={ids.recordTitle} value={record.title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setRecordTitle(event.target.value)} />
+                    </Field>
+                    <Field
+                      label={t('decision.record.body')}
+                      htmlFor={ids.recordBody}
+                      hint={recordSize > DECISION_MAX ? null : t('wiki.size.decision', { used: recordSize, limit: DECISION_MAX })}
+                      error={recordSize > DECISION_MAX ? `${t('wiki.size.decision', { used: recordSize, limit: DECISION_MAX })}. ${t('wiki.size.over')}` : null}
+                    >
+                      <Textarea id={ids.recordBody} value={record.body} disabled={busy} aria-invalid={recordSize > DECISION_MAX || undefined} onChange={(event) => setRecordBody(event.target.value)} />
+                    </Field>
+                  </>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
           <Field label={t('decision.comment.optional')} htmlFor={ids.comment} hint={decision.state === 'open' ? t('decision.comment.hint') : null}>
             <Textarea id={ids.comment} value={comment} maxLength={2000} disabled={busy} placeholder={t('decision.comment.placeholder')} onChange={(event) => setComment(event.target.value)} />
           </Field>

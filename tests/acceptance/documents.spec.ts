@@ -422,6 +422,17 @@ test('한도를 넘는 등록, 수정, 복원, 승인은 분명한 사유로 거
   expect(results.map((r) => r.status()).sort()).toEqual([201, 400]);
   expect(await reasonOf(await decide(t.lead, id, 'approve'))).toBe('document.rules_too_long');
   expect((await body<{ state: string }>(await t.lead.context.get(`/api/v1/document-requests/${id}`), 'request')).state).toBe('open');
+  // 앞의 등록이 아직 끝나지 않았으면 뒤의 등록은 기다렸다가 합계를 다시 센다. 서로를 보지 못한 채 함께 넘기지 못한다.
+  const other = await addProject(owner, `동시 등록 ${randomUUID().slice(0, 8)}`, t.lead.user.id);
+  const create = (tx: { query(sql: string, params: unknown[]): Promise<unknown> }, title: string) => tx.query("select mandu.create_document($1, 'rule', $2, $3)", [other.publicId, title, '가'.repeat(5000)]);
+  let second: Promise<unknown> = Promise.resolve();
+  await withScope(appPool, { userId: t.lead.user.id, access: 'write' }, async (tx) => {
+    await create(tx, '앞');
+    second = withScope(appPool, { userId: t.lead.user.id, access: 'write' }, (later) => create(later, '뒤')).catch((error: Error) => error.message);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(await second).toBe('document.rules_too_long');
+
   // 폐지하면 자리가 나고, 자리가 없으면 복원할 수 없다.
   const retired = await body<Doc>(await act(t.lead, big, 'retire'), 'document');
   expect((await decide(t.lead, id, 'approve')).status()).toBe(200);

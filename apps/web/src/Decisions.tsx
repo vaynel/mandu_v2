@@ -1,3 +1,4 @@
+import { DocumentRequestRow } from './documents/kinds.js';
 import { LoadState } from './feedback.js';
 import { api, type Decisions as Inbox, type DecisionGroup, type DecisionItem } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
@@ -15,7 +16,7 @@ import { Tag } from './ui/Tag.js';
 type Kind = 'review' | 'request' | 'sent';
 
 /**
- * 내 결정함: 내 답변을 기다리는 AI의 결정 요청, 내 리뷰를 기다리는 업무(내가 넘겼거나 내가 책임자인 것은 빼고), 내 승인을 기다리는 수정 요청, 내가 올려 답을 기다리는 요청을
+ * 내 결정함: 내 답변을 기다리는 AI의 결정 요청, 내 승인을 기다리는 문서 변경 요청, 내 리뷰를 기다리는 업무(내가 넘겼거나 내가 책임자인 것은 빼고), 내 승인을 기다리는 수정 요청, 내가 올려 답을 기다리는 요청을
  * 참여 중인 모든 프로젝트에서 모아 보인다. 결정 요청의 줄을 누르면 결정 화면으로, 다른 줄을 누르면 그 업무로 간다.
  * 업무 상세는 내가 처리할 수정 요청이 있으면 그 탭을, 리뷰 단계이면 작업 결과 탭을 먼저 연다.
  */
@@ -31,9 +32,9 @@ export function Decisions() {
       </Page>
     );
   }
-  const { decision, review, request, sent } = result.data;
+  const { decision, document, review, request, sent } = result.data;
   // 처리할 것의 개수. 위쪽 줄의 숫자와 같은 뜻이다. 내가 올린 요청은 세지 않는다.
-  const waiting = decision.total + review.total + request.total;
+  const waiting = decision.total + document.total + review.total + request.total;
 
   return (
     <Page form>
@@ -44,6 +45,7 @@ export function Decisions() {
         </EmptyNote>
       ) : null}
       <DecisionRequests group={decision} />
+      <DocumentRequests group={document} />
       <Group kind="review" group={review} />
       <Group kind="request" group={request} />
       <Group kind="sent" group={sent} />
@@ -81,6 +83,21 @@ function DecisionRequests({ group }: { group: Inbox['decision'] }) {
               </span>
             }
           />
+        ))}
+      </Rows>
+    </Panel>
+  );
+}
+
+/** AI의 문서 변경 요청. 줄을 누르면 변경 전후를 비교하는 화면으로 간다. 비어 있으면 그리지 않는다. */
+function DocumentRequests({ group }: { group: Inbox['document'] }) {
+  const { t } = useI18n();
+  if (group.items.length === 0) return null;
+  return (
+    <Panel id="decisions-document" title={t('decisions.document.title')} note={group.total > group.items.length ? t('decisions.more', { shown: group.items.length, total: group.total }) : t('decisions.count', { count: group.total })} flush>
+      <Rows>
+        {group.items.map((item) => (
+          <DocumentRequestRow key={item.id} request={item} where={item.project?.name ?? t('wiki.common.where')} />
         ))}
       </Rows>
     </Panel>
