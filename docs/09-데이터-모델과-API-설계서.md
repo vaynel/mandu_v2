@@ -35,7 +35,7 @@
 | 테이블 | 핵심 열 | 제약과 사용 범위 |
 | --- | --- | --- |
 | users, projects | issuer, subject, disabled_at, kind, managed_by / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. `kind`는 사람(`human`)과 AI 팀원(`agent`)을 구분하고 `managed_by`는 AI 팀원을 책임지는 사람 계정. 책임지는 사람이 없거나 정지된 AI 계정도 거절. 소유자는 현재 프로젝트의 구성원 |
-| memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행 |
+| memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행. [내 AI 팀원 바로 추가](10-프로젝트와-업무-관리-기능-명세서.md#21-첫-로그인과-초대)는 초대와 수락을 한 번에 처리하고 추가한 사람을 `invited_by`에 남김 |
 | sessions, login_attempts | token_hash, user_id, expires_at / id_hash, state, nonce | 쿠키 값 대신 API 비밀값으로 만든 지문만 저장. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
 | agent_tokens | token_hash, user_id, device_id, expires_at, last_used_at, first_used_at, revoked_at, issued_by, note | AI 팀원 계정에만 발급(외래 키가 계정의 종류를 함께 참조)하고 서버 하나에 묶음. 원문 대신 SHA-256 지문만 저장. 30일 뒤 만료, 14일 미사용 시 종료, 서버마다 살아 있는 토큰은 둘까지. 쓰지 않은 토큰을 처음 쓰면 그 서버의 다른 토큰을 회수. 앱 계정은 지문으로 찾는 함수로만 접근 |
 | agent_devices, agent_enrollments | user_id, name, reported_host, client_version, enrolled_by, last_seen_at, disconnected_at / code_hash, user_id, created_by, device_name, device_id, expires_at, used_at, canceled_at | AI 팀원이 붙은 서버와 일회용 등록 코드. 끊지 않은 서버끼리는 한 AI 안에서 이름이 유일하고 AI마다 5대까지. 코드는 지문만 저장하고 10분 뒤 만료, 한 번만 사용, AI마다 열린 코드 3개까지. 앱 계정에는 테이블 권한이 없고 함수로만 접근. 알려 준 호스트와 명령 버전은 서버가 스스로 말한 표시용 값 |
@@ -146,6 +146,7 @@
 
 | 경로 또는 도구 | 동작 | 응답에서 확인할 값 |
 | --- | --- | --- |
+| POST /api/v1/projects/{project}/members/{account}/add-my-agent | 소유자와 팀장이 자신이 책임지는 AI를 팀원으로 바로 추가. 현재 프로젝트 버전을 보내며 역할은 받지 않음 | 프로젝트 참조와 새 버전 |
 | GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |

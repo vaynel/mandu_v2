@@ -190,6 +190,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
       {
         schema: {
           params: options.params ?? projectParams,
+          querystring: emptySchema,
           body: writeBody('change', options.body),
           response: { 200: options.result === 'version' ? wrap('project', versionSchema) : emptySchema },
         },
@@ -211,6 +212,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
     );
   }
 
+  change('/api/v1/projects/:project/members/:account/add-my-agent', 'add_my_agent', { params: memberParams, result: 'version' }, (route, body) => [
+    'select mandu.add_my_agent($1, $2, $3) as version',
+    [route.project, route.account, body.update.expectedVersion],
+  ]);
   change(
     '/api/v1/projects/:project/members/:account/role',
     'change_role',
