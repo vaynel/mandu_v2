@@ -101,7 +101,7 @@ export async function liveAccount(args: Pick<EnrollArgs, 'origin' | 'tokenFile'>
 /** 다시 붙이려는 AI 팀원과 있던 토큰의 AI 팀원이 다른지. 다르면 등록 코드를 받기 전에 멈춘다. */
 export function refuseOther(args: EnrollArgs, live: { id: string; displayName: string } | null): void {
   if (live === null || args.account === undefined || live.id === args.account) return;
-  throw new ConfigError(`이 자리의 토큰은 다른 AI 팀원(${plain(live.displayName)})이 쓰고 있습니다. 바꾸지 않았고 등록 코드도 쓰지 않았습니다. 화면에서 이 서버를 붙일 때 고른 AI 도구를 고르거나 --token-file로 그 AI 팀원의 토큰 파일을 주세요.`);
+  throw new ConfigError(`이 자리의 토큰은 다른 AI 팀원(${plain(live.displayName)})이 쓰고 있습니다. 바꾸지 않았고 등록 코드도 쓰지 않았습니다. 화면에서 이 서버를 붙일 때 고른 AI 도구를 골라 명령을 다시 만드세요.`);
 }
 
 export interface EnrollOptions {
