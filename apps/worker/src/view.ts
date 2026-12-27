@@ -386,18 +386,38 @@ const guideData = (item: Guide, isRule: boolean) => ({
 const guideLine = (fence: Fence, item: Guide) =>
   `- id=${item.id} | ${fence.wrap(quote(item.title, SNIPPET_LIMIT))} | 승인 ${approverText(fence, item.approvedBy, item.approvedByManager)}, ${item.at.slice(0, 10)}\n${fence.wrap(quote(item.body, Number.MAX_SAFE_INTEGER))}`;
 
+/** 내용을 싣지 못한 규칙이 있을 때 결과의 맨 앞에 적는다. 이 글 없이 규칙을 빼지 않는다. */
+const missingRules = (total: number, omitted: Guide[]): string =>
+  `[규칙 불완전] 길어서 규칙 ${total}건 가운데 ${omitted.length}건의 내용을 싣지 못했습니다. 일을 시작하기 전에 mandu_get_document로 하나씩 끝까지 읽으세요: ${omitted.map((item) => `document_id=${item.id}`).join(', ')}`;
+
+/** 규칙을 차례대로 담아 본문의 크기(UTF-8 바이트)가 한도에 들어가는 것만 남긴다. 규칙 하나를 중간에서 자르지는 않는다. */
+export function fittingRules(all: Guidance, bytes: number): ReadonlySet<Guide> {
+  let used = 0;
+  return new Set([...all.rules, ...all.common].filter((item) => {
+    const size = Buffer.byteLength(item.body, 'utf8') + 200;
+    if (used + size > bytes) return false;
+    used += size;
+    return true;
+  }));
+}
+
 /**
  * 업무 맥락의 앞에 싣는 규칙과, 업무의 뒤에 싣는 결정 기록과 참고 문서의 제목.
  * 규칙은 언제나 전부 싣고, 결정과 제목은 max건까지 싣고 빠진 건수를 알린다.
  */
-function guidanceView(fence: Fence, all: Guidance, max: number): { rules: string[]; rest: string[]; data: Record<string, unknown> } {
+function guidanceView(fence: Fence, all: Guidance, max: number, shown?: ReadonlySet<Guide>): { first: string[]; rules: string[]; rest: string[]; data: Record<string, unknown> } {
   const decisions = all.decisions.items.slice(0, max);
   const references = all.references.items.slice(0, max);
   const count = all.rules.length + all.common.length;
   const others = all.rules.some((item) => !item.approvedByManager);
   const rules = count === 0 ? ['작업 규칙과 공통 규칙: 등록된 것이 없습니다.'] : [RULE_NOTICE, ...(others ? [OTHERS_RULE_NOTICE] : [])];
-  if (all.rules.length > 0) rules.push(`작업 규칙 ${all.rules.length}건(이 프로젝트에 적용, 전체 내용).`, ...all.rules.map((item) => guideLine(fence, item)));
-  if (all.common.length > 0) rules.push(`공통 규칙 ${all.common.length}건(책임지는 사람이 모든 프로젝트에 적용, 전체 내용).`, ...all.common.map((item) => guideLine(fence, item)));
+  const isShown = (item: Guide) => shown === undefined || shown.has(item);
+  const omitted = [...all.rules, ...all.common].filter((item) => !isShown(item));
+  const first = omitted.length === 0 ? [] : [missingRules(count, omitted)];
+  const amount = (items: Guide[]) => (items.every(isShown) ? '전체 내용' : `${items.filter(isShown).length}건만 내용을 실음`);
+  const ruleLine = (item: Guide) => (isShown(item) ? guideLine(fence, item) : `- id=${item.id} | ${fence.wrap(quote(item.title, SNIPPET_LIMIT))} | 내용을 싣지 않음. mandu_get_document로 읽으세요`);
+  if (all.rules.length > 0) rules.push(`작업 규칙 ${all.rules.length}건(이 프로젝트에 적용, ${amount(all.rules)}).`, ...all.rules.map(ruleLine));
+  if (all.common.length > 0) rules.push(`공통 규칙 ${all.common.length}건(책임지는 사람이 모든 프로젝트에 적용, ${amount(all.common)}).`, ...all.common.map(ruleLine));
   const rest: string[] = [];
   if (all.decisions.total > 0) {
     const left = all.decisions.total - decisions.length;
@@ -414,7 +434,7 @@ function guidanceView(fence: Fence, all: Guidance, max: number): { rules: string
     project_decisions: { total: all.decisions.total, omitted: all.decisions.total - decisions.length, items: decisions.map((item) => guideData(item, false)) },
     reference_documents: { total: all.references.total, omitted: all.references.total - references.length, items: references.map((item) => ({ id: item.id, title: quote(item.title, SNIPPET_LIMIT), written_by_ai: item.byAgent })) },
   };
-  return { rules, rest, data };
+  return { first, rules, rest, data };
 }
 
 /** 문서의 목록. 내용은 싣지 않는다. */
@@ -439,8 +459,31 @@ export function documentPageView(fence: Fence, projectId: string, page: Document
   return { text: lines.join('\n'), data };
 }
 
-/** 문서 하나의 전체 내용. 규칙인지 결정인지 자료인지는 서버의 값(종류, 승인한 사람)으로만 말한다. */
-export function documentView(fence: Fence, d: Document): View {
+/** 문서의 내용을 나눠 실을 때의 한 조각. 글자(코드 포인트) 단위다. */
+export interface DocumentPart {
+  offset: number;
+  /** 한 조각의 크기(UTF-8 바이트). 주지 않으면 끝까지다. */
+  bytes?: number;
+}
+
+/** offset부터 bytes 안에 들어가는 만큼. 적어도 한 글자는 싣는다. */
+function partOf(body: string, { offset, bytes }: DocumentPart): { text: string; start: number; end: number; total: number } {
+  const chars = Array.from(body);
+  const start = Math.min(offset, chars.length);
+  let end = start;
+  for (let used = 0; end < chars.length; end += 1) {
+    used += Buffer.byteLength(chars[end]!, 'utf8');
+    if (bytes !== undefined && used > bytes && end > start) break;
+  }
+  return { text: chars.slice(start, end).join(''), start, end, total: chars.length };
+}
+
+/** 문서 하나의 내용. 나눠 실으면 맨 앞에 끝까지 읽지 않았다는 것과 이어 읽는 방법을 적는다. 규칙인지 결정인지 자료인지는 서버의 값(종류, 승인한 사람)으로만 말한다. */
+export function documentView(fence: Fence, d: Document, wanted: DocumentPart = { offset: 0 }): View {
+  // 글에서 보이지 않는 문자를 먼저 빼야 다음 조각의 시작이 어긋나지 않는다.
+  const part = partOf(quote(d.body, Number.MAX_SAFE_INTEGER).text, wanted);
+  const whole = part.start === 0 && part.end === part.total;
+  const more = part.end < part.total;
   const isRule = d.kind === 'rule' || d.kind === 'common';
   const notice = d.retired
     ? '폐지한 문서입니다. 적용하지 않습니다.'
@@ -463,7 +506,8 @@ export function documentView(fence: Fence, d: Document): View {
     version: d.version,
     retired: d.retired,
     title: quote(d.title, SNIPPET_LIMIT),
-    body: quote(d.body, Number.MAX_SAFE_INTEGER),
+    body: quote(part.text, Number.MAX_SAFE_INTEGER),
+    ...(whole ? {} : { body_offset: part.start, body_total: part.total, complete: !more, ...(more ? { next_offset: part.end } : {}) }),
     ...(isRule && !d.retired ? { approved_rule: true } : {}),
     written_by: personData(d.writtenBy),
     written_by_ai: d.approvedBy === null,
@@ -475,12 +519,13 @@ export function documentView(fence: Fence, d: Document): View {
     notice,
   };
   const lines = [
+    ...(more ? [`[내용 불완전] ${isRule ? '이 규칙은' : '이 문서는'} 아직 끝이 아닙니다. 이어서 mandu_get_document(document_id=${d.id}, offset=${part.end})로 끝까지 읽은 뒤에 쓰세요. 버전이 ${d.version}이 아니면 처음부터 다시 읽습니다.`] : []),
     fence.notice,
     notice,
     `${KIND_LABEL[d.kind]} id=${d.id}, 버전 ${d.version}. ${how}`,
     `제목: ${fence.wrap(quote(d.title, SNIPPET_LIMIT))}`,
     `${d.approvedBy === null ? `AI 작성: ${personText(fence, d.writtenBy)}` : `승인: ${personText(fence, d.approvedBy)}`} | ${d.changedAt}${d.openRequests > 0 ? ` | 열린 변경 요청 ${d.openRequests}건` : ''}`,
-    `내용: ${fence.wrap(quote(d.body, Number.MAX_SAFE_INTEGER))}`,
+    `내용${whole ? '' : `(전체 ${part.total}자 가운데 ${part.start}번째부터 ${part.end}번째 앞까지${more ? '' : ', 끝'})`}: ${fence.wrap(quote(part.text, Number.MAX_SAFE_INTEGER))}`,
   ];
   return { text: lines.join('\n'), data };
 }
@@ -495,6 +540,8 @@ export interface ContextOptions {
   include: ReadonlySet<'history' | 'requests' | 'links'>;
   /** 자르지 않고 받을 칸. 주면 그 칸에 집중해 다른 긴 칸은 짧게 줄이고 이력, 요청, 연결은 싣지 않는다. */
   full: LongField | null;
+  /** 내용까지 실을 규칙. 주지 않으면 전부다. 구조화한 값은 줄이지 않으므로 글만 주는 도구(Codex)에만 쓴다. */
+  shownRules?: ReadonlySet<Guide>;
   myId: string | null;
   /** 이력, 수정 요청, 이어진 업무를 묶음마다 몇 건까지 실을지. 결과가 상한을 넘으면 호출하는 쪽이 줄여서 다시 만든다. */
   maxItems?: number;
@@ -588,7 +635,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const own = focused ? [] : allOwn.slice(0, Math.min(LIST_LIMIT, cap));
   // 규칙은 include와 상관없이 언제나 전부 싣는다. 한 칸에 집중할 때(full)만 빼고, 뺐다고 알린다.
   const guides = options.guidance;
-  const guided = guides === undefined || focused ? null : guidanceView(fence, guides, options.maxGuides ?? 30);
+  const guided = guides === undefined || focused ? null : guidanceView(fence, guides, options.maxGuides ?? 30, options.shownRules);
 
   const latest = options.progress ?? null;
   // 한 칸이 2천 자까지라 자리가 모자라면 다른 긴 칸과 함께 줄인다. 한 칸에 집중할 때도 짧게 싣는다.
@@ -686,6 +733,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   }
 
   const lines = [
+    ...(guided === null ? [] : guided.first),
     fence.notice,
     ...(guided === null ? [] : guided.rules),
     `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,

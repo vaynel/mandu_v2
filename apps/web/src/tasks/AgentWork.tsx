@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { agoOf, refreshed, WORK_TONE } from '../lib/activity.js';
+import { agoOf, endUnknown, refreshed, toolLabel, WORK_TONE } from '../lib/activity.js';
 import type { AgentWork, TaskAgentWork } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { useServerClock } from '../lib/revisit.js';
@@ -15,13 +15,13 @@ import { Text } from '../ui/Text.js';
 /** 처음에 보이는 기록의 수. 나머지는 눌러서 편다. */
 const LOG_SHOWN = 5;
 
-/** "Claude, dev-host 서버, 3분 전 활동"처럼 누가 어디서 언제 일했는지. */
+/** "Claude, dev-host 서버의 Claude Code, 3분 전 활동"처럼 누가 어디서 무엇으로 언제 일했는지. */
 export function useWorkMeta(): (work: AgentWork, now: number) => string {
   const { t, dateTime } = useI18n();
   return (work, now) => {
     const ago = agoOf(work.activeAt, now);
-    const when = work.state === 'ended' ? t('work.at.ended', { at: dateTime(work.endedAt ?? work.activeAt) }) : t(`work.at.${work.state}`, { ago: t(ago.key, ago.vars) });
-    return t('work.meta', { name: work.agent?.displayName ?? '', device: work.device ?? '', when });
+    const when = work.state === 'ended' ? t('work.at.ended', { at: dateTime(work.endedAt ?? work.activeAt) }) : t(endUnknown(work, now) ? 'work.at.waiting.unknown' : `work.at.${work.state}`, { ago: t(ago.key, ago.vars) });
+    return t('work.meta.tool', { name: work.agent?.displayName ?? '', device: work.device ?? '', tool: toolLabel(work.tool), when });
   };
 }
 
@@ -44,7 +44,7 @@ export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolea
                 title={<Tag tone={WORK_TONE[item.state]}>{t(`work.state.${item.state}`)}</Tag>}
                 sub={
                   <span className="flex flex-col gap-1">
-                    {item.state === 'attention' || item.state === 'waiting' ? <Text tone="text">{t(`work.guide.${item.state}`, { device: item.device ?? '' })}</Text> : null}
+                    {item.state === 'attention' || item.state === 'waiting' ? <Text tone="text">{t(endUnknown(item, now) ? 'work.guide.waiting.unknown' : `work.guide.${item.state}`, { device: item.device ?? '', tool: toolLabel(item.tool) })}</Text> : null}
                     <span>{meta(item, now)}</span>
                   </span>
                 }
@@ -87,6 +87,11 @@ export function AgentWorkLog({ work }: { work: TaskAgentWork }) {
   const [all, setAll] = useState(false);
   if (work.log.length === 0) return null;
   const shown = all ? work.log : work.log.slice(0, LOG_SHOWN);
+  const logMeta = ({ by, device, tool, at }: TaskAgentWork['log'][number]) => {
+    const name = by?.displayName ?? '';
+    if (device === null) return t('decision.meta', { name, at: dateTime(at) });
+    return tool === null ? t('work.meta', { name, device, when: dateTime(at) }) : t('work.meta.tool', { name, device, tool: toolLabel(tool), when: dateTime(at) });
+  };
   return (
     <Panel
       id="task-work-log-title"
@@ -106,7 +111,7 @@ export function AgentWorkLog({ work }: { work: TaskAgentWork }) {
           <Row
             key={`${item.kind}:${item.at}:${index}`}
             title={t(`work.log.${item.kind}`)}
-            sub={item.device === null ? t('decision.meta', { name: item.by?.displayName ?? '', at: dateTime(item.at) }) : t('work.meta', { name: item.by?.displayName ?? '', device: item.device, when: dateTime(item.at) })}
+            sub={logMeta(item)}
           />
         ))}
       </Rows>

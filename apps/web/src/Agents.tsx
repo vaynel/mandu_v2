@@ -1,7 +1,7 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { LoadState, useConfirm, useToast } from './feedback.js';
-import { enrollCommand, enrollmentProgress } from './lib/agents.js';
+import { AI_TOOLS, type AiTool, aiToolLabel, enrollCommand, enrollmentProgress, suggestTool } from './lib/agents.js';
 import { type AgentDevice, api, type IssuedEnrollment, type Me, type MyAgent, type OpenEnrollment } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
@@ -12,7 +12,7 @@ import { Code } from './ui/Code.js';
 import { Dialog } from './ui/Dialog.js';
 import { Field } from './ui/Field.js';
 import { IconButton } from './ui/IconButton.js';
-import { Input } from './ui/Input.js';
+import { Input, Select } from './ui/Input.js';
 import { Menu, MenuItem } from './ui/Menu.js';
 import { Note } from './ui/Note.js';
 import { Panel } from './ui/Panel.js';
@@ -252,10 +252,13 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
   const toast = useToast();
   const nameId = useId();
   const formId = useId();
+  const toolId = useId();
   const { agent, device } = target;
   const [name, setName] = useState('');
+  const [tool, setTool] = useState<AiTool | null>(() => suggestTool(agent.displayName));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toolMissing, setToolMissing] = useState(false);
   // 코드의 원문은 여기에만 있다. 다른 단계로 넘어가거나 창이 닫히면 이 상태와 함께 사라진다.
   const [step, setStep] = useState<Step>({ at: 'ask' });
   const issued = step.at === 'code' ? step.issued : null;
@@ -287,6 +290,10 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
     const trimmed = name.trim();
     if (device === null && trimmed === '') {
       setError(t('reason.agent.device_name'));
+      return;
+    }
+    if (tool === null) {
+      setToolMissing(true);
       return;
     }
     setBusy(true);
@@ -331,7 +338,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
         <Note tone="ok" live>
           {t('agents.attached.body', { name: step.name, agent: agent.displayName })}
         </Note>
-        <p>{t('agents.attached.next')}</p>
+        <p>{t('agents.attached.next', { tool: aiToolLabel(tool ?? 'claude') })}</p>
       </Dialog>
     );
   }
@@ -345,7 +352,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
   }
 
   if (step.at === 'code') {
-    const command = enrollCommand(window.location.origin, device !== null);
+    const command = enrollCommand(window.location.origin, device === null ? null : agent.id, tool ?? 'claude');
     return (
       <Dialog
         open
@@ -378,7 +385,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
           </span>
         </Field>
         <Text tone="faint" size="xs" block>
-          {t('agents.step.after')}
+          {t('agents.step.after', { tool: aiToolLabel(tool ?? 'claude') })}
         </Text>
       </Dialog>
     );
@@ -409,6 +416,20 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
         ) : error === null ? null : (
           <Note tone="stop">{error}</Note>
         )}
+        <Field label={t('agents.tool')} htmlFor={toolId} hint={t(device === null ? 'agents.tool.hint' : 'agents.tool.hint.reattach')} error={toolMissing ? t('agents.tool.required') : null}>
+          <Select id={toolId} name="ai-tool" value={tool ?? ''} aria-invalid={toolMissing} onChange={(event) => (setTool(event.target.value as AiTool), setToolMissing(false))}>
+            {tool === null ? (
+              <option value="" disabled>
+                {t('agents.tool.choose')}
+              </option>
+            ) : null}
+            {AI_TOOLS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
       </form>
     </Dialog>
   );

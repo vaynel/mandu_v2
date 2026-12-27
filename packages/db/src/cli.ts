@@ -5,6 +5,8 @@
 //   node dist/cli.js accounts                     로그인한 적 있는 계정과 권한
 //   node dist/cli.js grant <계정 코드> [항목...]    권한 변경
 //       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
+//   node dist/cli.js agent create <이름> <표시 이름> <책임지는 사람의 계정 코드>
+//       AI 팀원 계정을 만든다. 세션과 토큰은 만들지 않는다. 같은 이름이 있으면 멈춘다.
 //   node dist/cli.js agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>
 //       AI 팀원 계정을 책임지는 사람을 정한다. 정하기 전에는 그 계정의 요청이 모두 거절된다.
 //   node dist/cli.js agent token issue <AI 계정 코드나 이름> [--out <파일의 절대 경로>] [--note <메모>] [--device <서버 이름>] [--replace]
@@ -16,7 +18,7 @@
 //   node dist/cli.js agent device disconnect <AI 계정 코드나 이름> <서버 번호나 이름>   서버 하나를 끊는다(그 서버의 토큰만 끝난다)
 //   node dist/cli.js agent enroll-code <AI 계정 코드나 이름> (--name <새 서버의 이름> | --device <다시 붙일 서버>) [--out <파일의 절대 경로>]
 //       새 서버를 붙이는 일회용 등록 코드를 만든다(10분, 한 번). 화면이 생기기 전의 수단이다. 붙일 서버에서 `mandu enroll`에 붙여 넣는다.
-import { listAccounts, setAccountRights, setAgentManager } from './accounts.js';
+import { createAgentAccount, listAccounts, setAccountRights, setAgentManager } from './accounts.js';
 import { GRANT_ITEMS, parseGrantItems } from './grant.js';
 import { migrate } from './migrate.js';
 import { DEVICE_USAGE, runDeviceCommand, runEnrollCodeCommand } from './device-command.js';
@@ -67,10 +69,22 @@ if (command === 'migrate') {
     if (error instanceof UsageError) console.error(DEVICE_USAGE);
     process.exit(error instanceof UsageError ? 2 : 1);
   }
+} else if (command === 'agent' && args[0] === 'create') {
+  const [, name, displayName, managerId] = args;
+  if (name === undefined || displayName === undefined || managerId === undefined || args.length > 4) {
+    console.error('사용법: agent create <이름> <표시 이름> <책임지는 사람의 계정 코드>');
+    process.exit(2);
+  }
+  try {
+    console.log(`AI 팀원 계정을 만들었습니다. 계정 코드: ${await createAgentAccount({}, name, displayName, managerId)}`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
 } else if (command === 'agent') {
   const [action, agentId, managerId] = args;
   if (action !== 'set-manager' || agentId === undefined || managerId === undefined) {
-    console.error(`사용법: agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>\n${TOKEN_USAGE}\n${DEVICE_USAGE}`);
+    console.error(`사용법: agent create <이름> <표시 이름> <책임지는 사람의 계정 코드>\n        agent set-manager <AI 계정 코드> <책임지는 사람의 계정 코드>\n${TOKEN_USAGE}\n${DEVICE_USAGE}`);
     process.exit(2);
   }
   await setAgentManager({}, agentId, managerId);

@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { type HooksIo, hookEntries, hooksInstallCommand, hooksState, missingPrograms, runHooks, settingsPath, withHooks, withoutHooks } from '../src/hooks.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Io } from '../src/config-file.js';
+import { hookEntries, hooksInstallCommand, hooksState, missingPrograms, runHooks, settingsPath, withHooks, withoutHooks } from '../src/hooks.js';
 
 /* `mandu hooks install`과 `remove`: 있던 설정을 지키고, 겹치지 않고, 되돌릴 수 있고, 깨진 파일은 건드리지 않는지. 임시 HOME으로만 한다. */
 
@@ -40,7 +41,7 @@ interface Ran {
 }
 async function run(args: string[], answer: boolean | null | (() => boolean) = null): Promise<Ran> {
   const ran: Ran = { lines: [], asked: 0 };
-  const io: HooksIo = {
+  const io: Io = {
     print: (line) => void ran.lines.push(line),
     confirm: async () => {
       ran.asked += 1;
@@ -163,6 +164,109 @@ describe('설치', () => {
   });
 });
 
+describe('Codex와 Antigravity', () => {
+  /** 도구마다 설정 파일의 자리와, 이미 있던 내용과, 깨진 모양. */
+  const cases = {
+    codex: { place: ['.codex', 'hooks.json'], existing: { description: '내 훅', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }], PreCompact: [] } }, broken: ['{"hooks": []}', '{"hooks": {"Stop": {}}}', '{'], events: ['Interrupt', 'PermissionRequest', 'PostToolUse', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop'] },
+    antigravity: { place: ['.gemini', 'config', 'hooks.json'], existing: { lint: { enabled: false, PostToolUse: [{ matcher: 'run_command', hooks: [{ command: './lint.sh' }] }], Stop: [{ command: './done.sh' }] } }, broken: ['{"lint": []}', '{"lint": {"Stop": {}}}', '// 주석\n{}'], events: ['PostToolUse', 'PreToolUse', 'SessionStart', 'Stop'] },
+  };
+
+  describe.each(['codex', 'antigravity'] as const)('%s', (tool) => {
+    const { place, broken, events } = cases[tool];
+    const existing: Record<string, any> = cases[tool].existing;
+    let folder: string;
+    const args = (action: string, ...more: string[]) => [action, '--tool', tool, ...more];
+    beforeEach(() => {
+      folder = join(home, ...place.slice(0, -1));
+      file = join(home, ...place);
+      mkdirSync(folder, { recursive: true });
+      process.env.HOME = home;
+      env.CODEX_HOME = join(home, '.codex');
+    });
+    const realHome = process.env.HOME;
+    afterEach(() => {
+      process.env.HOME = realHome;
+    });
+
+    it('있던 훅을 그대로 두고 그 뒤에 더하며, 두 번 실행해도 겹치지 않고, 빼면 설치 전과 같다', async () => {
+      write(existing);
+      const before = readFileSync(file, 'utf8');
+      const ran = await run(args('install'), true);
+      expect(ran.asked).toBe(1);
+      const after = read();
+      const spec = tool === 'codex' ? after.hooks : after['mandu-activity'];
+      expect(Object.keys(spec).filter((name) => name !== 'PreCompact').sort()).toEqual([...events]);
+      if (tool === 'codex') {
+        expect(after.description).toBe('내 훅');
+        expect(after.hooks.Stop[0]).toEqual(existing.hooks.Stop[0]);
+        expect(after.hooks.Stop).toHaveLength(2);
+        expect(ran.lines.join('\n')).toContain('/hooks');
+      } else {
+        expect(after.lint).toEqual(existing.lint);
+        // 시작과 멈춤은 묶음 없이, 도구의 앞뒤는 묶음 안에 적는다.
+        expect(after['mandu-activity'].Stop[0].command).toContain(' hook stop --tool antigravity --url ');
+        expect(after['mandu-activity'].PreToolUse[0].matcher).toBe('ask_question');
+        expect(JSON.stringify(after)).not.toContain('async');
+      }
+      expect(readFileSync(file, 'utf8').match(new RegExp(` hook [a-z-]+ --tool ${tool} --url `, 'g'))).toHaveLength(events.length);
+      expect(await hooksState({ origin: ORIGIN, tokenFile }, file, tool)).toBe('installed');
+      expect(await hooksState({ origin: ORIGIN, tokenFile: '/other' }, file, tool)).toBe('partial');
+      expect((await run(args('install'), true)).lines.join()).toContain('이미 설치돼 있습니다');
+      expect(readFileSync(readdirSync(folder).filter((name) => name.includes('mandu-backup')).map((name) => join(folder, name))[0]!, 'utf8')).toBe(before);
+      expect(`${readFileSync(file, 'utf8')}${ran.lines.join('')}`).not.toContain('mandu_agt_');
+      await run(args('remove', '--yes'));
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    });
+
+    it('비어 있거나 없는 파일에는 새로 쓰고, 깨졌거나 모양이 다르면 고치지 않는다', async () => {
+      writeFileSync(file, '');
+      await run(args('install', '--yes'));
+      expect(await hooksState({ origin: ORIGIN, tokenFile }, file, tool)).toBe('installed');
+      for (const text of broken) {
+        writeFileSync(file, text);
+        const count = readdirSync(folder).length;
+        await expect(run(args('install', '--yes')), text).rejects.toThrow('바꾸지 않았습니다');
+        await expect(run(args('remove', '--yes')), text).rejects.toThrow('바꾸지 않았습니다');
+        expect(readFileSync(file, 'utf8')).toBe(text);
+        expect(readdirSync(folder)).toHaveLength(count);
+      }
+    });
+  });
+
+  it('다시 설치할 때 있던 자리에서 바꿔 다른 훅의 순서가 그대로다', () => {
+    const at = (origin: string) => hookEntries({ origin, tokenFile: '/t' }, '/n', '/s', 'codex');
+    const other = (command: string) => ({ hooks: [{ type: 'command', command }] });
+    const before = withHooks({ hooks: { Stop: [other('first')] } }, at(ORIGIN), 'codex') as { hooks: Record<string, object[]> };
+    before.hooks.Stop!.push(other('last'));
+    before.hooks.SessionStart!.push(other('later'));
+    const after = withHooks(before, at('https://new.example'), 'codex') as typeof before;
+    expect(after.hooks.Stop).toEqual([other('first'), at('https://new.example').Stop![0], other('last')]);
+    expect(after.hooks.SessionStart).toEqual([at('https://new.example').SessionStart![0], other('later')]);
+    expect(JSON.stringify(after)).not.toContain(ORIGIN);
+    // 겹쳐 있던 것은 하나만 남긴다.
+    before.hooks.Stop!.push(at(ORIGIN).Stop![0] as object);
+    expect((withHooks(before, at(ORIGIN), 'codex') as typeof before).hooks.Stop).toHaveLength(3);
+  });
+
+  it('Antigravity에서 꺼 둔 훅은 설치된 것으로 보지 않고, 다시 설치하면 켠다', async () => {
+    const config = { origin: ORIGIN, tokenFile };
+    const spec = withHooks({}, hookEntries(config, '/n', '/s', 'antigravity'), 'antigravity');
+    const target = join(home, 'agy.json');
+    writeFileSync(target, JSON.stringify({ 'mandu-activity': { enabled: false, ...(spec['mandu-activity'] as object) } }));
+    expect(await hooksState(config, target, 'antigravity')).toBe('partial');
+    expect(withHooks(JSON.parse(readFileSync(target, 'utf8')) as Record<string, unknown>, hookEntries(config, '/n', '/s', 'antigravity'), 'antigravity')).toEqual(spec);
+  });
+
+  it('도구마다 자리가 다르고, 모르는 도구는 거절한다', async () => {
+    expect(settingsPath({}, '/h', 'codex')).toBe('/h/.codex/hooks.json');
+    expect(settingsPath({ CODEX_HOME: '/c' }, '/h', 'codex')).toBe('/c/hooks.json');
+    expect(settingsPath({ CODEX_HOME: 'relative' }, '/h', 'codex')).toBe('/h/.codex/hooks.json');
+    expect(settingsPath({}, '/h', 'antigravity')).toBe('/h/.gemini/config/hooks.json');
+    await expect(run(['install', '--tool', 'cursor'], true)).rejects.toThrow('인수');
+    expect(hooksInstallCommand({ origin: ORIGIN, tokenFile: '/t' }, '/n', '/s', 'codex')).toBe(`/n /s hooks install --tool codex --url ${ORIGIN} --token-file /t`);
+  });
+});
+
 describe('빼기와 상태', () => {
   it('자기가 더한 것만 빼고 설치 전과 같게 되돌린다', async () => {
     write(EXISTING);
@@ -175,7 +279,7 @@ describe('빼기와 상태', () => {
 
   it('같은 묶음에 다른 훅이 섞여 있으면 그 훅은 남긴다', () => {
     const entries = hookEntries({ origin: ORIGIN, tokenFile: '/t' }, '/n', '/s');
-    const ours = entries.Stop![0]!.hooks[0]!;
+    const ours = (entries.Stop![0] as { hooks: object[] }).hooks[0]!;
     const mine = { type: 'command', command: 'mandu hook stop' };
     expect(withoutHooks({ hooks: { Stop: [{ hooks: [ours, mine] }] } })).toEqual({ hooks: { Stop: [{ hooks: [mine] }] } });
     expect(withoutHooks(withHooks({}, entries))).toEqual({});

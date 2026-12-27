@@ -4,8 +4,8 @@ import './node-version.js';
 
 /* `mandu` 명령.
      mandu enroll   이 서버를 AI 팀원 계정에 붙인다(일회용 등록 코드). 토큰 파일을 만든다
-     mandu status   붙은 계정, 서버 이름, 토큰의 만료, 훅의 설치 여부를 보여 준다
-     mandu mcp      AI 도구가 띄우는 MCP 업무 도구(표준 입출력)
+     mandu status   붙은 계정, 서버 이름, 토큰의 만료, AI 도구마다 MCP 등록과 훅의 설치 여부를 보여 준다
+     mandu mcp      AI 도구가 띄우는 MCP 업무 도구(표준 입출력). install과 remove를 주면 AI 도구에 등록하고 뺀다
      mandu hooks    AI 도구의 설정에 작업 과정 기록(훅)을 더하고 뺀다
      mandu hook     그 훅이 부르는 명령. 사람이 직접 부르지 않는다
    `mandu worker`는 워커를 만들 때 더한다.
@@ -44,6 +44,13 @@ async function main(): Promise<void> {
       log(error instanceof ConfigError ? error.message : `시작하지 못했습니다(${error instanceof Error ? error.name : '알 수 없는 오류'})`);
       process.exitCode = 1;
     });
+  } else if (command === 'mcp') {
+    const { MCP_USAGE, runMcpSetup } = await import('./mcp-install.js');
+    await runMcpSetup(rest, process.env).catch((error: unknown) => {
+      if (error instanceof ConfigError) return failConfig(error.message, MCP_USAGE, /인수/.test(error.message));
+      const code = (error as { code?: unknown } | null)?.code;
+      return fail(`등록을 바꾸지 못했습니다(${typeof code === 'string' && /^E[A-Z]+$/.test(code) ? code : error instanceof Error ? error.name : '알 수 없는 오류'}).`);
+    });
   } else if (command === 'enroll') {
     const { ENROLL_USAGE, explainEnrollFailure, runEnroll } = await import('./enroll.js');
     const { InputAborted } = await import('./secret-input.js');
@@ -69,10 +76,10 @@ async function main(): Promise<void> {
       return fail(`설정 파일을 바꾸지 못했습니다(${typeof code === 'string' && /^E[A-Z]+$/.test(code) ? code : error instanceof Error ? error.name : '알 수 없는 오류'}).`);
     });
   } else {
-    const [{ ENROLL_USAGE }, { STATUS_USAGE }, { HOOKS_USAGE }] = await Promise.all([import('./enroll.js'), import('./status.js'), import('./hooks.js')]);
+    const [{ ENROLL_USAGE }, { STATUS_USAGE }, { HOOKS_USAGE }, { MCP_USAGE }] = await Promise.all([import('./enroll.js'), import('./status.js'), import('./hooks.js'), import('./mcp-install.js')]);
     const usage = [
       '사용법: mandu <enroll | status | mcp | hooks>',
-      ...[ENROLL_USAGE, STATUS_USAGE, HOOKS_USAGE].map((item) => item.replace('사용법: ', '  ')),
+      ...[ENROLL_USAGE, STATUS_USAGE, MCP_USAGE, HOOKS_USAGE].map((item) => item.replace('사용법: ', '  ')),
       '  mandu mcp',
       '    환경 변수 MANDU_URL(https 주소)과 MANDU_TOKEN_FILE(AI 팀원 토큰 파일의 절대 경로)이 필요합니다.',
     ].join('\n');

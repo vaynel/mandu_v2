@@ -22,18 +22,24 @@ const newKey = () => Buffer.from(randomUUID().replaceAll('-', '').repeat(2), 'he
 
 async function seed() {
   const lead = await addSignedInUser(owner, 'JaeHyun Kim', secret);
-  const claude = await addSignedInAgent(owner, 'Claude', secret, lead.id);
-  await owner.query("update mandu.users set display_name = 'Claude' where id = $1", [claude.id]);
-  const project = await addProject(owner, `만두 개발 ${randomUUID().slice(0, 8)}`, lead.id, { [claude.id]: 'member' });
+  // 도구마다 다른 AI 팀원이다.
+  const teammate = async (name: string) => {
+    const user = await addSignedInAgent(owner, name, secret, lead.id);
+    await owner.query('update mandu.users set display_name = $2 where id = $1', [user.id, name]);
+    return user;
+  };
+  const [claude, codex, antigravity] = [await teammate('Claude'), await teammate('Codex'), await teammate('Antigravity')];
+  const project = await addProject(owner, `만두 개발 ${randomUUID().slice(0, 8)}`, lead.id, { [claude.id]: 'member', [codex.id]: 'member', [antigravity.id]: 'member' });
   const context = (token: string) => request.newContext({ baseURL: apiUrl, extraHTTPHeaders: bearer(token) });
-  const [here, dev3] = await Promise.all([context(claude.agentToken!), addAgentToken(owner, claude.id, 'dev3').then(context)]);
+  const [here, dev3, onCodex, onAntigravity] = await Promise.all([context(claude.agentToken!), addAgentToken(owner, claude.id, 'dev3').then(context), context(codex.agentToken!), context(antigravity.agentToken!)]);
   const begin = async (api: APIRequestContext, title: string, progress?: Record<string, string>) => {
-    const created = (await (await write(here, `/worker/v1/projects/${project.publicId}/tasks`, { title, ownerId: claude.publicId, goal: '목표를 적은 글' })).json()).task as { id: string; version: number };
-    const started = await here.patch(`/worker/v1/tasks/${created.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: created.version }, params: { status: 'active' } } });
+    const [maker, user, tool] = api === onCodex ? [api, codex, 'codex'] : api === onAntigravity ? [api, antigravity, 'antigravity'] : [here, claude, 'claude-code'];
+    const created = (await (await write(maker, `/worker/v1/projects/${project.publicId}/tasks`, { title, ownerId: user.publicId, goal: '목표를 적은 글' })).json()).task as { id: string; version: number };
+    const started = await maker.patch(`/worker/v1/tasks/${created.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: created.version }, params: { status: 'active' } } });
     expect(started.status(), await started.text()).toBe(200);
     const session = newKey();
     const signal = async (kind: string, extra: object = {}) => {
-      const response = await api.post('/worker/v1/agent-signals', { data: { session, tool: 'claude-code', signal: kind, at: new Date().toISOString(), ...extra } });
+      const response = await api.post('/worker/v1/agent-signals', { data: { session, tool, signal: kind, at: new Date().toISOString(), ...extra } });
       expect(response.status(), await response.text()).toBe(200);
     };
     await signal('link', { taskId: created.id });
@@ -43,7 +49,7 @@ async function seed() {
   /** 마지막 활동과 시작을 분만큼 앞당긴다. */
   const age = (id: string, minutes: number) =>
     owner.query("update mandu.agent_work w set active_at = active_at - $2 * interval '1 minute', started_at = started_at - $2 * interval '1 minute' where task_id = (select id from mandu.tasks where public_id = $1)", [id, minutes]);
-  return { lead, project, here, dev3, begin, age, dispose: () => Promise.all([here.dispose(), dev3.dispose()]) };
+  return { lead, project, here, dev3, onCodex, onAntigravity, begin, age, dispose: () => Promise.all([here, dev3, onCodex, onAntigravity].map((api) => api.dispose())) };
 }
 
 async function open(browser: Browser, user: SeededUser, options: Parameters<Browser['newContext']>[0]) {
@@ -113,10 +119,10 @@ for (const size of [PHONE, DESK]) {
     await expect(board.getByRole('listitem')).toHaveCount(4);
     const rows = await board.getByRole('listitem').allInnerTexts();
     expect(rows.map((row) => row.split('\n').filter((line) => line !== '').slice(0, 4))).toEqual([
-      ['확인 필요', 'GitHub 연동', '남은 작업: 변경 내용 비교 화면, 전체 시험', 'Claude, dev3 서버, 2시간 전부터 활동 없음'],
-      ['작업 중', 'AI 작업 과정 자동 기록', '다음 작업: 화면 구현', 'Claude, dev-host 서버, 3분 전 활동'],
-      ['입력 대기', '알림 보내기', '진행 상황 기록 없음', 'Claude, dev-host 서버, 12분 전 응답'],
-      ['종료', 'Wiki 문서 등록', '남은 작업 없음', expect.stringMatching(/^Claude, dev-host 서버, \d+월 \d+일 .* 종료$/)],
+      ['확인 필요', 'GitHub 연동', '남은 작업: 변경 내용 비교 화면, 전체 시험', 'Claude, dev3 서버의 Claude Code, 2시간 전부터 활동 없음'],
+      ['작업 중', 'AI 작업 과정 자동 기록', '다음 작업: 화면 구현', 'Claude, dev-host 서버의 Claude Code, 3분 전 활동'],
+      ['입력 대기', '알림 보내기', '진행 상황 기록 없음', 'Claude, dev-host 서버의 Claude Code, 12분 전 응답'],
+      ['종료', 'Wiki 문서 등록', '남은 작업 없음', expect.stringMatching(/^Claude, dev-host 서버의 Claude Code, \d+월 \d+일 .* 종료$/)],
     ]);
     await fits(page);
     await shots(page, 'dashboard');
@@ -135,7 +141,7 @@ for (const size of [PHONE, DESK]) {
     for (const text of ['완료한 작업', '저장소 연결, 변경 내용 조회', '남은 작업', '변경 내용 비교 화면, 전체 시험', '다음 작업', '비교 화면의 목록 구현']) await expect(progress).toContainText(text);
     const log = page.getByRole('region', { name: '작업 기록' });
     expect((await log.getByRole('listitem').allInnerTexts()).map((row) => row.split('\n')[0])).toEqual(['진행 상황 기록', '작업 시작']);
-    await expect(log).toContainText('Claude, dev3 서버');
+    await expect(log).toContainText('Claude, dev3 서버의 Claude Code, ');
     await fits(page);
     await shots(page, 'task-attention');
 
@@ -207,7 +213,7 @@ test('칸반 카드에는 확인이 필요한 것만 표시하고, 영어로도 
   await page.goto(`/projects/${project.publicId}/dashboard`);
   const board = page.getByRole('region', { name: 'AI work' });
   await expect(board).toContainText('Needs a check');
-  await expect(board).toContainText('Claude, server dev-host, last active 31 min ago');
+  await expect(board).toContainText('Claude, Claude Code on server dev-host, last active 31 min ago');
   await fits(page);
   await shots(page, 'dashboard-en');
 
@@ -221,3 +227,40 @@ test('칸반 카드에는 확인이 필요한 것만 표시하고, 영어로도 
   await context.close();
   await dispose();
 });
+
+for (const size of [PHONE, DESK]) {
+  test(`${size.viewport.width}px에서 도구마다 이름이 구분되고, 종료를 알리지 않는 Antigravity의 오래된 입력 대기는 종료 여부를 알 수 없다고 보인다`, async ({ browser }) => {
+    const { lead, project, here, onCodex, onAntigravity, begin, age, dispose } = await seed();
+    await begin(here, '화면 구현', { next: '업무 상세의 상태' });
+    const codex = await begin(onCodex, '검색 속도 개선', { done: '느린 조회 찾기', remaining: '색인 추가', next: '색인 추가' });
+    const fresh = await begin(onAntigravity, '안내 문구 정리');
+    const old = await begin(onAntigravity, '아이콘 교체', { done: '목록 작성', remaining: '교체', next: '교체' });
+    await codex.signal('stop');
+    await fresh.signal('stop');
+    await old.signal('stop');
+    await age(codex.id, 45);
+    await age(old.id, 180);
+    const { context, page, errors } = await open(browser, lead, size);
+    await page.goto(`/projects/${project.publicId}/dashboard`);
+    const row = (title: string) => page.getByRole('region', { name: 'AI 작업 현황' }).getByRole('listitem').filter({ hasText: title });
+    await expect(row('화면 구현')).toContainText('Claude, dev-host 서버의 Claude Code, 방금 활동');
+    await expect(row('검색 속도 개선')).toContainText('Codex, dev-host 서버의 Codex, 45분 전 응답');
+    await expect(row('검색 속도 개선')).not.toContainText('알 수 없음');
+    await expect(row('안내 문구 정리')).toContainText('Antigravity, dev-host 서버의 Antigravity, 방금 응답');
+    await expect(row('안내 문구 정리')).not.toContainText('알 수 없음');
+    await expect(row('아이콘 교체')).toContainText('입력 대기');
+    await expect(row('아이콘 교체')).toContainText('3시간 전 응답, 종료 여부 알 수 없음');
+    await fits(page);
+    await shots(page, 'dashboard-tools');
+    await row('아이콘 교체').getByRole('link').click();
+    await expect(page.getByRole('region', { name: 'AI 작업 상태' })).toContainText('Antigravity는 대화를 닫아도 알려 주지 않습니다. dev-host 서버에서 대화가 열려 있는지 확인해 주세요');
+    const log = page.getByRole('region', { name: '작업 기록' }).getByRole('listitem');
+    await expect(log.filter({ hasText: '작업 시작' })).toContainText('dev-host 서버의 Antigravity, ');
+    await expect(log.filter({ hasText: '진행 상황 기록' })).not.toContainText('서버의');
+    await fits(page);
+    await shots(page, 'task-antigravity');
+    expect(errors).toEqual([]);
+    await context.close();
+    await dispose();
+  });
+}

@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { AI_TOOL, type AiTool } from './ai-tools.js';
 
 /* `mandu mcp`의 설정(`mandu enroll`과 `mandu status`도 같은 확인을 쓴다). 받는 것은 둘뿐이다: Mandu 주소(MANDU_URL)와 AI 팀원 토큰 파일의 경로(MANDU_TOKEN_FILE).
    DB 접속 정보, 세션 비밀값, 모델 API 키는 받지 않는다(docs/14 AI-7).
@@ -51,11 +52,11 @@ export function parseOrigin(rawUrl: string | undefined, label = 'MANDU_URL'): st
 }
 
 /**
- * 토큰 파일의 기본 경로: ~/.config/mandu/<Mandu 호스트>/agent.token. `mandu enroll`이 여기에 쓰고 `mandu status`가 여기서 찾는다.
+ * 토큰 파일의 기본 경로: ~/.config/mandu/<Mandu 호스트>/agent.token(Codex는 codex.token, Antigravity는 antigravity.token). `mandu enroll`이 여기에 쓰고 `mandu status`가 여기서 찾는다.
  * 호스트는 확인을 마친 주소에서만 얻는다. 포트의 쌍점은 폴더 이름에 쓰지 않는다.
  */
-export function defaultTokenFile(origin: string, home: string = homedir()): string {
-  return join(home, '.config', 'mandu', new URL(origin).host.replace(/[^A-Za-z0-9.-]/g, '_'), 'agent.token');
+export function defaultTokenFile(origin: string, home: string = homedir(), tool: AiTool = 'claude'): string {
+  return join(home, '.config', 'mandu', new URL(origin).host.replace(/[^A-Za-z0-9.-]/g, '_'), AI_TOOL[tool].tokenName);
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {

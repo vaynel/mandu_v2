@@ -742,6 +742,26 @@ for (const node of BUNDLE_NODES) {
     expect((await (await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${token}` } })).get('/worker/v1/me')).status()).toBe(401);
     expect((await mcp.ok('mandu_whoami')).data.device.id).toBe(device.public_id);
 
+    // 도구를 잘못 골라 다른 AI 팀원의 토큰 파일을 가리키면 그 파일을 지킨다. 화면의 명령(--account)이면 코드를 쓰기 전에 멈춘다.
+    const other = await addSignedInAgent(owner, 'Codex', secret, lead.user.id);
+    const issued = await write(lead.context, `/api/v1/agents/${other.publicId}/enrollments`, { name: 'dev3' });
+    const otherCode = (await issued.json()).enrollment.code as string;
+    const stopped = await run(['enroll', '--url', apiUrl, '--replace', '--account', other.publicId], `${otherCode}\n`);
+    expect(stopped.code).toBe(1);
+    expect(stopped.stderr).toContain('등록 코드도 쓰지 않았습니다');
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(renewed);
+    // 멈췄을 때 코드는 쓰이지 않았다. 계정을 모르고 실행하면 새 토큰을 다른 파일에 두고 그 경로를 안내한다.
+    const aside = await run(['enroll', '--url', apiUrl, '--replace'], `${otherCode}\n`);
+    expect(aside.code, aside.stderr).toBe(0);
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(renewed);
+    expect((await mcp.ok('mandu_whoami')).data.id).toBe(ai.publicId);
+    const saved = /토큰 파일: (.*)\n/.exec(aside.stdout)![1]!;
+    expect(saved).not.toBe(tokenFile);
+    expect(aside.stdout).toContain(`MANDU_TOKEN_FILE=${saved}`);
+    const asOther = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${readFileSync(saved, 'utf8').trim()}` } });
+    contexts.push(asOther);
+    expect((await (await asOther.get('/worker/v1/me')).json()).account.id).toBe(other.publicId);
+
     // 책임지는 사람이 서버를 끊으면 다음 호출부터 거절되고, 다시 붙이라고 안내한다.
     expect((await write(lead.context, `/api/v1/devices/${device.public_id}/disconnect`)).status()).toBe(200);
     const refused = await mcp.call('mandu_whoami');

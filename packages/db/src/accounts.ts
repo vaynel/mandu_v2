@@ -96,6 +96,34 @@ export function setAccountRights(connection: pg.ClientConfig, accountId: string,
   });
 }
 
+/** 이 설치의 운영자가 만든 AI 팀원 계정의 발급자. 로그인 서버의 사람 계정과 섞이지 않는다. */
+const AGENT_ISSUER = 'urn:mandu:dev-host:agent';
+
+/**
+ * AI 팀원 계정을 책임지는 사람과 함께 만들고 계정 코드를 돌려준다. 세션과 토큰은 만들지 않는다.
+ * 같은 이름의 계정이 이미 있으면 바꾸지 않고 오류를 낸다. 만들어도 초대받기 전에는 어떤 프로젝트도 보이지 않는다.
+ */
+export function createAgentAccount(connection: pg.ClientConfig, name: string, displayName: string, managerId: string): Promise<string> {
+  // 이름은 명령에서 계정을 가리키고 토큰 파일의 이름에 들어간다.
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) throw new Error('이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 하이픈만 32자까지 씁니다.');
+  const label = displayName.trim();
+  if (label === '' || label.length > 80 || /[\u0000-\u001f\u007f]/.test(label)) throw new Error('표시 이름은 1자에서 80자로 적습니다.');
+  return connected(connection, async (client) => {
+    // 화면에서 다른 이름과 구분되지 않는 이름을 만들지 못하게, 보이지 않는 문자가 있으면 거절한다. 목록은 문서와 결정 요청의 것과 같다.
+    const { rows: seen } = await client.query<{ hidden: boolean }>('select mandu_private.strip_hidden($1) <> $1 as hidden', [label]);
+    if (seen[0]!.hidden) throw new Error('표시 이름에 보이지 않는 문자가 있습니다. 직접 입력해 주세요.');
+    const { rows: managers } = await client.query<{ id: string }>("select id from mandu.users where public_id::text = $1 and kind = 'human' and disabled_at is null", [managerId]);
+    if (managers[0] === undefined) throw new Error('책임지는 사람의 계정 코드가 맞지 않습니다. 정지되지 않은 사람 계정이어야 합니다.');
+    const { rows } = await client.query<{ public_id: string }>(
+      `insert into mandu.users (issuer, subject, display_name, kind, managed_by) values ($1, $2, $3, 'agent', $4)
+       on conflict (issuer, subject) do nothing returning public_id`,
+      [AGENT_ISSUER, name, label, managers[0].id],
+    );
+    if (rows[0] === undefined) throw new Error('같은 이름의 AI 팀원 계정이 이미 있습니다. 바꾸지 않았습니다. 목록은 accounts 명령으로 봅니다.');
+    return rows[0].public_id;
+  });
+}
+
 /**
  * AI 팀원 계정을 책임지는 사람을 정한다. 책임지는 사람이 없거나 정지된 AI 계정은 모든 요청이 거절된다.
  * 대상은 AI 계정, 책임지는 사람은 정지되지 않은 사람 계정이어야 한다.

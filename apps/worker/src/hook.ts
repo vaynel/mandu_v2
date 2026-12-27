@@ -1,23 +1,24 @@
 import { writeSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { AI_TOOL, type AiTool, isAiTool } from './ai-tools.js';
 import { parseOrigin, readToken } from './config.js';
+import { contextOutput, continueOutput, type HookInput, idleOutput, isUnattended, parseInput } from './hook-input.js';
 import { acquireLock, type HookState, readState, releaseLock, sessionKeyOf, stateDir, sweep, writeState } from './hook-state.js';
 
-/* `mandu hook <이벤트>`: AI 도구(Claude Code)가 정해진 때에 부른다. 사람이 직접 부르는 명령이 아니다.
+/* `mandu hook <이벤트>`: AI 도구(Claude Code, Codex, Antigravity)가 정해진 때에 부른다. 사람이 직접 부르는 명령이 아니다.
      session-start   진행 중인 내 업무와 진행 상황을 대화에 전달한다
      post-tool-use   자기 업무에 쓰기를 했으면 대화와 업무를 잇고, 이어진 대화의 활동을 5분에 한 번 알린다
      notification    도구 사용의 승인이나 입력을 기다린다고 알린다
+     interrupt       사용자가 작업을 중단했다. 입력을 기다린다고 알린다(Codex)
      stop            입력을 기다린다고 알리고, 때가 됐으면 진행 상황을 적어 달라고 한 번 청한다. 백그라운드 작업이 남았으면 활동으로 알린다
      session-end     대화가 끝났다고 알린다
    - 사용자의 작업을 막지 않는다. 무엇이 잘못돼도 조용히 0으로 끝나고, 정한 시간이 지나면 하던 일을 버리고 끝난다.
-   - 훅의 입력에는 대화, 명령, 도구의 입력과 출력, 파일 이름, 폴더가 들어 있다. 여기서 쓰는 것은 session_id, agent_id가 있는지, tool_name, stop_hook_active,
-     남은 백그라운드 작업이 있는지와 mandu 도구의 task_id뿐이고, 서버로 보내는 칸은 signalBody 한 곳에서만 만든다.
+   - 훅의 입력에는 대화, 명령, 도구의 입력과 출력, 파일 이름, 폴더가 들어 있다. 쓰는 것은 hook-input.ts가 꺼내는 HookInput의 칸뿐이고, 서버로 보내는 칸은 signalBody 한 곳에서만 만든다.
    - 입력의 값은 권한의 근거가 아니다. 이을 수 있는 업무인지는 서버가 토큰의 계정으로 다시 판단한다.
-   - 사람이 보고 있지 않은 실행(claude -p, Agent SDK)에는 글을 넣지 않는다. 결과만 쓰는 스크립트의 답이 바뀌지 않게 하려는 것이다. 신호는 똑같이 보낸다. */
+   - 사람이 보고 있지 않은 실행(claude -p, Agent SDK, codex exec, agy -p)에는 글을 넣지 않는다. 결과만 쓰는 스크립트의 답이 바뀌지 않게 하려는 것이다. 신호는 똑같이 보낸다. */
 
-export const HOOK_EVENTS = ['session-start', 'post-tool-use', 'notification', 'stop', 'session-end'] as const;
+export const HOOK_EVENTS = ['session-start', 'post-tool-use', 'notification', 'interrupt', 'stop', 'session-end'] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
-export const TOOL_KIND = 'claude-code';
 
 /** 활동 신호의 간격. */
 export const ACTIVITY_GAP_MS = 5 * 60_000;
@@ -26,66 +27,31 @@ const RETRY_GAP_MS = 60_000;
 /** 진행 상황을 다시 청하기까지의 간격. */
 export const ASK_GAP_MS = 30 * 60_000;
 
-/** 프로세스가 시작한 때부터 재는 한도와 요청 하나의 한도(ms). 종료 훅은 도구가 1.5초 안에 끊는다. */
+/** 프로세스가 시작한 때부터 재는 한도와 요청 하나의 한도(ms). 종료 훅은 Claude Code가 1.5초 안에, 중단 훅은 Codex가 3초 안에 끊는다. */
 const LIMITS: Record<HookEvent, { total: number; request: number; lock: number }> = {
   'session-start': { total: 4000, request: 3000, lock: 0 },
   'post-tool-use': { total: 5000, request: 3000, lock: 1500 },
   notification: { total: 5000, request: 3000, lock: 1500 },
+  interrupt: { total: 2500, request: 1500, lock: 700 },
   stop: { total: 4500, request: 2000, lock: 1500 },
   'session-end': { total: 1200, request: 800, lock: 300 },
 };
 
-/** 자기 업무에 쓰는 도구. 이 도구를 쓴 대화만 그 업무에 잇는다. 조회, 새 업무 등록, 남의 업무에 하는 일(리뷰, 수정 요청)은 넣지 않는다. */
-export const LINKING_TOOLS: ReadonlySet<string> = new Set([
-  'mandu_start_task',
-  'mandu_update_task',
-  'mandu_report_progress',
-  'mandu_record_progress',
-  'mandu_attach_image',
-  'mandu_advance_task',
-  'mandu_request_decision',
-  'mandu_record_decision',
-]);
+/** Antigravity에는 뒤에서 도는 훅이 없어 도구를 쓸 때마다 끝나기를 기다린다. 서버가 늦을 때 기다리는 시간을 줄인다. */
+const WAITED_LIMITS: Partial<typeof LIMITS> = {
+  'post-tool-use': { total: 2500, request: 1500, lock: 500 },
+  notification: { total: 2500, request: 1500, lock: 500 },
+};
+const limitsOf = (tool: AiTool, event: HookEvent) => (tool === 'antigravity' ? WAITED_LIMITS[event] : undefined) ?? LIMITS[event];
+
 const PROGRESS_TOOL = 'mandu_record_progress';
-const MCP_TOOL = /^mcp__[A-Za-z0-9_-]+?__(mandu_[a-z_]+)$/;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-export interface HookInput {
-  sessionId: string;
-  /** mandu 도구를 불렀으면 그 이름. */
-  tool: string | null;
-  /** 이을 업무. 자기 업무에 쓰는 도구를 불렀을 때만 있다. */
-  taskId: string | null;
-  stopHookActive: boolean;
-  /** 하위 에이전트 안에서 불린 훅인지. session_id는 본 대화의 것이다. */
-  subagent: boolean;
-  /** 백그라운드 작업이나 예약된 재개가 남아 있는지. 무엇인지는 보지 않는다. */
-  pendingWork: boolean;
-}
-
-const someEntry = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
-
-/** 훅의 입력에서 쓰는 값만 꺼낸다. 나머지는 버린다. 쓸 수 없는 입력이면 null. */
-export function parseInput(raw: string): HookInput | null {
-  let input: Record<string, unknown>;
-  try {
-    input = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-  if (typeof input !== 'object' || input === null) return null;
-  const sessionId = input.session_id;
-  if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 200) return null;
-  const tool = typeof input.tool_name === 'string' ? (MCP_TOOL.exec(input.tool_name)?.[1] ?? null) : null;
-  const taskId = tool !== null && LINKING_TOOLS.has(tool) ? (input.tool_input as { task_id?: unknown } | null | undefined)?.task_id : undefined;
-  return { sessionId, tool, taskId: typeof taskId === 'string' && UUID.test(taskId) ? taskId : null, stopHookActive: input.stop_hook_active === true, subagent: typeof input.agent_id === 'string', pendingWork: someEntry(input.background_tasks) || someEntry(input.session_crons) };
-}
 
 export type Signal = { kind: 'link'; taskId: string } | { kind: 'activity' | 'stop' | 'end' };
 
 /** 서버로 보내는 본문의 전부. 칸을 더하면 시험의 허용 목록과 docs/08의 표를 함께 고친다. */
-export function signalBody(session: string, signal: Signal, at: number): Record<string, string> {
-  return { session, tool: TOOL_KIND, signal: signal.kind, at: new Date(at).toISOString(), ...(signal.kind === 'link' ? { taskId: signal.taskId } : {}) };
+export function signalBody(tool: AiTool, session: string, signal: Signal, at: number): Record<string, string> {
+  return { session, tool: AI_TOOL[tool].kind, signal: signal.kind, at: new Date(at).toISOString(), ...(signal.kind === 'link' ? { taskId: signal.taskId } : {}) };
 }
 
 export interface HookConfig {
@@ -94,6 +60,8 @@ export interface HookConfig {
 }
 
 export interface HookDeps {
+  /** 훅을 부른 AI 도구. */
+  tool: AiTool;
   config: HookConfig;
   dir: string;
   /** 이 훅이 시작한 때(ms). 신호의 시각이다. */
@@ -107,9 +75,10 @@ export interface HookDeps {
 
 /**
  * 글을 넣지 않을 실행인지. Claude Code는 훅에 CLAUDE_CODE_ENTRYPOINT를 넘기고, 비대화형(-p)은 sdk-cli, Agent SDK는 sdk-ts와 sdk-py다.
+ * Claude Code 안에서 띄운 다른 도구에도 그 변수가 넘어가므로 Claude Code의 훅에서만 본다. Codex와 Antigravity는 isUnattended가 가린다.
  * 공식 문서에는 값의 이름(app.entrypoint)만 있고 환경 변수는 실제로 확인한 것이라, 바뀌었을 때를 위해 MANDU_HOOKS_QUIET=1로도 끌 수 있다.
  */
-export const isQuiet = (env: Record<string, string | undefined>): boolean => env.MANDU_HOOKS_QUIET === '1' || /^sdk(-|$)/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '');
+export const isQuiet = (env: Record<string, string | undefined>, tool: AiTool = 'claude'): boolean => env.MANDU_HOOKS_QUIET === '1' || (tool === 'claude' && /^sdk(-|$)/.test(env.CLAUDE_CODE_ENTRYPOINT ?? ''));
 
 /** 보낸 결과. refused는 서버가 받지 않기로 한 것(권한, 형식)이고, 닿지 못했거나 일시적인 실패는 null이다. */
 type Sent = { taskId: string | null; progressDue: boolean } | 'refused' | null;
@@ -131,7 +100,7 @@ async function call(deps: HookDeps, path: string, timeoutMs: number, body: Recor
 }
 
 async function send(deps: HookDeps, event: HookEvent, session: string, signal: Signal): Promise<Sent> {
-  const answer = await call(deps, '/worker/v1/agent-signals', LIMITS[event].request, signalBody(session, signal, deps.startedAt));
+  const answer = await call(deps, '/worker/v1/agent-signals', limitsOf(deps.tool, event).request, signalBody(deps.tool, session, signal, deps.startedAt));
   if (answer === null || answer.status === 429 || answer.status >= 500) return null;
   if (answer.status !== 200) return 'refused';
   const result = answer.body as { taskId?: unknown; progressDue?: unknown } | null;
@@ -149,8 +118,11 @@ async function sendLinked(deps: HookDeps, event: HookEvent, session: string, sta
   return send(deps, event, session, signal);
 }
 
+/** 이 대화를 구분하는 값. 도구가 다르면 번호가 같아도 다른 대화다. Claude Code는 앞서 쓰던 값을 그대로 쓴다. */
+const keyOf = (deps: HookDeps, input: HookInput): string => sessionKeyOf(deps.dir, deps.config.origin, deps.tool === 'claude' ? input.sessionId : `${deps.tool}:${input.sessionId}`);
+
 async function postToolUse(deps: HookDeps, input: HookInput): Promise<void> {
-  const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
+  const session = keyOf(deps, input);
   const seen = readState(deps.dir, session);
   // 하위 에이전트의 활동은 본 대화의 활동이다. 다만 하위 에이전트가 다른 업무에 썼다고 본 대화의 업무를 바꾸지는 않는다.
   const taskId = input.subagent && seen !== null && seen.task !== null && seen.task !== input.taskId ? null : input.taskId;
@@ -158,7 +130,7 @@ async function postToolUse(deps: HookDeps, input: HookInput): Promise<void> {
   // 이어지지 않은 대화는 아무것도 보내지 않는다. 이어진 대화도 대부분 여기서 끝난다. 파일 하나를 읽을 뿐이다.
   if (taskId === null && (seen === null || seen.task === null || (!due(seen) && seen.worked))) return;
   // 다른 훅이 보내는 중이면 활동은 그 훅에 맡긴다. 연결과, 도구를 썼다는 첫 표시는 기다렸다가 남긴다.
-  if (!(await acquireLock(deps.dir, session, taskId === null && seen!.worked ? 0 : LIMITS['post-tool-use'].lock))) return;
+  if (!(await acquireLock(deps.dir, session, taskId === null && seen!.worked ? 0 : limitsOf(deps.tool, 'post-tool-use').lock))) return;
 
   const before = readState(deps.dir, session);
   if (taskId === null && (before === null || before.task === null)) return;
@@ -193,12 +165,12 @@ async function postToolUse(deps: HookDeps, input: HookInput): Promise<void> {
 export const askText = (taskId: string): string =>
   `Mandu 업무(task_id=${taskId})의 진행 상황을 기록한 지 30분이 지났습니다. 새로 기록할 것이 있으면 mandu_record_progress로 완료한 작업, 남은 작업, 다음 작업을 남기고 끝내세요. 기록할 것이 없으면 그대로 끝내도 됩니다. 사용자에게 한 질문은 이미 전달됐으므로 되풀이하지 않습니다.`;
 
-/** 답을 마쳤거나(stop) 승인과 입력을 기다린다(notification). 청할 글이 있으면 돌려준다. */
-async function wait(deps: HookDeps, event: 'stop' | 'notification', input: HookInput): Promise<string | null> {
-  const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
+/** 답을 마쳤거나(stop) 승인과 입력을 기다리거나(notification) 중단됐다(interrupt). 청할 글이 있으면 돌려준다. */
+async function wait(deps: HookDeps, event: 'stop' | 'notification' | 'interrupt', input: HookInput): Promise<string | null> {
+  const session = keyOf(deps, input);
   // 연결 신호를 보내는 훅은 보내기 전에 상태 파일부터 쓴다. 파일이 없으면 이어진 적이 없는 대화다. 보내는 중이면 끝나기를 기다린 뒤 다시 읽는다.
   if (readState(deps.dir, session) === null) return null;
-  if (!(await acquireLock(deps.dir, session, LIMITS[event].lock))) return null;
+  if (!(await acquireLock(deps.dir, session, limitsOf(deps.tool, event).lock))) return null;
   const before = readState(deps.dir, session);
   if (before === null || before.task === null || deps.startedAt < before.at) return null;
   // 백그라운드 작업이 남은 채 멈춘 것은 사람을 기다리는 것이 아니다. 작업이 끝나면 도구가 스스로 이어 간다.
@@ -213,13 +185,13 @@ async function wait(deps: HookDeps, event: 'stop' | 'notification', input: HookI
     writeState(deps.dir, session, { ...state, task: null, pending: false });
     return null;
   }
-  const ask = event === 'stop' && !busy && !deps.quiet && !input.stopHookActive && sent.progressDue && before.worked && deps.now() - before.askedAt >= ASK_GAP_MS;
+  const ask = event === 'stop' && !busy && !deps.quiet && !input.stopHookActive && input.finished && sent.progressDue && before.worked && deps.now() - before.askedAt >= ASK_GAP_MS;
   writeState(deps.dir, session, { ...state, task: sent.taskId, pending: false, nextSendAt: busy ? deps.now() + ACTIVITY_GAP_MS : before.nextSendAt, askedAt: ask ? deps.now() : before.askedAt });
-  return ask ? JSON.stringify({ decision: 'block', reason: askText(sent.taskId) }) : null;
+  return ask ? continueOutput(deps.tool, askText(sent.taskId)) : null;
 }
 
 async function sessionEnd(deps: HookDeps, input: HookInput): Promise<void> {
-  const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
+  const session = keyOf(deps, input);
   if (readState(deps.dir, session) === null) return;
   // 잠금을 얻지 못해도 끝났다는 신호는 보낸다. 시각이 가장 늦으므로 서버가 앞뒤를 가린다.
   const locked = await acquireLock(deps.dir, session, LIMITS['session-end'].lock);
@@ -231,7 +203,7 @@ async function sessionEnd(deps: HookDeps, input: HookInput): Promise<void> {
 }
 
 async function sessionStart(deps: HookDeps, input: HookInput): Promise<string | null> {
-  const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
+  const session = keyOf(deps, input);
   // 구분하는 값은 이어진 대화일 때만, 주소가 아니라 본문으로 보낸다. 관계없는 폴더에서 연 대화를 Mandu가 구분할 수 없게 한다.
   const linked = (readState(deps.dir, session)?.task ?? null) !== null;
   const answer = deps.quiet ? null : await call(deps, '/worker/v1/active-work', LIMITS['session-start'].request, linked ? { session } : {});
@@ -243,16 +215,18 @@ async function sessionStart(deps: HookDeps, input: HookInput): Promise<string | 
   if (answer === null || answer.status !== 200) return null;
   const { briefing } = await import('./briefing.js');
   const text = briefing(answer.body, new Date(deps.now()));
-  return text === null ? null : JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } });
+  return text === null ? null : contextOutput(deps.tool, text);
 }
 
 /** 훅 하나를 처리하고 표준 출력에 쓸 글을 돌려준다. 쓸 것이 없으면 null. */
 export async function handleHook(event: HookEvent, raw: string, deps: HookDeps): Promise<string | null> {
-  const input = parseInput(raw);
+  const input = parseInput(raw, deps.tool);
   if (input === null) return null;
+  // Antigravity는 하위 에이전트가 시작하고 멈출 때도 같은 훅을 부른다. 본 대화가 시작하거나 멈춘 것이 아니다.
+  if (deps.tool === 'antigravity' && input.subagent && event !== 'post-tool-use') return null;
   try {
     if (event === 'session-start') return await sessionStart(deps, input);
-    if (event === 'stop' || event === 'notification') return await wait(deps, event, input);
+    if (event === 'stop' || event === 'notification' || event === 'interrupt') return await wait(deps, event, input);
     await (event === 'post-tool-use' ? postToolUse(deps, input) : sessionEnd(deps, input));
     return null;
   } finally {
@@ -261,21 +235,23 @@ export async function handleHook(event: HookEvent, raw: string, deps: HookDeps):
 }
 
 /** `mandu hook`의 인수. 틀렸으면 null(훅은 오류를 내지 않는다). 주지 않은 값은 mandu mcp와 같은 환경 변수에서 읽는다. */
-export function parseHookArgs(args: readonly string[], env: Record<string, string | undefined>): { event: HookEvent; config: HookConfig } | null {
+export function parseHookArgs(args: readonly string[], env: Record<string, string | undefined>): { event: HookEvent; tool: AiTool; config: HookConfig } | null {
   const event = HOOK_EVENTS.find((item) => item === args[0]);
   if (event === undefined) return null;
   let url = env.MANDU_URL;
   let tokenFile = env.MANDU_TOKEN_FILE;
+  let tool: AiTool = 'claude';
   for (let index = 1; index < args.length; index += 2) {
     const value = args[index + 1];
     if (value === undefined) return null;
     if (args[index] === '--url') url = value;
     else if (args[index] === '--token-file') tokenFile = value;
+    else if (args[index] === '--tool' && isAiTool(value)) tool = value;
     else return null;
   }
   try {
     const origin = parseOrigin(url);
-    return tokenFile !== undefined && isAbsolute(tokenFile) ? { event, config: { origin, tokenFile } } : null;
+    return tokenFile !== undefined && isAbsolute(tokenFile) ? { event, tool, config: { origin, tokenFile } } : null;
   } catch {
     return null;
   }
@@ -295,26 +271,38 @@ async function readStdin(): Promise<string> {
 
 /** 훅으로 불린 프로세스의 전부. 언제나 0으로 끝난다. */
 export async function runHook(args: readonly string[], env: Record<string, string | undefined>): Promise<never> {
+  // 무엇이 잘못돼도 도구가 기다리는 모양의 출력은 남긴다. 한 번만 쓴다.
+  let idle = args.includes('antigravity') ? '{}' : '';
   const quit = (): never => {
     releaseLock();
+    try {
+      if (idle !== '') writeSync(1, idle);
+    } catch {
+      // 읽는 쪽이 먼저 끝났다.
+    }
     process.exit(0);
   };
   process.on('uncaughtException', quit);
   process.on('unhandledRejection', quit);
   const parsed = parseHookArgs(args, env);
   if (parsed === null || process.stdin.isTTY === true) return quit();
-  setTimeout(quit, Math.max(0, LIMITS[parsed.event].total - process.uptime() * 1000));
+  const { event, tool, config } = parsed;
+  setTimeout(quit, Math.max(0, limitsOf(tool, event).total - process.uptime() * 1000));
   try {
-    const output = await handleHook(parsed.event, await readStdin(), {
-      config: parsed.config,
+    const raw = await readStdin();
+    idle = idleOutput(tool, raw);
+    const output = await handleHook(event, raw, {
+      tool,
+      config,
       dir: stateDir(env),
       startedAt: Math.round(Date.now() - process.uptime() * 1000),
       now: Date.now,
       fetch,
       readToken,
-      quiet: isQuiet(env),
+      // 글을 넣을 수 있는 훅에서만 실행 방식을 알아본다.
+      quiet: isQuiet(env, tool) || ((event === 'session-start' || event === 'stop') && isUnattended(tool, raw)),
     });
-    if (output !== null) writeSync(1, output);
+    if (output !== null) idle = output;
   } catch {
     // 실패는 조용히 넘긴다. 사용자의 작업이 먼저다.
   }

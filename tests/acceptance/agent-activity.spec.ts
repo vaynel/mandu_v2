@@ -94,9 +94,9 @@ const linked = async (response: Awaited<ReturnType<typeof signal>>): Promise<boo
   return (await response.json()).taskId !== null;
 };
 interface Work {
-  sessions: Array<{ state: string; activeAt: string; endedAt: string | null; device: string; agent: { displayName: string } }>;
+  sessions: Array<{ state: string; activeAt: string; endedAt: string | null; device: string; tool: string; agent: { displayName: string } }>;
   progress: { done: string; remaining: string; next: string; device: string; by: { displayName: string } } | null;
-  log: Array<{ kind: string; device: string; by: { displayName: string } }>;
+  log: Array<{ kind: string; device: string; tool: string | null; by: { displayName: string } }>;
   logTotal: number;
 }
 const workOf = async (who: Person, task: Task): Promise<Work> => {
@@ -126,7 +126,7 @@ interface Machine {
   /** 로컬에 적어 둔 다음 전송 시각을 지금으로 당긴다. */
   ripen(): void;
 }
-function machine(token: string): Machine {
+function machine(token: string, aiTool?: string): Machine {
   const home = mkdtempSync(join(tmpdir(), 'mandu-activity-'));
   const tokenFile = join(home, 'agent.token');
   writeFileSync(tokenFile, `${token}\n`);
@@ -134,7 +134,7 @@ function machine(token: string): Machine {
   const fire: Machine['fire'] = (event, input, url = apiUrl) =>
     new Promise((resolve) => {
       const started = Date.now();
-      const child = execFile(process.execPath, [BUNDLE, 'hook', event, '--url', url, '--token-file', tokenFile], { env: { HOME: home, PATH: process.env.PATH } }, (error, stdout, stderr) =>
+      const child = execFile(process.execPath, [BUNDLE, 'hook', event, ...(aiTool === undefined ? [] : ['--tool', aiTool]), '--url', url, '--token-file', tokenFile], { env: { HOME: home, PATH: process.env.PATH } }, (error, stdout, stderr) =>
         resolve({ stdout, stderr, code: error === null ? 0 : ((error as { code?: number }).code ?? 1), ms: Date.now() - started }),
       );
       child.stdin!.end(JSON.stringify({ transcript_path: '/home/me/x.jsonl', cwd: '/home/me/project', permission_mode: 'default', ...input }));
@@ -230,6 +230,90 @@ test('훅으로 한 바퀴: 시작, 연결, 활동, 입력 대기, 진행 상황
   expect(compacted).toContain('이 대화가 하던 업무');
   expect(compacted).not.toContain('다른 대화가');
 });
+
+/** 도구마다 다른 입력과 출력. 값은 Codex 0.172.0이 실제로 준 것과 Antigravity 공식 문서의 예시다. */
+const TOOLS = {
+  codex: {
+    label: 'codex',
+    base: (session: string) => ({ session_id: session, transcript_path: null, cwd: '/home/me/project', model: 'gpt', permission_mode: 'default' }),
+    start: { source: 'startup' },
+    mandu: (name: string, task: string) => ({ hook_event_name: 'PostToolUse', tool_name: MANDU(name), tool_input: { task_id: task }, tool_response: {}, tool_use_id: 'c1' }),
+    shell: { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } },
+    wait: { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } },
+    stop: { hook_event_name: 'Stop', stop_hook_active: false },
+    again: { stop_hook_active: true },
+    quiet: '',
+    waitOutput: '',
+    context: (output: any) => output.hookSpecificOutput.additionalContext as string,
+    decision: 'block',
+  },
+  antigravity: {
+    label: 'antigravity',
+    base: (session: string) => ({ conversationId: session, rootConversationId: session, workspacePaths: ['/workspace/project'], transcriptPath: '/x', artifactDirectoryPath: '/x', modelName: 'gemini', lastUserInput: 'x', cwd: '/workspace/project' }),
+    start: { hookEventName: 'SessionStart' },
+    mandu: (name: string, task: string) => ({ hookEventName: 'PostToolUse', toolCall: { id: 't1', name: 'call_mcp_tool', args: { ServerName: 'mandu', ToolName: name, Arguments: { task_id: task } } }, stepIdx: 5, result: 'x', error: '' }),
+    shell: { hookEventName: 'PostToolUse', toolCall: { id: 't2', name: 'run_command', args: { CommandLine: 'ls' } }, stepIdx: 6, result: 'x', error: '' },
+    wait: { hookEventName: 'PreToolUse', toolCall: { id: 't3', name: 'ask_question', args: { questions: [] } }, stepIdx: 7 },
+    stop: { hookEventName: 'Stop', executionNum: 0, terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true, continuationActive: false },
+    again: { continuationActive: true, executionNum: 1 },
+    quiet: '{}',
+    waitOutput: '{"decision":"allow"}',
+    context: (output: any) => output.injectSteps[0].systemMessage.systemMessage as string,
+    decision: 'continue',
+  },
+} as const;
+for (const tool of ['codex', 'antigravity'] as const) {
+  test(`${tool}의 훅으로 한 바퀴: 시작, 연결, 승인이나 질문 대기, 활동, 입력 대기, 진행 상황 요청, 끝`, async () => {
+    test.setTimeout(60_000);
+    const { lead, ai, task: newTask } = await team();
+    const task = await newTask();
+    const host = machine(ai.user.agentToken!, tool);
+    const shape = TOOLS[tool];
+    const session = randomUUID();
+    const fire = async (event: string, input: object) => {
+      const result = await host.fire(event, { ...shape.base(session), ...input });
+      expect(result, event).toMatchObject({ code: 0, stderr: '' });
+      return result.stdout;
+    };
+    expect(shape.context(JSON.parse(await fire('session-start', shape.start)))).toContain(`id=${task.id}`);
+    expect(await fire('post-tool-use', shape.shell)).toBe(shape.quiet);
+    expect((await workOf(lead, task)).sessions).toEqual([]);
+    expect(await fire('post-tool-use', shape.mandu('mandu_start_task', task.id))).toBe(shape.quiet);
+    const linkedWork = await workOf(lead, task);
+    expect(linkedWork.sessions).toMatchObject([{ state: 'working', tool }]);
+    expect(linkedWork.log).toMatchObject([{ kind: 'started', tool, device: 'dev-host' }]);
+
+    expect(await fire('notification', shape.wait)).toBe(shape.waitOutput);
+    expect(await states(lead, task)).toEqual(['waiting']);
+    await fire('post-tool-use', shape.shell);
+    expect(await states(lead, task)).toEqual(['working']);
+    expect(await fire('stop', shape.stop)).toBe(shape.quiet);
+    expect(await states(lead, task)).toEqual(['waiting']);
+
+    await fire('post-tool-use', shape.shell);
+    await age(task, 31);
+    expect(await fire('stop', { ...shape.stop, ...shape.again })).toBe(shape.quiet);
+    const asked = JSON.parse(await fire('stop', shape.stop)) as { decision: string; reason: string };
+    expect(asked.decision).toBe(shape.decision);
+    expect(asked.reason).toContain(task.id);
+    expect(await fire('stop', shape.stop)).toBe(shape.quiet);
+
+    // 진행 상황에는 도구가 실리지 않는다. 적은 것은 훅이 아니라 도구 호출이다.
+    expect((await progress(ai, task, { done: '설계' })).status()).toBe(201);
+    if (tool === 'codex') {
+      await fire('interrupt', { hook_event_name: 'Interrupt' });
+      await fire('session-end', { hook_event_name: 'SessionEnd', reason: 'other' });
+      expect((await workOf(lead, task)).log).toMatchObject([{ kind: 'ended', tool }, { kind: 'progress', tool: null }, { kind: 'started', tool }]);
+    } else {
+      // 종료를 알리지 않으므로 오래돼도 입력 대기이고, 같은 계정의 새 대화가 이어받으면 끝난다.
+      await age(task, 600);
+      expect(await states(lead, task)).toEqual(['waiting']);
+      const next = await host.fire('post-tool-use', { ...shape.base(randomUUID()), ...shape.mandu('mandu_update_task', task.id) });
+      expect(next.stdout).toBe('{}');
+      expect((await workOf(lead, task)).log.map((item) => item.kind)).toEqual(['resumed', 'progress', 'started']);
+    }
+  });
+}
 
 test('끝난 대화를 다시 열면 첫 활동에서 하던 업무로 돌아온다. 10분 안이면 종료와 이어받음을 남기지 않는다', async () => {
   const { lead, ai, task: newTask } = await team();
@@ -589,5 +673,16 @@ test('서버가 답하지 않거나 없어도 훅은 정한 시간 안에 조용
     }
   } finally {
     silent.close();
+  }
+  // Antigravity는 훅이 끝나기를 기다린다. 더 짧게 끝나고, 실패해도 빈 객체로 답한다.
+  const waited = machine(ai.user.agentToken!, 'antigravity');
+  const slow = createServer(() => undefined);
+  await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await waited.fire('post-tool-use', { ...TOOLS.antigravity.base(randomUUID()), ...TOOLS.antigravity.mandu('mandu_start_task', task.id) }, `http://127.0.0.1:${(slow.address() as { port: number }).port}`);
+    expect(result).toMatchObject({ code: 0, stdout: '{}', stderr: '' });
+    expect(result.ms).toBeLessThan(3000);
+  } finally {
+    slow.close();
   }
 });

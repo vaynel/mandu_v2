@@ -2126,6 +2126,21 @@ function runPasted(command: string, home: string, code: string): Promise<{ code:
   });
 }
 
+/** 바뀐 창의 그림. MANDU_SHOTS_DIR을 줄 때만 남긴다. */
+async function dialogShots(page: Page, name: string): Promise<void> {
+  if (process.env.MANDU_SHOTS_DIR === undefined) return;
+  const size = page.viewportSize()!;
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.screenshot({ path: `${process.env.MANDU_SHOTS_DIR}/${name}-${width}-${theme}.png`, animations: 'disabled' });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(size);
+}
+
 test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, 코드를 취소하고, 끊는다. 코드는 한 번만 보이고 화면의 명령은 그대로 실행된다', async ({ browser }) => {
   const [boss, stranger, nobody] = await Promise.all([inboxPerson('책임지는 사람'), inboxPerson('다른 책임자'), inboxPerson('AI가 없는 사람')]);
   const [ai, othersAi] = await Promise.all([inboxAgent('Claude', boss), inboxAgent('남의 AI', stranger)]);
@@ -2223,7 +2238,7 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   await dialog.getByRole('button', { name: '코드 만들기' }).click();
   await expect(dialog.getByRole('heading', { name: 'dev3 서버에 붙여 넣기' })).toBeVisible();
   const again = (await dialog.locator('code').nth(0).textContent())!;
-  expect(again).toBe(`${command} --replace`);
+  expect(again).toBe(`${command} --replace --account ${ai.user.publicId}`);
   const second = await runPasted(again, home, (await dialog.locator('code').nth(1).textContent())!);
   expect(second.code, second.stderr).toBe(0);
   const secondToken = readFileSync(tokenFile, 'utf8').trim();
@@ -2232,6 +2247,27 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   await expect(dialog.getByRole('heading', { name: '서버가 붙었습니다' })).toBeVisible({ timeout: 10_000 });
   await dialog.getByRole('button', { name: '닫기' }).click();
   await expect(servers).toHaveCount(2);
+
+  // 다른 도구에서 쓸 때는 도구를 고른다. 명령에 --tool이 붙고, 토큰 파일이 따로 생기고, 그 도구의 등록과 설치를 안내한다.
+  await attach.click();
+  await expect(dialog.getByLabel('AI 도구')).toHaveValue('claude');
+  await dialog.getByLabel('서버 이름').fill('dev-codex');
+  await dialog.getByLabel('AI 도구').selectOption('codex');
+  await dialogShots(page, 'attach-ask');
+  await dialog.getByRole('button', { name: '코드 만들기' }).click();
+  const forCodex = (await dialog.locator('code').nth(0).textContent())!;
+  expect(forCodex).toBe(`${command} --tool codex`);
+  await expect(dialog).toContainText('Codex에서 Mandu의 업무 도구를 쓰고');
+  const third = await runPasted(forCodex, home, (await dialog.locator('code').nth(1).textContent())!);
+  expect(third.code, third.stderr).toBe(0);
+  expect(third.stdout).toMatch(/ mcp install --tool codex .*codex\.token\n/);
+  expect(third.stdout).toMatch(/ hooks install --tool codex .*codex\.token\n/);
+  expect(third.stdout).not.toContain('claude mcp add');
+  expect(await statusOf(readFileSync(tokenFile.replace('agent.token', 'codex.token'), 'utf8').trim())).toBe(200);
+  expect(readFileSync(tokenFile, 'utf8').trim()).toBe(secondToken);
+  await expect(dialog.getByRole('heading', { name: '서버가 붙었습니다' })).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole('button', { name: '닫기' }).click();
+  await expect(servers).toHaveCount(3);
 
   // 코드를 쓰지 않고 창을 닫으면 코드는 화면에서 사라지고, 열린 코드가 있다는 줄만 남는다. 거기서 취소한다.
   await attach.click();
@@ -2258,7 +2294,7 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   await dialog.getByRole('button', { name: '코드 취소' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(mine.getByRole('note')).toHaveCount(0);
-  await expect(servers).toHaveCount(2);
+  await expect(servers).toHaveCount(3);
 
   // 끊기: 확인 창에서 Esc로 그만두면 그대로이고, 끊으면 그 서버의 토큰만 끝난다.
   const menuButton = dev3.getByRole('button', { name: 'dev3 서버의 동작' });
@@ -2273,7 +2309,7 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   await page.getByRole('menuitem', { name: '끊기' }).click();
   await dialog.getByRole('button', { name: '끊기' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'dev3 서버를 끊었습니다' })).toBeVisible();
-  await expect(servers).toHaveCount(1);
+  await expect(servers).toHaveCount(2);
   await expect(mine.getByRole('list', { name: `${ai.user.displayName}의 끊은 서버` })).toContainText('dev3');
   expect([await statusOf(secondToken), await statusOf(ai.user.agentToken!)]).toEqual([401, 200]);
 
@@ -2293,7 +2329,7 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   const phone = await inboxPage(browser, boss, { ...PHONE, colorScheme: 'dark' });
   await phone.page.goto('/settings');
   const narrow = phone.page.getByRole('region', { name: '내 AI 팀원' });
-  await expect(narrow.getByRole('list', { name: `${ai.user.displayName}의 서버` }).getByRole('listitem')).toHaveCount(1);
+  await expect(narrow.getByRole('list', { name: `${ai.user.displayName}의 서버` }).getByRole('listitem')).toHaveCount(2);
   expect(await phone.page.evaluate('document.documentElement.scrollWidth')).toBe(390);
   for (const button of await narrow.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await narrow.getByRole('button', { name: 'dev-host 서버의 동작' }).tap();

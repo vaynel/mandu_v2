@@ -8,7 +8,7 @@ import { ManduApiError, type ManduClient, type Query } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
 import { explain, LocalError } from '../src/errors.js';
 import { createServer, readImage, TOOL_NAMES } from '../src/tools.js';
-import { Fence, limitResult, quote, RESULT_LIMIT, TEXT_LIMIT } from '../src/untrusted.js';
+import { CODEX_RESULT_BYTES, Fence, limitResult, quote, RESULT_LIMIT, TEXT_LIMIT } from '../src/untrusted.js';
 
 const TOKEN = `mandu_agt_${'S'.repeat(43)}`;
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -144,11 +144,11 @@ afterEach(async () => {
   await Promise.all(opened.splice(0).map((client) => client.close()));
 });
 
-async function connect(reply: Reply = standard) {
+async function connect(reply: Reply = standard, clientName = 'unit-test') {
   const backend = fake(reply);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer(backend.client).connect(serverSide);
-  const client = new Client({ name: 'unit-test', version: '0.0.0' });
+  const client = new Client({ name: clientName, version: '0.0.0' });
   await client.connect(clientSide);
   opened.push(client);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
@@ -816,6 +816,22 @@ describe('글 자르기', () => {
     expect(quote('😀'.repeat(3), 4).truncated).toBeUndefined();
   });
 
+  it('Codex가 읽을 때는 경계가 든 글만 주고 4만 바이트의 한도 안으로 줄인다. 쓰기의 번호는 구조화한 값에 그대로 있다', async () => {
+    const long = '가'.repeat(4000);
+    const history = Array.from({ length: 100 }, (_, index) => ({ version: index + 1, at: '2026-12-24T00:00:00Z', by: '사람', byKind: 'human', requestedBy: null, requestedByKind: null, changes: { title: { from: '나'.repeat(300), to: '다'.repeat(300) } } }));
+    const reply: Reply = (call) => (call.path === '/worker/v1/me' ? account : { task: detail({ goal: long, criteria: long, result: long, history }) });
+    const read = async (name?: string) => (await connect(reply, name)).call('mandu_get_context', { task_id: TASK, history_limit: 100 });
+    const [other, codex] = [await read(), await read('codex-mcp-client')];
+    expect(other.data).toBeDefined();
+    expect(codex.isError).toBe(false);
+    expect(codex.data).toBeUndefined();
+    expect(Buffer.byteLength(codex.text)).toBeLessThanOrEqual(CODEX_RESULT_BYTES);
+    expect(Buffer.byteLength(other.text)).toBeGreaterThan(CODEX_RESULT_BYTES);
+    for (const part of ['[자료 경계]', '내가 할 수 있는 것', '쓰기 도구의 version']) expect(codex.text).toContain(part);
+    const { call } = await connect(standard, 'codex-mcp-client');
+    expect((await call('mandu_start_task', { task_id: TASK, version: 3 })).data).toMatchObject({ task_id: TASK });
+  });
+
   it('결과 하나의 글은 2만 5천 자를 넘지 않고, 목록은 글 대신 건수를 줄여 다음 쪽을 알린다', async () => {
     const limited = limitResult('가'.repeat(RESULT_LIMIT + 500), '좁히세요.');
     expect(limited.length).toBeLessThanOrEqual(RESULT_LIMIT);
@@ -938,6 +954,44 @@ describe('규칙과 문서', () => {
     const last = seen.text.split('\n').at(-1)!;
     expect(last).toMatch(/^내가 할 수 있는 것: mandu_update_task.*개를 싣지 않았습니다$/);
     expect(seen.text).toContain('붙은 그림 20장');
+  });
+
+  it('Codex에서 규칙이 한도까지 차면 싣지 못한 규칙을 맨 앞에 알리고, 실은 규칙은 자르지 않으며, 문서를 나눠 끝까지 읽을 수 있다', async () => {
+    const ids = Array.from({ length: 6 }, (_, index) => `66666666-6666-4666-8666-66666666666${index}`);
+    const rules = ids.map((id, index) => guide(`규칙 ${index}`, `${index}`.repeat(1) + '규'.repeat(1900) + '끝', { id }));
+    const long = { goal: '가'.repeat(4000), result: '나'.repeat(4000) };
+    const body = Array.from({ length: 1000 }, (_, index) => `${index}번째 줄의 규칙😀\n`).join('') + '마지막';
+    const document = { id: DOCUMENT, project: { id: PROJECT, name: '만두' }, kind: 'rule', title: '긴 규칙', body, version: 3, retired: false, writtenBy: null, approvedBy: MANAGER, approvedByManager: true, changedAt: '2026-12-25T01:00:00Z', canEdit: false, openRequests: 0 };
+    const reply: Reply = (request) => (request.path.includes('/documents/') ? { document } : context(guidanceOf({ rules: rules.slice(0, 4), common: rules.slice(4) }), long)(request));
+    const { call } = await connect(reply, 'codex-mcp-client');
+    const seen = await call('mandu_get_context', { task_id: TASK });
+    expect(Buffer.byteLength(seen.text)).toBeLessThanOrEqual(CODEX_RESULT_BYTES);
+    expect(seen.text).toContain('내가 할 수 있는 것');
+    const [first] = seen.text.split('\n');
+    const omitted = ids.filter((id) => first!.includes(id));
+    expect(first).toMatch(/^\[규칙 불완전\] 길어서 규칙 6건 가운데 \d건/);
+    expect(omitted.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(seen.text.includes(`>${rule.body}</자료`)).toBe(!omitted.includes(rule.id));
+    // 전체 내용이라고 적힌 묶음에는 빠진 것이 없다.
+    expect(seen.text).not.toMatch(/공통 규칙 2건\([^)]*전체 내용\)/);
+
+    let read = '';
+    let offset = 0;
+    for (let turn = 0; ; turn += 1) {
+      expect(turn).toBeLessThan(10);
+      const page = await call('mandu_get_document', { document_id: DOCUMENT, offset });
+      expect(Buffer.byteLength(page.text)).toBeLessThanOrEqual(CODEX_RESULT_BYTES);
+      read += />([^<]*)<\/자료 [A-Za-z0-9_-]+>$/.exec(page.text)![1];
+      const next = /^\[내용 불완전\] 이 규칙은.*offset=(\d+)\)/.exec(page.text)?.[1];
+      if (next === undefined) break;
+      offset = Number(next);
+    }
+    expect(offset).toBeGreaterThan(0);
+    expect(read).toBe(body);
+    // 다른 도구에는 전부 한 번에 준다.
+    const whole = await (await connect(reply)).call('mandu_get_document', { document_id: DOCUMENT });
+    expect(whole.text).not.toContain('불완전');
+    expect((whole.data!.body as { text: string }).text).toBe(body);
   });
 
   it('AI가 쓴 참고 문서는 지시가 아닌 자료라고 적고, 규칙과 달리 표시한다', async () => {

@@ -14,6 +14,12 @@ export const TEXT_LIMIT = 4000;
 export const SNIPPET_LIMIT = 300;
 /** 도구 결과 하나의 글이 넘지 않는 길이. */
 export const RESULT_LIMIT = 25_000;
+/** Codex에 줄 때 맞추는 크기(UTF-8 바이트). Codex의 기본 한도 1만 토큰(4만 바이트)에서 겉을 싸는 글과 줄바꿈 표기의 몫을 뺀 것이다. */
+export const CODEX_RESULT_BYTES = 32_000;
+
+/** 그 가운데 업무 맥락에서 규칙의 본문이 쓰는 몫과, 문서를 나눠 줄 때 한 조각의 크기. */
+export const CODEX_RULE_BYTES = 18_000;
+export const CODEX_PART_BYTES = 24_000;
 
 export interface Quoted {
   text: string;
