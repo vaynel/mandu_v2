@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 
-/** 모든 화면이 같은 자리에 두는 제목 줄: 큰 제목, 그 옆의 보기 전환이나 표시, 오른쪽 끝의 주요 동작. */
-export function PageHead({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+/**
+ * 모든 화면이 같은 자리에 두는 제목 줄: 큰 제목, 그 옆의 보기 전환이나 표시, 오른쪽 끝의 주요 동작.
+ * silent는 제목을 화면 읽기 프로그램에만 읽힌다. 메뉴가 지금 화면을 이미 알리고, 제목 줄의 높이만큼 내용을 더 보여야 하는 요약 화면에만 쓴다.
+ */
+export function PageHead({ title, silent = false, children, actions }: { title: string; silent?: boolean; children?: ReactNode; actions?: ReactNode }) {
+  if (silent) return <h1 className="sr-only">{title}</h1>;
   return (
     <div className="flex min-h-ctl-lg flex-wrap items-center gap-x-4 gap-y-2">
       <h1 className="text-xl leading-tight font-semibold text-text">{title}</h1>

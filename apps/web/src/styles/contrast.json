@@ -12,6 +12,7 @@
   {"text": "on-inverse", "on": "turn"},
   {"text": "on-inverse", "on": "accent"},
   {"text": "on-inverse", "on": "stop"},
+  {"text": "turn-inverse", "on": "inverse"},
   {"text": "turn", "on": "turn-bg"},
   {"text": "turn", "on": "surface"},
   {"text": "turn", "on": "bg"},

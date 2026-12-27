@@ -86,6 +86,7 @@
   /* 색: 사람 차례 */
   --color-turn: light-dark(#c2410c, #ff9354);
   --color-turn-bg: light-dark(#fff3ea, #2e1c12);
+  --color-turn-inverse: light-dark(#ff9354, #c2410c);
 
   /* 색: 정상과 멈춤 */
   --color-ok: light-dark(#15803d, #4cc27a);
