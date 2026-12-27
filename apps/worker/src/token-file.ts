@@ -18,8 +18,8 @@ export function tokenHashText(token: string): string {
 }
 
 export interface StagedTokenFile {
-  /** 임시 파일을 토큰 파일로 바꾼다. 같은 폴더 안의 이름 바꾸기라 쓰다 만 파일이 보이지 않는다. */
-  commit(): Promise<void>;
+  /** 임시 파일을 토큰 파일로 바꾼다. to를 주면 같은 폴더의 그 이름으로 둔다. 같은 폴더 안의 이름 바꾸기라 쓰다 만 파일이 보이지 않는다. */
+  commit(to?: string): Promise<void>;
   /** 임시 파일을 지운다. 붙지 못한 토큰을 남기지 않는다. */
   discard(): Promise<void>;
 }
@@ -47,9 +47,9 @@ export async function stageTokenFile(path: string, token: string): Promise<Stage
     throw error;
   }
   return {
-    commit: async () => {
+    commit: async (to = path) => {
       try {
-        await rename(temp, path);
+        await rename(temp, to);
       } catch (error) {
         await discard();
         throw error;

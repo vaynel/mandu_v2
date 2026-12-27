@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import * as z from 'zod/v4';
 import { AI_TOOL, AI_TOOLS, type AiTool, isAiTool, toolOption } from './ai-tools.js';
 import { createClient, type ManduClient } from './client.js';
 import { type Config, ConfigError, defaultTokenFile, parseOrigin } from './config.js';
 import { plain, scriptPath, shellQuote } from './enroll.js';
-import { hooksInstallCommand, hooksState, missingPrograms, settingsPath } from './hooks.js';
-import { mcpInstallCommand, mcpState } from './mcp-install.js';
+import { hooksInstallCommand, hooksState, hookTokenFiles, missingPrograms, settingsPath } from './hooks.js';
+import { mcpInstallCommand, mcpState, missingFiles, type RunTool } from './mcp-install.js';
 import { BUNDLED, CLIENT_VERSION } from './version.js';
 
 /* `mandu status`: 이 서버가 어느 AI 팀원 계정에 어떤 이름으로 붙어 있는지와 토큰이 언제 끝나는지를 보여 준다.
@@ -29,6 +29,23 @@ export function takeTool(args: readonly string[]): { tool?: AiTool; rest: string
   const tool = args[at + 1];
   if (!isAiTool(tool)) throw new ConfigError('--tool 인수는 claude, codex, antigravity 가운데 하나여야 합니다.');
   return { tool, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
+}
+
+/**
+ * 고른 토큰 파일을 다른 AI 도구가 이미 쓰고 있는지. 도구마다 다른 AI 팀원을 쓰기로 했으므로 알린다.
+ * 환경 변수에서 온 경로면 다른 도구의 것이 흘러든 것으로 보고 멈춘다. 사용자가 --token-file로 고른 것이면 알리기만 한다.
+ */
+export async function sharedTokenFile(tool: AiTool, config: Config, options: readonly string[], env: Record<string, string | undefined>, run?: RunTool): Promise<string | null> {
+  const file = resolve(config.tokenFile);
+  for (const other of AI_TOOLS.filter((item) => item !== tool)) {
+    const registered = await mcpState(other, env, undefined, run).then((state) => state.registration?.target?.tokenFile, () => undefined);
+    const used = [defaultTokenFile(config.origin, homedir(), other), ...(registered === undefined ? [] : [registered]), ...(await hookTokenFiles(settingsPath(env, undefined, other), other))];
+    if (!used.some((item) => resolve(item) === file)) continue;
+    const { label } = AI_TOOL[other];
+    if (!options.includes('--token-file')) throw new ConfigError(`환경 변수 MANDU_TOKEN_FILE이 ${label}의 토큰 파일을 가리킵니다. 바꾸지 않았습니다. ${AI_TOOL[tool].label}의 AI 팀원 토큰 파일을 --token-file로 주세요.`);
+    return `주의: 이 토큰 파일은 ${label}도 씁니다. 두 도구가 같은 AI 팀원으로 일하게 되어 누가 한 일인지 구분되지 않습니다.`;
+  }
+  return null;
 }
 
 export function parseStatusArgs(args: readonly string[], env: Record<string, string | undefined>, home?: string, tool: AiTool = 'claude'): Config {
@@ -103,6 +120,11 @@ export async function toolLines(tool: AiTool, config: Config, env: Record<string
   else if (registration === null) lines.push(`${label} 업무 도구(MCP): 등록되지 않음. 등록: ${install.mcp}`);
   else if (registration.target?.origin !== config.origin || registration.target.tokenFile !== config.tokenFile) lines.push(`${label} 업무 도구(MCP): 다른 주소나 토큰 파일로 등록됨${registration.target === null ? '' : `(${plain(registration.target.origin)}, ${plain(registration.target.tokenFile)})`}`);
   else lines.push(`${label} 업무 도구(MCP): 등록됨${registration.local ? '(한 폴더에서만)' : ''}`);
+  if (registration !== null) {
+    if (!registration.enabled) lines.push(`${label} 업무 도구(MCP): 등록이 꺼져 있어 도구가 보이지 않습니다. 켜기: ${install.mcp}`);
+    const gone = await missingFiles(registration);
+    if (gone.length > 0) lines.push(`${label} 업무 도구(MCP): 등록이 가리키는 파일이 없어 시작하지 못합니다(${gone.map(plain).join(', ')}). 다시 등록: ${install.mcp}`);
+  }
   if (hooks === 'installed') lines.push(`${label} 작업 과정 기록(훅): 설치됨${tool === 'codex' ? '. Codex에서 신뢰해야 켜집니다(codex의 /hooks에서 확인)' : ''}`);
   else if (hooks === 'unreadable') lines.push(`${label} 작업 과정 기록(훅): 확인하지 못했습니다. 설정 파일을 읽을 수 없거나 JSON이 깨졌거나 주석이 들어 있습니다.`);
   else lines.push(`${label} 작업 과정 기록(훅): ${hooks === 'none' ? '설치되지 않음' : '일부만 있거나, 꺼져 있거나, 다른 주소나 토큰 파일을 가리킴'}. 설치: ${install.hooks}`);
@@ -123,6 +145,10 @@ export async function runStatus(args: readonly string[], env: Record<string, str
   const { tool: chosen, rest } = takeTool(args);
   const given = parseStatusArgs(rest, env, undefined, chosen);
   // 토큰 파일도 도구도 고르지 않았는데 Claude Code의 것이 없으면, 이 서버에 붙은 다른 도구의 것을 본다.
+  if (chosen !== undefined) {
+    const shared = await sharedTokenFile(chosen, given, rest, env);
+    if (shared !== null) print(shared);
+  }
   const picked = chosen === undefined && given.tokenFile === defaultTokenFile(given.origin) && !existsSync(given.tokenFile);
   const tool = chosen ?? (picked ? AI_TOOLS.find((item) => existsSync(defaultTokenFile(given.origin, homedir(), item))) : undefined) ?? 'claude';
   const config = picked ? { origin: given.origin, tokenFile: defaultTokenFile(given.origin, homedir(), tool) } : given;

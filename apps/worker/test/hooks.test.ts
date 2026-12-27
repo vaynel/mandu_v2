@@ -233,6 +233,21 @@ describe('Codex와 Antigravity', () => {
     });
   });
 
+  it('다시 설치할 때 있던 자리에서 바꿔 다른 훅의 순서가 그대로다', () => {
+    const at = (origin: string) => hookEntries({ origin, tokenFile: '/t' }, '/n', '/s', 'codex');
+    const other = (command: string) => ({ hooks: [{ type: 'command', command }] });
+    const before = withHooks({ hooks: { Stop: [other('first')] } }, at(ORIGIN), 'codex') as { hooks: Record<string, object[]> };
+    before.hooks.Stop!.push(other('last'));
+    before.hooks.SessionStart!.push(other('later'));
+    const after = withHooks(before, at('https://new.example'), 'codex') as typeof before;
+    expect(after.hooks.Stop).toEqual([other('first'), at('https://new.example').Stop![0], other('last')]);
+    expect(after.hooks.SessionStart).toEqual([at('https://new.example').SessionStart![0], other('later')]);
+    expect(JSON.stringify(after)).not.toContain(ORIGIN);
+    // 겹쳐 있던 것은 하나만 남긴다.
+    before.hooks.Stop!.push(at(ORIGIN).Stop![0] as object);
+    expect((withHooks(before, at(ORIGIN), 'codex') as typeof before).hooks.Stop).toHaveLength(3);
+  });
+
   it('Antigravity에서 꺼 둔 훅은 설치된 것으로 보지 않고, 다시 설치하면 켠다', async () => {
     const config = { origin: ORIGIN, tokenFile };
     const spec = withHooks({}, hookEntries(config, '/n', '/s', 'antigravity'), 'antigravity');

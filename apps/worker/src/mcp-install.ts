@@ -1,14 +1,14 @@
 import { execFile } from 'node:child_process';
-import { copyFile, readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { AI_TOOL, type AiTool, toolOption } from './ai-tools.js';
 import { ConfigError, readToken } from './config.js';
-import { backupPath, confirmed, type Io, isObject, type Json, load, render, save, SHAPE, terminal } from './config-file.js';
+import { backUp, confirmed, type Io, isObject, type Json, load, render, save, SHAPE, terminal } from './config-file.js';
 import { mcpAddCommand, scriptPath, shellQuote } from './enroll.js';
 import type { HookConfig } from './hook.js';
 import { codexHome } from './hooks.js';
-import { parseStatusArgs, takeTool } from './status.js';
+import { parseStatusArgs, sharedTokenFile, takeTool } from './status.js';
 
 /* `mandu mcp install`과 `mandu mcp remove`: AI 도구에 Mandu 업무 도구(MCP 서버)를 사용자 범위로 등록하고 뺀다.
      Claude Code, Codex   도구의 정식 명령(claude mcp, codex mcp)을 확인을 받고 실행한다. 설정 파일을 직접 고치지 않는다
@@ -31,6 +31,9 @@ export interface Registration {
   target: HookConfig | null;
   /** 모든 폴더가 아니라 어느 폴더에만 등록한 것인지(Claude Code의 local 범위). */
   local: boolean;
+  command: string | null;
+  args: string[];
+  enabled: boolean;
 }
 export interface McpState {
   registration: Registration | null;
@@ -46,49 +49,64 @@ const similar = (names: string[]) => names.filter((name) => name !== NAME && /^m
 
 export const antigravityMcpPath = (home: string = homedir()): string => join(home, '.gemini', 'config', 'mcp_config.json');
 
-/** TOML의 글 값 하나. `codex mcp add`가 적는 모양(큰따옴표, 작은따옴표)만 읽는다. */
-function tomlText(section: string, key: string): string | undefined {
-  const match = new RegExp(`(?:^|[{,\\s])${key}\\s*=\\s*(?:"((?:[^"\\\\\\n]|\\\\.)*)"|'([^'\\n]*)')`, 'm').exec(section);
-  if (match === null) return undefined;
-  if (match[2] !== undefined) return match[2];
-  try {
-    return JSON.parse(`"${match[1]}"`) as string;
-  } catch {
-    return undefined;
-  }
-}
+/** config.toml에 표로 적힌 MCP 서버 가운데 이름이 mandu로 시작하는 것. 알리는 데만 쓰고, mandu가 있는지는 codex가 답한 것으로 판단한다. */
+export const similarInToml = (text: string): string[] =>
+  similar([...new Set([...text.matchAll(/^\s*\[\s*mcp_servers\s*\.\s*(?:"([^"\n]+)"|'([^'\n]+)'|([A-Za-z0-9_-]+))/gm)].map((match) => (match[1] ?? match[2] ?? match[3])!))]);
 
-/** config.toml에서 MCP 서버의 이름과 mandu의 등록만 찾는다. 다른 서버의 값은 보지 않는다. */
-export function codexRegistration(text: string): McpState {
-  const names = new Set<string>();
-  let ours = '';
-  for (const part of text.split(/^(?=\s*\[)/m)) {
-    const name = /^\s*\[\s*mcp_servers\s*\.\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*(?:\.[^\]]*)?\]/.exec(part);
-    const found = name?.[1] ?? name?.[2] ?? name?.[3];
-    if (found === undefined) continue;
-    names.add(found);
-    if (found === NAME) ours += part;
+const registrationOf = (entry: unknown, local = false): Registration => {
+  const item = isObject(entry) ? entry : {};
+  return {
+    target: targetOf(item),
+    local,
+    command: typeof item.command === 'string' ? item.command : null,
+    args: Array.isArray(item.args) ? item.args.map(String) : [],
+    enabled: item.disabled !== true && item.enabled !== false,
+  };
+};
+
+/**
+ * Codex에 등록된 mandu. 설정 파일(TOML)은 적는 모양이 여럿이라 직접 읽지 않고 codex에 묻는다.
+ * 답에는 등록의 환경 변수 값이 들어 있다. 여기서 쓰고 버리며 화면이나 오류에 싣지 않는다. 답을 읽을 수 없으면 등록이 없다고 보지 않고 오류를 낸다.
+ */
+async function codexState(env: Record<string, string | undefined>, home: string, run: RunTool): Promise<McpState> {
+  const text = await readFile(join(codexHome(env, home), 'config.toml'), 'utf8').catch((error: unknown) => ((error as { code?: unknown }).code === 'ENOENT' ? null : Promise.reject(error)));
+  const answer = await run('codex', ['mcp', 'get', NAME, '--json'], env);
+  // 설정 파일이 없으면 등록도 없다. codex가 없는 서버에서도 그렇게 답한다.
+  if (answer.outcome === 'missing' && text === null) return { registration: null, others: [] };
+  const others = similarInToml(text ?? '');
+  if (answer.outcome === 'failed' && /No MCP server named 'mandu' found/.test(answer.stderr)) return { registration: null, others };
+  let entry: unknown;
+  try {
+    entry = answer.outcome === 'ok' ? JSON.parse(answer.stdout) : null;
+  } catch {
+    entry = null;
   }
-  const origin = tomlText(ours, 'MANDU_URL');
-  const tokenFile = tomlText(ours, 'MANDU_TOKEN_FILE');
-  return { registration: names.has(NAME) ? { target: origin !== undefined && tokenFile !== undefined ? { origin, tokenFile } : null, local: false } : null, others: similar([...names]) };
+  if (!isObject(entry) || entry.name !== NAME || !isObject(entry.transport)) {
+    throw new ConfigError('Codex에 mandu가 이미 등록돼 있는지 확인하지 못했습니다. 바꾸지 않았습니다. 터미널에서 codex mcp get mandu를 실행해 이유를 확인해 주세요.');
+  }
+  return { registration: registrationOf({ ...entry.transport, enabled: entry.enabled }), others };
 }
 
 /** 도구에 등록된 Mandu를 찾는다. 설정 파일이 없으면 등록되지 않은 것이고, 읽을 수 없으면 오류를 낸다. */
-export async function mcpState(tool: AiTool, env: Record<string, string | undefined> = process.env, home: string = homedir()): Promise<McpState> {
-  if (tool === 'codex') {
-    const text = await readFile(join(codexHome(env, home), 'config.toml'), 'utf8').catch((error: unknown) => ((error as { code?: unknown }).code === 'ENOENT' ? '' : Promise.reject(error)));
-    return codexRegistration(text);
-  }
+export async function mcpState(tool: AiTool, env: Record<string, string | undefined> = process.env, home: string = homedir(), run: RunTool = runTool): Promise<McpState> {
+  if (tool === 'codex') return codexState(env, home, run);
   const dir = env.CLAUDE_CONFIG_DIR;
   const { settings } = await load(tool === 'antigravity' ? antigravityMcpPath(home) : join(dir !== undefined && isAbsolute(dir) ? dir : home, '.claude.json'));
   const servers = (value: unknown): Json => (isObject(value) && isObject(value.mcpServers) ? value.mcpServers : {});
   const everywhere = servers(settings);
-  if (Object.hasOwn(everywhere, NAME) || tool === 'antigravity') {
-    return { registration: Object.hasOwn(everywhere, NAME) ? { target: targetOf(everywhere[NAME]), local: false } : null, others: similar(Object.keys(everywhere)) };
-  }
+  const others = similar(Object.keys(everywhere));
+  if (Object.hasOwn(everywhere, NAME)) return { registration: registrationOf(everywhere[NAME]), others };
+  if (tool === 'antigravity') return { registration: null, others };
   const local = Object.values(isObject(settings.projects) ? settings.projects : {}).map(servers).find((item) => Object.hasOwn(item, NAME));
-  return { registration: local === undefined ? null : { target: targetOf(local[NAME]), local: true }, others: similar(Object.keys(everywhere)) };
+  return { registration: local === undefined ? null : registrationOf(local[NAME], true), others };
+}
+
+/** 등록이 가리키는 명령과 명령 파일 가운데 지금 없는 것. */
+export async function missingFiles({ target, command, args }: Registration): Promise<string[]> {
+  if (target === null) return [];
+  const files = [command, args[0]].filter((file): file is string => file != null && isAbsolute(file));
+  const found = await Promise.all(files.map((file) => access(file).then(() => true, () => false)));
+  return files.filter((_, index) => !found[index]);
 }
 
 export const mcpInstallCommand = (config: HookConfig, node: string, script: string, tool: AiTool): string =>
@@ -102,22 +120,27 @@ export function addArgs(tool: 'claude' | 'codex', config: HookConfig, node: stri
     : ['mcp', 'add', NAME, ...values.flatMap((value) => ['--env', value]), '--', node, script, 'mcp'];
 }
 
-/** 도구의 명령을 실행한다. 출력은 버리고 끝난 값만 본다. 'missing'은 명령이 없는 것이다. */
-export type RunTool = (command: string, args: string[], env: Record<string, string | undefined>) => Promise<'ok' | 'failed' | 'missing'>;
+/** 도구의 명령을 실행한 결과. missing은 명령이 없는 것이다. 출력에는 비밀값이 있을 수 있어 화면과 오류에 싣지 않는다. */
+export interface Ran {
+  outcome: 'ok' | 'failed' | 'missing';
+  stdout: string;
+  stderr: string;
+}
+export type RunTool = (command: string, args: string[], env: Record<string, string | undefined>) => Promise<Ran>;
 const runTool: RunTool = (command, args, env) =>
   new Promise((resolve) => {
-    execFile(command, args, { env: env as NodeJS.ProcessEnv, timeout: 60_000 }, (error) => resolve(error === null ? 'ok' : (error as { code?: unknown }).code === 'ENOENT' ? 'missing' : 'failed'));
+    execFile(command, args, { env: env as NodeJS.ProcessEnv, timeout: 60_000 }, (error, stdout, stderr) =>
+      resolve({ outcome: error === null ? 'ok' : (error as { code?: unknown }).code === 'ENOENT' ? 'missing' : 'failed', stdout, stderr }));
   });
 
 async function runOfficial(tool: 'claude' | 'codex', args: string[], env: Record<string, string | undefined>, io: Io, run: RunTool): Promise<void> {
   if (tool === 'codex') {
-    // codex는 원본을 남기지 않는다. 같은 권한으로 복사해 둔다.
-    const file = join(codexHome(env), 'config.toml');
-    const backup = backupPath(file, io.now());
-    if (await copyFile(file, backup).then(() => true, () => false)) io.print(`원본: ${backup}`);
+    // codex는 원본을 남기지 않는다. 복사해 두지 못하면 여기서 멈춘다.
+    const backup = await backUp(join(codexHome(env), 'config.toml'), io.now());
+    if (backup !== null) io.print(`원본: ${backup}`);
   }
   const line = [tool, ...args].map(shellQuote).join(' ');
-  const done = await run(tool, args, env);
+  const { outcome: done } = await run(tool, args, env);
   if (done === 'missing') throw new ConfigError(`${tool} 명령을 찾지 못했습니다. ${tool}이 설치된 터미널에서 직접 실행해 주세요: ${line}`);
   if (done === 'failed') throw new ConfigError(`${tool} 명령이 실패했습니다. 직접 실행해 이유를 확인해 주세요: ${line}`);
 }
@@ -137,7 +160,7 @@ export async function runMcpSetup(args: readonly string[], env: Record<string, s
   const clash = `${label}에 mandu라는 이름의 다른 MCP 서버가 이미 있습니다. 바꾸지 않았습니다. 그 등록을 확인하고 이름을 바꾸거나 뺀 뒤 다시 실행해 주세요.`;
 
   if (action === 'remove') {
-    const { registration } = await mcpState(tool, env);
+    const { registration } = await mcpState(tool, env, undefined, run);
     if (registration === null || (registration.local && tool === 'claude')) return io.print(`${label}에 사용자 범위로 등록한 mandu가 없습니다. 바꾼 것이 없습니다.`);
     if (registration.target === null) throw new ConfigError(clash);
     if (tool === 'antigravity') {
@@ -167,29 +190,33 @@ export async function runMcpSetup(args: readonly string[], env: Record<string, s
   const plan = tool === 'antigravity' ? JSON.stringify({ mcpServers: { [NAME]: entry } }, null, 2) : mcpAddCommand(config, node, script, tool);
   if (flags.has('--print')) return io.print(plan);
 
-  const { registration, others } = await mcpState(tool, env);
+  const shared = await sharedTokenFile(tool, config, options, env, run);
+  if (shared !== null) io.print(shared);
+  const { registration, others } = await mcpState(tool, env, undefined, run);
   if (registration !== null && registration.target === null) throw new ConfigError(clash);
-  const same = registration?.target?.origin === config.origin && registration.target.tokenFile === config.tokenFile;
+  // 주소와 토큰 파일뿐 아니라 부르는 명령까지 같고 켜져 있어야 같은 등록이다.
+  const same = registration !== null && registration.enabled && registration.target?.origin === config.origin && registration.target.tokenFile === config.tokenFile && registration.command === node && JSON.stringify(registration.args) === JSON.stringify(entry.args);
   for (const name of others) io.print(`참고: ${label}에 이름이 비슷한 MCP 서버 ${JSON.stringify(name)}가 이미 있습니다. 그대로 두며, 도구 이름에 서버 이름이 붙어 서로 겹치지 않습니다.`);
   if (tool === 'antigravity') {
     const path = antigravityMcpPath();
     const loaded = await load(path);
     const before = loaded.settings.mcpServers ?? {};
     if (!isObject(before)) throw new ConfigError(SHAPE);
-    // 앞서 등록한 것의 다른 칸(꺼 둠, 시간 제한, 도구별 설정)은 지킨다.
-    const next = { ...loaded.settings, mcpServers: { ...before, [NAME]: { ...(isObject(before[NAME]) ? before[NAME] : {}), ...entry } } };
-    if (JSON.stringify(next) === JSON.stringify(loaded.settings)) return io.print(`이미 등록돼 있습니다. 바꾼 것이 없습니다: ${path}`);
+    // 앞서 등록한 것의 다른 칸(시간 제한, 도구별 설정)은 지킨다. 꺼 둔 것은 켠다.
+    const { disabled: _off, ...kept } = isObject(before[NAME]) ? before[NAME] : {};
+    const next = { ...loaded.settings, mcpServers: { ...before, [NAME]: { ...kept, ...entry } } };
+    if (same) return io.print(`이미 등록돼 있습니다. 바꾼 것이 없습니다: ${path}`);
     io.print(`바꿀 파일: ${path}${loaded.text === null ? ' (새로 만듭니다)' : ''}`);
-    io.print(registration === null ? '더할 내용(다른 MCP 서버는 그대로 둡니다):' : '앞서 등록한 mandu를 아래 내용으로 바꿉니다:');
+    io.print(registration === null ? '더할 내용(다른 MCP 서버는 그대로 둡니다):' : '앞서 등록한 mandu를 아래 내용으로 바꾸고 켭니다:');
     io.print(plan);
     if (!(await confirmed(io, flags.has('--yes')))) return;
     const backup = await save(loaded, render(next, loaded.text), io.now());
     if (backup !== null) io.print(`원본: ${backup}`);
   } else {
-    if (same && !registration!.local) return io.print(`이미 등록돼 있습니다. 바꾼 것이 없습니다. ${AFTER[tool]}`);
+    if (same && !registration.local) return io.print(`이미 등록돼 있습니다. 바꾼 것이 없습니다. ${AFTER[tool]}`);
     // claude는 같은 이름이 있으면 더하지 않는다. 지우는 것은 사용자가 정한다.
     if (tool === 'claude' && registration !== null && !registration.local) {
-      throw new ConfigError('Claude Code에 다른 주소나 토큰 파일로 등록한 mandu가 있습니다. 바꾸지 않았습니다. mandu mcp remove로 뺀 뒤 다시 실행해 주세요.');
+      throw new ConfigError('Claude Code에 다른 주소, 토큰 파일이나 명령으로 등록한 mandu가 있습니다. 바꾸지 않았습니다. mandu mcp remove로 뺀 뒤 다시 실행해 주세요.');
     }
     io.print(registration === null || registration.local ? '실행할 명령:' : '앞서 등록한 mandu를 바꿉니다. 실행할 명령:');
     io.print(plan);

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, copyFile, lstat, mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { ConfigError } from './config.js';
@@ -54,9 +54,36 @@ export function render(settings: Json, before: string | null): string {
   return JSON.stringify(settings, null, indent) + (before === null || before.endsWith('\n') ? '\n' : '');
 }
 
-/** 원본을 복사해 둘 경로. 같은 폴더다. */
-export const backupPath = (file: string, now: Date): string =>
+const backupPath = (file: string, now: Date): string =>
   `${file}.mandu-backup-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${randomBytes(2).toString('hex')}`;
+
+/**
+ * 파일을 같은 폴더에 복사해 두고 그 경로를 돌려준다. 파일이 없으면 null이고, 복사하지 못하면 오류다.
+ * 설정 파일에는 다른 서비스의 비밀값이 있을 수 있어, 원본의 권한과 상관없이 본인만 읽게(0600) 만든다.
+ */
+export async function backUp(file: string, now: Date): Promise<string | null> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(file);
+  } catch (error) {
+    if (absent(error)) return null;
+    throw new ConfigError('설정 파일을 복사해 두지 못했습니다. 바꾸지 않았습니다.');
+  }
+  const path = backupPath(file, now);
+  try {
+    const handle = await open(path, 'wx', 0o600);
+    try {
+      await handle.chmod(0o600);
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    await rm(path, { force: true }).catch(() => undefined);
+    throw new ConfigError('설정 파일을 복사해 두지 못했습니다. 바꾸지 않았습니다. 폴더의 권한과 남은 공간을 확인해 주세요.');
+  }
+  return path;
+}
 
 /** 원본을 복사해 두고 새 내용으로 바꾼다. 복사한 파일의 경로를 돌려준다(원본이 없었으면 null). */
 export async function save(loaded: Loaded, next: string, now: Date): Promise<string | null> {
@@ -71,8 +98,7 @@ export async function save(loaded: Loaded, next: string, now: Date): Promise<str
       throw new ConfigError('설정 파일이 읽기 전용입니다. 바꾸지 않았습니다.');
     });
     mode = info.mode & 0o777;
-    backup = backupPath(file, now);
-    await copyFile(file, backup, constants.COPYFILE_EXCL);
+    backup = await backUp(file, now);
   }
   const temp = `${file}.mandu-${randomBytes(6).toString('hex')}.tmp`;
   try {

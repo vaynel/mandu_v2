@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { ManduApiError, type ManduClient } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
-import { enroll, explainEnrollFailure, mcpAddCommand, parseEnrollArgs, plain, shellQuote } from '../src/enroll.js';
+import { enroll, explainEnrollFailure, liveAccount, mcpAddCommand, refuseOther, parseEnrollArgs, plain, shellQuote } from '../src/enroll.js';
 import { MIN_NODE, nodeTooOld } from '../src/node-version.js';
 import { readSecretLine } from '../src/secret-input.js';
 import { compareWithServer, parseStatusArgs, statusLines } from '../src/status.js';
@@ -85,6 +85,8 @@ describe('mandu enroll의 인수', () => {
     expect(parseEnrollArgs(['--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/home/me/.config/mandu/mandu.example/agent.token' });
     expect(parseEnrollArgs(['--tool', 'codex', '--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tool: 'codex', tokenFile: '/home/me/.config/mandu/mandu.example/codex.token' });
     expect(parseEnrollArgs(['--url', 'https://mandu.example', '--tool', 'antigravity', '--token-file', '/srv/a.token'])).toMatchObject({ tool: 'antigravity', tokenFile: '/srv/a.token' });
+    expect(parseEnrollArgs(['--url', 'https://mandu.example', '--replace', '--account', '44444444-4444-4444-8444-444444444444'])).toMatchObject({ replace: true, account: '44444444-4444-4444-8444-444444444444' });
+    expect(() => parseEnrollArgs(['--url', 'https://mandu.example', '--account', 'x'])).toThrow(/인수/);
     for (const args of [['--tool'], ['--tool', 'cursor'], ['--tool', 'codex', '--tool', 'claude']]) expect(() => parseEnrollArgs(['--url', 'https://mandu.example', ...args]), args.join(' ')).toThrow(/인수/);
     expect(parseEnrollArgs(['--token-file', '/srv/agent.token', '--url', 'https://mandu.example/'])).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/srv/agent.token' });
     expect(parseEnrollArgs(['--replace', '--url', 'https://mandu.example', '--token-file', '/srv/agent.token'])).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/srv/agent.token', replace: true });
@@ -143,6 +145,31 @@ describe('등록 요청', () => {
     // 토큰의 원문은 요청에 없다.
     expect(sent[0]!.init.body as string).not.toContain(token.slice(10));
     expect(readdirSync(dir)).toEqual(['agent.token']);
+  });
+
+  it('다시 붙일 때 그 자리의 살아 있는 토큰이 다른 AI 팀원의 것이면 파일을 지킨다. 화면의 명령이면 코드를 쓰기 전에 멈춘다', async () => {
+    const dir = folder();
+    const mine = newToken();
+    const place = args(dir);
+    writeFileSync(place.tokenFile, `${mine}\n`, { mode: 0o600 });
+    const me = (status = 200) => (async () => (status === 200 ? json({ account: { id: 'other-account', displayName: 'Claude' }, device: {} }) : json({ kind: 'error', code: 'unauthenticated' }, status))) as unknown as typeof fetch;
+    const live = await liveAccount(place, me());
+    expect(live).toEqual({ id: 'other-account', displayName: 'Claude' });
+    const account = '44444444-4444-4444-8444-444444444444';
+    expect(() => refuseOther({ ...place, tool: 'claude', replace: true, account }, live)).toThrow(/다른 AI 팀원\(Claude\).*등록 코드도 쓰지 않았습니다/);
+    expect(() => refuseOther({ ...place, tool: 'claude', replace: true, account }, { id: account, displayName: 'x' })).not.toThrow();
+    // 계정을 모르고 실행했으면 코드를 쓴 뒤에 안다. 새 토큰을 다른 이름으로 두고 있던 파일은 그대로다.
+    const send = (async () => json(ENROLLED, 201)) as unknown as typeof fetch;
+    const result = await enroll(place, CODE, { fetch: send, live });
+    expect(readFileSync(place.tokenFile, 'utf8').trim()).toBe(mine);
+    expect(result.savedAs).toMatch(/agent-accounti-[0-9a-f]{6}\.token$/);
+    expect(statSync(result.savedAs!).mode & 0o777).toBe(0o600);
+    expect(readFileSync(result.savedAs!, 'utf8').trim()).toMatch(/^mandu_agt_/);
+    // 같은 계정이거나 끝난 토큰이면 그 자리를 바꾼다. 확인하지 못하면 멈춘다.
+    expect(await liveAccount(place, me(401))).toBeNull();
+    await expect(liveAccount(place, me(503))).rejects.toThrow('확인하지 못해');
+    expect((await enroll(place, CODE, { fetch: send, live: { id: 'account-id' } })).savedAs).toBeUndefined();
+    expect(readFileSync(place.tokenFile, 'utf8').trim()).not.toBe(mine);
   });
 
   it('형식이 다른 코드는 서버에 보내지 않고 파일도 만들지 않는다', async () => {

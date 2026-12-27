@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Io } from '../src/config-file.js';
-import { addArgs, codexRegistration, mcpState, runMcpSetup, type RunTool } from '../src/mcp-install.js';
+import { addArgs, mcpState, missingFiles, type Ran, runMcpSetup } from '../src/mcp-install.js';
 import { toolLines } from '../src/status.js';
 
 /* `mandu mcp install`과 `remove`: 다른 서버의 등록과 비밀값을 지키고, 확인을 받고, 이미 있는 mandu를 조용히 덮지 않는지. 임시 HOME으로만 한다. */
@@ -15,7 +15,11 @@ let home: string;
 let tokenFile: string;
 let env: Record<string, string>;
 let ran: Array<{ command: string; args: string[] }>;
-let outcome: Awaited<ReturnType<RunTool>>;
+let outcome: Ran['outcome'];
+/** `codex mcp get mandu --json`의 답. */
+let got: Ran;
+const NONE: Ran = { outcome: 'failed', stdout: '', stderr: "Error: No MCP server named 'mandu' found." };
+const answer = (transport: object, enabled = true): Ran => ({ outcome: 'ok', stdout: JSON.stringify({ name: 'mandu', enabled, transport: { type: 'stdio', ...transport } }), stderr: 'WARNING' });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'mandu-mcp-'));
@@ -27,6 +31,7 @@ beforeEach(() => {
   env = { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile };
   ran = [];
   outcome = 'ok';
+  got = NONE;
 });
 afterEach(() => {
   process.env.HOME = realHome;
@@ -39,7 +44,7 @@ async function run(args: string[], answer: boolean | null = true): Promise<{ tex
     confirm: async () => ((seen.asked += 1), answer),
     now: () => new Date('2026-12-27T01:02:03.456Z'),
   };
-  await runMcpSetup(args, env, io, async (command, given) => (ran.push({ command, args: given }), outcome));
+  await runMcpSetup(args, env, io, async (command, given) => (given[1] === 'get' ? got : (ran.push({ command, args: given }), { outcome, stdout: '', stderr: '' })));
   return seen;
 }
 const agyFile = () => join(home, '.gemini', 'config', 'mcp_config.json');
@@ -83,21 +88,6 @@ describe('Antigravity', () => {
   });
 });
 
-const CONFIG = `model = "x"
-[mcp_servers.mandu_v2]
-command = "node"
-args = ["old.js"]
-[mcp_servers.penpot]
-url = "https://x/?token=SECRET"
-[mcp_servers."mandu"]
-command = "/n"
-[mcp_servers.mandu.env]
-MANDU_TOKEN_FILE = "/home/me/a \\"b\\".token"
-MANDU_URL = 'https://mandu.example'
-[mcp_servers.other.env]
-MANDU_URL = "https://wrong.example"
-`;
-
 describe('Codex와 Claude Code', () => {
   it('정식 명령을 셸 없이 실행한다. 확인 전에는 실행하지 않고, 이름이 비슷한 등록을 알린다', async () => {
     writeFileSync(join(home, '.codex', 'config.toml'), '[mcp_servers.mandu_v2]\ncommand = "node"\nargs = ["SECRET"]\n', { mode: 0o600 });
@@ -119,15 +109,82 @@ describe('Codex와 Claude Code', () => {
     await expect(run(['install', '--yes'])).rejects.toThrow(/실패했습니다.*claude mcp add/);
   });
 
-  it('config.toml에서 mandu의 등록만 찾는다', () => {
-    expect(codexRegistration(CONFIG)).toEqual({ registration: { target: { origin: ORIGIN, tokenFile: '/home/me/a "b".token' }, local: false }, others: ['mandu_v2'] });
-    expect(codexRegistration('[mcp_servers.mandu]\nenv = { MANDU_URL = "https://a.example", MANDU_TOKEN_FILE = "/t" }\n').registration!.target).toEqual({ origin: 'https://a.example', tokenFile: '/t' });
-    expect(codexRegistration('[mcp_servers.mandu]\ncommand = "x"\n').registration).toEqual({ target: null, local: false });
-    expect(codexRegistration('')).toEqual({ registration: null, others: [] });
+  /* 앞의 세 가지는 표를 직접 읽던 코드가 등록이 없다고 보고 덮어쓰던 모양이다. 답은 codex 0.172.0이 그 파일에서 준 것과 같다. */
+  it.each([
+    ['인라인 표', '[mcp_servers]\nmandu = { command = "other", env = { KEY = "SECRET" } }\n'],
+    ['점 표기', 'mcp_servers.mandu.command = "other"\nmcp_servers.mandu.env.KEY = "SECRET"\n'],
+    ['주석에 든 Mandu의 값', '[mcp_servers.mandu]\ncommand = "other"\n[mcp_servers.mandu.env]\nKEY = "SECRET"\n# MANDU_URL = "https://mandu.example"\n# MANDU_TOKEN_FILE = "/t"\n'],
+  ])('%s로 적은 같은 이름의 다른 등록을 덮어쓰거나 빼지 않고, 그 값을 보이지 않는다', async (_name, toml) => {
+    writeFileSync(join(home, '.codex', 'config.toml'), toml);
+    got = answer({ command: 'other', args: [], env: { KEY: 'SECRET' } });
+    for (const args of [['install', '--yes'], ['install'], ['remove', '--yes']]) {
+      const error = await run([...args, '--tool', 'codex']).catch((failure: unknown) => failure);
+      expect(String(error), args.join(' ')).toMatch(/다른 MCP 서버|사용자 범위로 등록한 mandu가 없습니다/);
+      expect(String(error)).toContain('바꾸지 않았습니다');
+      expect(String(error)).not.toContain('SECRET');
+    }
+    expect(ran).toEqual([]);
+    expect(readdirSync(join(home, '.codex'))).toEqual(['config.toml']);
+  });
+
+  it('codex의 답을 읽을 수 없으면 등록이 없다고 보지 않고 멈춘다. 오류에 그 답을 싣지 않는다', async () => {
+    writeFileSync(join(home, '.codex', 'config.toml'), 'x');
+    for (const reply of [{ outcome: 'ok', stdout: 'SECRET', stderr: '' }, { outcome: 'failed', stdout: '', stderr: 'TOML parse error SECRET' }, { outcome: 'missing', stdout: '', stderr: '' }, { outcome: 'ok', stdout: '{"name":"other","transport":{}}', stderr: '' }] as const) {
+      got = reply;
+      const error = await run(['install', '--tool', 'codex', '--yes']).catch((failure: unknown) => failure);
+      expect(String(error)).toContain('확인하지 못했습니다');
+      expect(String(error)).not.toContain('SECRET');
+    }
+    expect(ran).toEqual([]);
+  });
+
+  it('명령까지 같고 켜져 있을 때만 이미 등록된 것으로 보고, 아니면 다시 등록한다', async () => {
+    const mine = { command: process.execPath, args: [process.argv[1], 'mcp'], env: { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile } };
+    got = answer(mine);
+    expect((await run(['install', '--tool', 'codex'])).text).toContain('이미 등록돼 있습니다');
+    expect(ran).toEqual([]);
+    for (const other of [answer({ ...mine, args: ['/gone/mandu.mjs', 'mcp'] }), answer({ ...mine, command: '/gone/node' }), answer(mine, false)]) {
+      ran = [];
+      got = other;
+      await run(['install', '--tool', 'codex']);
+      expect(ran).toHaveLength(1);
+    }
+    got = answer({ ...mine, args: ['/gone/mandu.mjs', 'mcp'] });
+    const { registration } = await mcpState('codex', env, home, async () => got);
+    expect(await missingFiles(registration!)).toEqual(['/gone/mandu.mjs']);
+    await run(['remove', '--tool', 'codex', '--yes']);
+    expect(ran.at(-1)!.args).toEqual(['mcp', 'remove', 'mandu']);
+    // Antigravity에서 꺼 둔 것은 켠다.
+    got = NONE;
+    writeFileSync(agyFile(), JSON.stringify({ mcpServers: { mandu: { ...mine, disabled: true, timeoutSeconds: 9 } } }));
+    await run(agy('install'));
+    expect((JSON.parse(readFileSync(agyFile(), 'utf8')) as { mcpServers: object }).mcpServers).toEqual({ mandu: { ...mine, timeoutSeconds: 9 } });
+  });
+
+  it('복사본은 원본의 권한과 상관없이 본인만 읽고, 복사하지 못하면 명령을 실행하지 않는다', async () => {
+    const file = join(home, '.codex', 'config.toml');
+    writeFileSync(file, 'token = "SECRET"\n', { mode: 0o644 });
+    await run(['install', '--tool', 'codex']);
+    const backup = readdirSync(join(home, '.codex')).find((name) => name.includes('mandu-backup'))!;
+    expect(statSync(join(home, '.codex', backup)).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(home, '.codex', backup), 'utf8')).toBe('token = "SECRET"\n');
+    ran = [];
+    chmodSync(join(home, '.codex'), 0o500);
+    if (process.getuid?.() !== 0) await expect(run(['install', '--tool', 'codex'])).rejects.toThrow('복사해 두지 못했습니다');
+    chmodSync(join(home, '.codex'), 0o700);
+    expect(ran).toEqual([]);
+  });
+
+  it('환경 변수가 다른 도구의 토큰 파일을 가리키면 멈추고, 직접 고른 것이면 알린다', async () => {
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { mandu: { command: 'n', args: [], env: { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile } } } }));
+    await expect(run(['install', '--tool', 'codex', '--yes'])).rejects.toThrow('Claude Code의 토큰 파일을 가리킵니다');
+    await expect(run(agy('install', '--yes'))).rejects.toThrow('MANDU_TOKEN_FILE');
+    expect(ran).toEqual([]);
+    expect((await run(['install', '--tool', 'codex', '--token-file', tokenFile])).text).toContain('주의: 이 토큰 파일은 Claude Code도 씁니다');
   });
 
   it('같으면 바꾸지 않고, 다른 mandu가 있으면 멈춘다', async () => {
-    const entry = { env: { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile } };
+    const entry = { command: process.execPath, args: [process.argv[1], 'mcp'], env: { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile } };
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { mandu: entry } }));
     expect((await run(['install'])).text).toContain('이미 등록돼 있습니다');
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { mandu: { command: 'other' } } }));
@@ -148,9 +205,13 @@ describe('Codex와 Claude Code', () => {
 describe('mandu status의 도구별 줄', () => {
   it('등록과 설치 여부를 도구마다 보이고, 쓰지 않는 도구는 붙이는 방법만 보인다', async () => {
     const config = { origin: ORIGIN, tokenFile };
-    writeFileSync(join(home, '.codex', 'config.toml'), `[mcp_servers.mandu.env]\nMANDU_URL = "${ORIGIN}"\nMANDU_TOKEN_FILE = "${tokenFile}"\n`);
+    const reply = answer({ command: '/gone/node', args: ['/gone/mandu.mjs', 'mcp'], env: { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: tokenFile } }, false);
+    writeFileSync(join(home, 'codex'), `#!/bin/sh\necho '${reply.stdout}'\n`, { mode: 0o755 });
+    env.PATH = `${home}:${process.env.PATH}`;
     const codex = (await toolLines('codex', config, env, '/s')).join('\n');
     expect(codex).toContain('Codex 업무 도구(MCP): 등록됨');
+    expect(codex).toContain('등록이 꺼져 있어');
+    expect(codex).toContain('파일이 없어 시작하지 못합니다(/gone/node, /gone/mandu.mjs)');
     expect(codex).toMatch(/Codex 작업 과정 기록\(훅\): 설치되지 않음\. 설치: .* hooks install --tool codex /);
     writeFileSync(agyFile(), '// 주석\n{"mcpServers": {"x": {"env": {"T": "SECRET"}}}}');
     const lines = (await toolLines('antigravity', config, env, '/s')).join('\n');

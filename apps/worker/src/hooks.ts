@@ -7,7 +7,7 @@ import { ConfigError, readToken } from './config.js';
 import { confirmed, type Io, isObject, type Json, load, render, save, SHAPE, terminal } from './config-file.js';
 import { scriptPath, shellQuote } from './enroll.js';
 import type { HookConfig, HookEvent } from './hook.js';
-import { parseStatusArgs, takeTool } from './status.js';
+import { parseStatusArgs, sharedTokenFile, takeTool } from './status.js';
 
 /* `mandu hooks install`과 `mandu hooks remove`: AI 도구의 사용자 설정에 mandu hook을 더하고 뺀다.
      Claude Code   ~/.claude/settings.json의 hooks
@@ -146,12 +146,34 @@ function withoutOurs(settings: Json, tool: AiTool): { settings: Json; removed: n
   return { settings: next, removed };
 }
 
+/** 바꿀 자리를 표시하는 열쇠. 설정 파일에는 나타나지 않는다. */
+const PLACE = Symbol('place');
+
 /** 우리 훅을 더한 설정. 앞서 더한 것은 빼고 새로 더하므로 겹치지 않는다. */
-export function withHooks(settings: Json, entries: Entries, tool: AiTool = 'claude'): Json {
-  const clean = withoutOurs(settings, tool).settings;
+export function withHooks(given: Json, entries: Entries, tool: AiTool = 'claude'): Json {
   const key = tool === 'antigravity' ? ANTIGRAVITY_NAME : 'hooks';
+  // 모양을 먼저 확인한다. 예상과 다르면 여기서 멈춘다.
+  withoutOurs(given, tool);
+  // 앞서 더한 것은 있던 자리에서 바꾼다. 뺐다가 뒤에 더하면 다른 훅의 순서가 바뀌어 Codex가 그 훅의 신뢰를 푼다.
+  const placed = new Set<string>();
+  let settings = given;
+  if (isObject(given[key])) {
+    const spec: Json = { ...given[key] };
+    for (const [name, [entry]] of Object.entries(entries)) {
+      const groups = spec[name];
+      if (!Array.isArray(groups)) continue;
+      const at = groups.findIndex((group: unknown) => isOurs(group) || (isObject(group) && Array.isArray(group.hooks) && group.hooks.length === 1 && isOurs(group.hooks[0])));
+      if (at === -1) continue;
+      spec[name] = groups.map((group: unknown, index) => (index === at ? { [PLACE]: entry } : group));
+      placed.add(name);
+    }
+    settings = { ...given, [key]: spec };
+  }
+  const clean = withoutOurs(settings, tool).settings;
   const hooks: Json = { ...(isObject(clean[key]) ? clean[key] : {}) };
-  for (const [name, groups] of Object.entries(entries)) hooks[name] = [...((hooks[name] as unknown[] | undefined) ?? []), ...groups];
+  if (tool === 'antigravity' && isObject(given[key]) && placed.size > 0) delete hooks.enabled;
+  for (const name of placed) hooks[name] = (hooks[name] as unknown[]).map((group) => (isObject(group) && PLACE in group ? group[PLACE] : group));
+  for (const [name, groups] of Object.entries(entries)) if (!placed.has(name)) hooks[name] = [...((hooks[name] as unknown[] | undefined) ?? []), ...groups];
   return { ...clean, [key]: hooks };
 }
 export const withoutHooks = (settings: Json, tool: AiTool = 'claude'): Json => withoutOurs(settings, tool).settings;
@@ -195,11 +217,11 @@ export function codexHome(env: Record<string, string | undefined> = process.env,
   return dir !== undefined && isAbsolute(dir) ? dir : join(home, '.codex');
 }
 
-/** shellQuote로 적은 명령의 앞 두 값(Node와 명령 파일)을 되돌린다. */
-function programOf(command: string): string[] {
+/** shellQuote로 적은 명령을 값으로 되돌린다. 읽을 수 없는 모양이면 빈 목록이다. */
+function wordsOf(command: string): string[] {
   const words: string[] = [];
   let rest = command;
-  while (words.length < 2) {
+  while (rest !== '') {
     const word = /^(?:'[^']*'|\\'|[^\s'\\])+/.exec(rest)?.[0];
     if (word === undefined) return [];
     words.push(word.replace(/'([^']*)'|\\(')/g, (_whole, quoted: string | undefined, escaped: string | undefined) => quoted ?? escaped ?? ''));
@@ -212,7 +234,7 @@ function programOf(command: string): string[] {
 export async function missingPrograms(path: string = settingsPath(), tool: AiTool = 'claude'): Promise<string[]> {
   const missing = new Set<string>();
   for (const command of new Set(foundHooks((await load(path)).settings, tool).map((item) => item.handler.command))) {
-    const [node, script] = programOf(command);
+    const [node, script] = wordsOf(command);
     if (node !== undefined) await access(node, constants.X_OK).catch(() => missing.add(node));
     if (script !== undefined) await access(script, constants.R_OK).catch(() => missing.add(script));
   }
@@ -230,6 +252,12 @@ export async function hooksState(config: HookConfig, path: string = settingsPath
   } catch {
     return 'unreadable';
   }
+}
+
+/** 설정에 있는 우리 훅이 가리키는 토큰 파일. 읽을 수 없으면 빈 목록이다. */
+export async function hookTokenFiles(path: string, tool: AiTool): Promise<string[]> {
+  const found = await load(path).then(({ settings }) => foundHooks(settings, tool), () => []);
+  return [...new Set(found.map((item) => wordsOf(item.handler.command).at(-1) ?? ''))].filter((file) => isAbsolute(file));
 }
 
 /** 훅을 설치하는 명령. `mandu enroll`이 끝에 보인다. 경로만 들어가고 토큰의 값은 들어가지 않는다. */
@@ -275,11 +303,13 @@ export async function runHooks(args: readonly string[], env: Record<string, stri
     if (!(await confirmed(io, flags.has('--yes')))) return;
     const backup = await save(loaded, render(settings, loaded.text), io.now());
     io.print('뺐습니다.');
+    if (tool === 'codex') io.print('Mandu 훅의 뒤에 다른 훅이 있었으면 순서가 당겨져 Codex가 그 훅의 신뢰를 다시 물을 수 있습니다.');
     if (backup !== null) io.print(`원본: ${backup}`);
     return;
   }
 
   const config = parseStatusArgs(options, env, undefined, tool);
+  const shared = await sharedTokenFile(tool, config, options, env);
   // 토큰 파일이 없거나 형식이 다르면 훅이 조용히 아무 일도 하지 않는다. 설치할 때 알린다. 읽은 값은 버린다.
   await readToken(config.tokenFile);
   const entries = hookEntries(config, process.execPath, scriptPath(), tool);
@@ -289,6 +319,7 @@ export async function runHooks(args: readonly string[], env: Record<string, stri
   const next = withHooks(loaded.settings, entries, tool);
   if (sameHooks(loaded.settings, entries, tool)) return io.print(`이미 설치돼 있습니다. 바꾼 것이 없습니다: ${path}`);
   const replaced = withoutOurs(loaded.settings, tool).removed;
+  if (shared !== null) io.print(shared);
   io.print(`바꿀 파일: ${path}${loaded.text === null ? ' (새로 만듭니다)' : ''}`);
   if (replaced > 0) io.print(`앞서 더한 Mandu 훅 ${replaced}개를 아래 내용으로 바꿉니다.`);
   io.print('더할 내용(다른 설정과 훅은 그대로 둡니다):');
