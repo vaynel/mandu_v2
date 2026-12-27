@@ -76,6 +76,8 @@ begin
             select count(*) from mandu.task_dependencies d join mandu.tasks b on b.id = d.predecessor_id
             where d.task_id = k.id and b.status <> 'done') else 0 end as waiting_on
         from mandu.tasks k where k.project_id = v_project.id and k.status in ('todo', 'active', 'review')
+          -- 상위 업무가 끝났거나 취소됐으면 뺀다. 칸반과 목록에 그 상위 업무가 없어 찾아갈 수 없는 일을 재촉하지 않는다.
+          and not exists (select 1 from mandu.tasks up where up.id = k.parent_id and up.status in ('done', 'canceled'))
       ), found as materialized (
         select o.*, row_number() over (order by o.due_in nulls last, o.held_at nulls last, o.id) as place
         from open_tasks o where o.due_in is not null or o.held_at is not null or o.waiting_on > 0

@@ -1,6 +1,7 @@
 import { LoadState } from '../feedback.js';
 import { WORK_REFRESH_MS } from '../lib/activity.js';
 import { api, type ProjectDetail } from '../lib/api.js';
+import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { useKeptLoad } from '../lib/load.js';
 import { useRevisit, useServerClock } from '../lib/revisit.js';
@@ -23,6 +24,8 @@ export function Dashboard({ project }: { project: ProjectDetail }) {
   useRevisit(() => {
     void summary.reload();
     void work.reload();
+    // 위쪽 줄의 결정함 개수도 함께 다시 읽는다. 켜 둔 화면에서 처리할 사항의 건수와 어긋나지 않게 한다.
+    decisionsChanged();
   }, WORK_REFRESH_MS);
   const now = useServerClock(work.data?.now ?? null);
 

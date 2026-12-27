@@ -228,7 +228,9 @@ test('업무는 칸반처럼 상위 업무만 세고, 최근 완료와 결정은
   expect((await write(t.lead.api, `/api/v1/tasks/${held.id}/hold`, { reason: '요건 확인' }, { expectedVersion: held.version })).status()).toBe(200);
   const blocked = await t.create(t.lead, '기다리는 업무');
   expect((await write(t.lead.api, `/api/v1/tasks/${blocked.id}/predecessors`, { taskId: parent.id }, { expectedVersion: blocked.version })).status()).toBe(200);
-  await t.create(t.lead, '취소한 업무', { due: day(-5) });
+  // 취소한 업무와 그 아래에 남은 하위 업무는 주의에 나오지 않는다.
+  const dropped = await t.create(t.lead, '취소한 업무', { due: day(-5) });
+  await t.create(t.lead, '취소한 업무의 하위 업무', { parentId: dropped.id, due: day(-4) });
   await owner.query("update mandu.tasks set status = 'canceled', closed_at = now() where project_id = $1 and title = '취소한 업무'", [t.project.id]);
 
   const dashboard = await dashboardOf(t.carol, t.project);
