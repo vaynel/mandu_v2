@@ -251,6 +251,10 @@ describe('훅의 신호', () => {
     expect(seen.some((text) => text.includes('mandu.operations'))).toBe(false);
   });
 
+  it('세 도구의 신호를 받고 도구의 종류를 그대로 넘긴다', async () => {
+    for (const tool of ['claude-code', 'codex', 'antigravity']) expect((await send({ ...SIGNAL, tool })).statusCode, tool).toBe(200);
+  });
+
   it.each([
     ['폴더', { cwd: '/home/me' }],
     ['대화 파일', { transcript_path: '/x' }],
@@ -259,7 +263,7 @@ describe('훅의 신호', () => {
     ['연결이 아닌데 업무', { taskId: TASK }],
     ['업무 없는 연결', { signal: 'link' }],
     ['모르는 신호', { signal: 'prompt' }],
-    ['모르는 도구', { tool: 'codex' }],
+    ['모르는 도구', { tool: 'cursor' }],
     ['도구의 세션 번호 그대로', { session: '0b5f0a52-0000-4000-8000-00000000beef' }],
     ['시각이 아님', { at: 'yesterday' }],
     ['범위를 벗어난 해', { at: '0000-01-01T00:00:00Z' }],

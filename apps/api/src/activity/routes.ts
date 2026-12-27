@@ -39,7 +39,7 @@ const taskWorkSchema = strict({
   now: text,
   sessions: { type: 'array', items: strict(sessionProperties) },
   progress: nullable(progressSchema),
-  log: { type: 'array', maxItems: 50, items: strict({ kind: { enum: ['started', 'resumed', 'progress', 'ended'] }, at: text, by: nullable(person), device: nullable(text) }) },
+  log: { type: 'array', maxItems: 50, items: strict({ kind: { enum: ['started', 'resumed', 'progress', 'ended'] }, at: text, by: nullable(person), device: nullable(text), tool: nullable(text) }) },
   logTotal: integer,
 });
 

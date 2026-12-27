@@ -31,7 +31,8 @@ const signalBody = {
   required: ['session', 'tool', 'signal', 'at'],
   properties: {
     session: sessionKey,
-    tool: { enum: ['claude-code'] },
+    // 화면에 보이는 데만 쓴다. DB의 제약(029)과 apps/worker/src/ai-tools.ts의 목록과 같다.
+    tool: { enum: ['claude-code', 'codex', 'antigravity'] },
     signal: { enum: ['link', 'activity', 'stop', 'end'] },
     // 2000년대의 UTC 시각만 받는다. 넓게 받으면 DB의 범위를 벗어난 시각이 서버 오류가 된다.
     at: { type: 'string', format: 'date-time', pattern: '^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$' },
