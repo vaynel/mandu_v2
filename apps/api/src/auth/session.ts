@@ -1,6 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createSession, endSession, findSession, type Pool, type SessionUser } from '@mandu/db';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Oidc } from './oidc.js';
+import { recheckSession, sealRefresh } from './refresh.js';
 import type { Config } from '../config.js';
 import { invalidRequest, unauthenticated } from '../errors.js';
 
@@ -46,12 +48,12 @@ export function tokenHash(secret: string, token: string | undefined): Buffer | n
   return createHmac('sha256', secret).update(token, 'utf8').digest();
 }
 
-export async function startSession(pool: Pool, config: Config, reply: FastifyReply, userId: string): Promise<void> {
+export async function startSession(pool: Pool, config: Config, reply: FastifyReply, userId: string, refreshToken: string): Promise<void> {
   const cookies = sessionCookies(config);
   const token = newToken();
   const hash = tokenHash(config.sessionSecret, token);
   if (hash === null) throw new Error('Generated session token has an unexpected format');
-  await createSession(pool, hash, userId, config.sessionTtlSeconds);
+  await createSession(pool, hash, userId, config.sessionTtlSeconds, sealRefresh(config, hash, userId, refreshToken));
   reply.setCookie(cookies.session, token, cookies.options(config.sessionTtlSeconds));
 }
 
@@ -60,6 +62,12 @@ export async function stopSession(pool: Pool, config: Config, request: FastifyRe
   const hash = tokenHash(config.sessionSecret, request.cookies[cookies.session]);
   if (hash !== null) await endSession(pool, hash);
   reply.clearCookie(cookies.session, cookies.options(0));
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    oidc: Oidc;
+  }
 }
 
 // 기록에 사용자를 이미 붙인 요청. 한 요청에서 계정을 두 번 찾아도 한 번만 붙인다.
@@ -74,6 +82,7 @@ export async function currentUser(pool: Pool, config: Config, request: FastifyRe
     identified.add(request);
     request.log = request.log.child({ user: user.publicId });
   }
+  if (hash && user?.refreshDue) return recheckSession(pool, config, request.server.oidc, hash, user.id);
   return user;
 }
 

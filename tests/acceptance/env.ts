@@ -40,6 +40,7 @@ export const issuerUrl = `http://127.0.0.1:${required(values, 'MANDU_TEST_KEYCLO
 
 /** 시험 영역(mandu-test)에 미리 넣어 둔 계정의 공통 비밀번호. */
 export const testUserPassword = required(values, 'MANDU_TEST_USER_PASSWORD');
+export const testAdminPassword = required(values, 'KEYCLOAK_ADMIN_PASSWORD');
 
 /** API 서버를 시험 환경에 붙여 실행할 때 넘기는 환경 변수. */
 /** 시험에서 올린 그림이 들어가는 폴더. */

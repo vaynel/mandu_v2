@@ -63,6 +63,7 @@ export const SESSION_COOKIE = 'mandu_session';
 /**
  * 이 시험만 쓰는 계정을 만들고 로그인한 세션까지 넣는다. 로그인 서버를 거치지 않는다.
  * 미리 넣어 둔 계정(alice 등)은 동시에 도는 다른 시험과 함께 쓰므로, 한 사람이 가진 것의 전체 개수를 확인하는 시험은 이 계정을 쓴다.
+ * 실제 로그인 없이 넣은 사람 세션의 암호문 자리에는 무작위 값을 넣는다. 재확인 시험은 실제 로그인을 쓴다.
  * 쿠키 값의 지문은 서버와 같은 방법(서버 비밀값의 HMAC-SHA-256)으로 만든다.
  */
 export async function addSignedInUser(owner: Pool, label: string, sessionSecret: string): Promise<SeededUser> {
@@ -72,9 +73,7 @@ export async function addSignedInUser(owner: Pool, label: string, sessionSecret:
     ['https://login.test/realms/mandu', randomUUID(), displayName],
   );
   const user = rows[0]!;
-  const sessionToken = randomBytes(32).toString('base64url');
-  const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
-  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, user.id]);
+  const sessionToken = await addSession(owner, user.id, sessionSecret);
   return { id: user.id, publicId: user.public_id, displayName, sessionToken };
 }
 
@@ -82,7 +81,12 @@ export async function addSignedInUser(owner: Pool, label: string, sessionSecret:
 export async function addSession(owner: Pool, userId: string, sessionSecret: string): Promise<string> {
   const sessionToken = randomBytes(32).toString('base64url');
   const hash = createHmac('sha256', sessionSecret).update(sessionToken, 'utf8').digest();
-  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, userId]);
+  // 로그인 서버가 없는 시험 자료는 한 시간 동안 확인된 상태로 만든다. 실제 계정은 이 경로를 쓰지 않는다.
+  await owner.query(
+    `insert into mandu.sessions (token_hash, user_id, expires_at, oidc_refresh, oidc_checked_at)
+     values ($1, $2, now() + interval '1 hour', $3, now() + interval '1 hour')`,
+    [hash, userId, randomBytes(32)],
+  );
   return sessionToken;
 }
 

@@ -44,14 +44,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
       // 주소는 설정한 공개 주소와 고정 경로로만 만든다. 요청의 Host나 경로를 믿지 않는다.
       const query = request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : '';
       login = await oidc.finish(new URL(`/auth/callback${query}`, config.publicUrl), attempt);
-    } catch (error) {
-      request.log.warn({ err: error }, 'login response rejected');
+    } catch {
+      request.log.warn('login response rejected');
       throw invalidRequest('Login could not be completed. Start again.');
     }
     const user = await signIn(pool, login);
     // 정지된 계정은 로그인 서버에서 인증되더라도 받지 않는다.
     if (user === null) throw forbidden();
-    await startSession(pool, config, reply, user.id);
+    await startSession(pool, config, reply, user.id, login.refreshToken);
     return reply.redirect(attempt.returnTo, 302);
   });
 
