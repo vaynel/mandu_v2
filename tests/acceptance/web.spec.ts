@@ -273,10 +273,11 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await expect(current).toHaveCount(1);
   await expect(current.getByRole('link')).toHaveText(['대시보드', '업무', '팀', 'Wiki', '설정']);
 
-  // 대시보드에는 AI 작업 현황이 있다.
+  // 대시보드의 제목은 화면 읽기 프로그램에만 읽힌다. 새 프로젝트에는 처리할 사항과 업무가 없다.
   await menu.getByRole('link', { name: '대시보드' }).click();
   await expect(page.getByRole('heading', { name: '대시보드', level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'AI 작업 현황' })).toContainText('진행 중인 AI 작업이 없습니다');
+  await expect(page.getByRole('main')).toContainText('처리할 사항이 없습니다');
+  await expect(page.getByRole('region', { name: '업무', exact: true })).toContainText('등록한 업무가 없습니다');
   await expect(menu.getByRole('link', { name: '대시보드' })).toHaveAttribute('aria-current', 'page');
 
   // 아직 만들지 않은 화면은 무엇이 들어올 자리인지와 준비 중임을 알린다.

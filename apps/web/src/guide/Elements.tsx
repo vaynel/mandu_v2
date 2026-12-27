@@ -4,6 +4,7 @@ import { ActionBar } from '../ui/ActionBar.js';
 import { AppFrame, FrameLink, FrameSearch } from '../ui/AppFrame.js';
 import { Avatar, Who } from '../ui/Avatar.js';
 import { Brand, BrandMark } from '../ui/Brand.js';
+import { Brief, BriefRow, BriefRows } from '../ui/Brief.js';
 import { Button } from '../ui/Button.js';
 import { Card } from '../ui/Card.js';
 import { Checkbox } from '../ui/Checkbox.js';
@@ -23,9 +24,11 @@ import { PageFacts, PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
 import { Popover } from '../ui/Popover.js';
 import { PriorityDot, PriorityLabel } from '../ui/PriorityDot.js';
+import { Ratio, type RatioPart } from '../ui/Ratio.js';
 import { Glyph, Row, Rows } from '../ui/Rows.js';
 import { Segmented } from '../ui/Segmented.js';
 import { Sheet } from '../ui/Sheet.js';
+import { Spotlight, SpotlightMore, SpotlightRow } from '../ui/Spotlight.js';
 import { type Status, StatusDot } from '../ui/StatusDot.js';
 import { Table, TableCell, TableRow } from '../ui/Table.js';
 import { Tabs } from '../ui/Tabs.js';
@@ -73,6 +76,15 @@ export function Line({ label, children }: { label: string; children: ReactNode }
     </div>
   );
 }
+
+/** 견본의 링크는 눌러도 화면을 옮기지 않는다. */
+const stay = (event: { preventDefault(): void }) => event.preventDefault();
+const ratioOf = (done: number, review: number, active: number, todo: number): RatioPart[] => [
+  { key: 'done', tone: 'inverse', name: '완료', value: done, href: '/guide' },
+  { key: 'review', tone: 'turn', name: '리뷰', value: review, href: '/guide' },
+  { key: 'active', tone: 'ok', name: '진행', value: active, href: '/guide' },
+  { key: 'todo', tone: 'line', name: '할 일', value: todo, href: '/guide' },
+];
 
 function TabsDemo({ id }: { id: string }) {
   type Key = 'detail' | 'result' | 'requests';
@@ -390,7 +402,71 @@ export function Elements() {
       </Specimen>
 
       <Specimen name="Tabs" title="탭" note="한 화면의 내용을 나눠 본다. 좌우 화살표로 옮긴다. 사람이 확인할 것이 있으면 숫자가 주황이다.">
-        {(mode) => <TabsDemo id={`tabs-${mode}`} />}
+        {(mode) => (
+          <>
+            <TabsDemo id={`tabs-${mode}`} />
+            <Line label="오른쪽 끝의 단추나 링크">
+              <div className="w-full min-w-0">
+                <Tabs
+                  id={`tabs-action-${mode}`}
+                  label="최근 완료와 주의"
+                  active="done"
+                  onChange={() => {}}
+                  action={
+                    <Button variant="quiet" size="sm">
+                      모두 보기
+                    </Button>
+                  }
+                  items={[
+                    { key: 'done', label: '최근 완료' },
+                    { key: 'watch', label: '주의', count: 2 },
+                  ]}
+                />
+              </div>
+            </Line>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Spotlight" title="강조 상자" note="지금 사람이 처리할 것을 가장 먼저 보이는 색을 뒤집은 상자. 화면에 하나만 둔다.">
+        {(mode) => (
+          <Spotlight id={`spotlight-${mode}`} title="처리할 사항 5건">
+            <SpotlightRow kind="결정" title="첫 화면에 어떤 정보를 먼저 보여 줄까요?" href="/guide" onNavigate={stay} />
+            <SpotlightRow kind="리뷰" title="제목이 길면 한 줄에서 줄이고 전체 제목은 올렸을 때와 누른 뒤의 화면에서 읽는다" href="/guide" onNavigate={stay} />
+            <SpotlightRow kind="변경" title="작업 결과 작성 기준" href="/guide" onNavigate={stay} />
+            <SpotlightMore href="/guide" onNavigate={stay}>
+              내 결정함에서 2건 더 보기
+            </SpotlightMore>
+          </Spotlight>
+        )}
+      </Specimen>
+
+      <Specimen name="Brief" title="요약 목록" note="상자 없이 제목과 짧은 줄만 두는 요약 화면의 묶음. 한 줄이나 두 줄이며 줄 전체가 링크다.">
+        {(mode) => (
+          <>
+            <Brief id={`brief-${mode}`} title="AI 작업" note="전체 3건">
+              <BriefRows line>
+                <BriefRow title="GitHub 연동" end="2시간 전" state={{ tone: 'turn', name: '확인 필요', detail: '남음: 변경 내용 비교 화면', source: 'Codex' }} href="/guide" onNavigate={stay} />
+                <BriefRow title="제목이 길면 한 줄에서 줄이고 전체 제목은 올렸을 때와 누른 뒤의 화면에서 읽는다" end="3분 전" state={{ tone: 'ok', name: '작업 중', detail: '다음: 설치 명령 구현', source: 'Claude Code' }} href="/guide" onNavigate={stay} />
+                <BriefRow title="알림 보내기" end="12분 전" state={{ tone: 'line', name: '입력 대기', detail: '진행 상황 기록 없음', source: 'Antigravity' }} href="/guide" onNavigate={stay} />
+                <BriefRow title="Wiki 문서 등록" end="5시간 전" state={{ tone: 'neutral', name: '종료', detail: '남은 작업 없음', source: 'Codex' }} href="/guide" onNavigate={stay} />
+              </BriefRows>
+            </Brief>
+            <BriefRows>
+              <BriefRow title="프로젝트 규칙과 결정 저장" end="12월 27일" href="/guide" onNavigate={stay} />
+              <BriefRow title="모바일 화면 개선" end="2일 지연, 보류 중" href="/guide" onNavigate={stay} />
+            </BriefRows>
+          </>
+        )}
+      </Specimen>
+
+      <Specimen name="Ratio" title="비율 막대" note="전체를 이루는 몇 가지의 비율을 막대 하나로 보이고 아래에 건수를 적는다. 이름을 누르면 그 목록으로 간다.">
+        {() => (
+          <>
+            <Ratio label="업무 65건 가운데 완료 49건, 리뷰 1건, 진행 2건, 할 일 13건" parts={ratioOf(49, 1, 2, 13)} onNavigate={stay} />
+            <Ratio label="업무 3건 가운데 완료 0건, 리뷰 0건, 진행 1건, 할 일 2건" parts={ratioOf(0, 0, 1, 2)} onNavigate={stay} />
+          </>
+        )}
       </Specimen>
 
       <Specimen name="Tag" title="칩" note="누를 수 없는 짧은 표시. 색은 뜻이 있을 때만 쓴다.">

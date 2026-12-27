@@ -122,6 +122,15 @@ export const TOKENS: Token[] = [
   },
   {
     "kind": "color",
+    "group": "색: 사람 차례",
+    "name": "turn-inverse",
+    "value": "light-dark(#ff9354, #c2410c)",
+    "light": "#ff9354",
+    "dark": "#c2410c",
+    "sample": "bg-turn-inverse"
+  },
+  {
+    "kind": "color",
     "group": "색: 정상과 멈춤",
     "name": "ok",
     "value": "light-dark(#15803d, #4cc27a)",
@@ -874,6 +883,15 @@ export const PAIRS: Pair[] = [
     "onClass": "bg-stop",
     "light": 6.47,
     "dark": 6.4
+  },
+  {
+    "text": "turn-inverse",
+    "on": "inverse",
+    "min": 4.5,
+    "textClass": "text-turn-inverse",
+    "onClass": "bg-inverse",
+    "light": 8.06,
+    "dark": 4.63
   },
   {
     "text": "turn",

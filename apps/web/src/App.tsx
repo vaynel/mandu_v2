@@ -92,7 +92,7 @@ function Screens() {
           {(project) => <Wiki project={project} />}
         </ProjectScope>
       ) : route.view === 'dashboard' ? (
-        <ProjectScope projectId={route.id} narrow>
+        <ProjectScope projectId={route.id} narrow tight>
           {(project) => <Dashboard project={project} />}
         </ProjectScope>
       ) : (
