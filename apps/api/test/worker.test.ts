@@ -214,7 +214,7 @@ describe('워커 주소의 요청 수 제한', () => {
 
   it('훅의 신호는 도구와 따로 센다. 신호가 한도에 닿아도 도구의 쓰기가 되고, 도구가 한도에 닿아도 신호가 된다', async () => {
     const db = fakePool((text) => {
-      if (text.includes('mandu.agent_signal')) return [{ result: { linked: true, progressDue: false } }];
+      if (text.includes('mandu.agent_signal')) return [{ result: { taskId: null, progressDue: false } }];
       if (text.includes('mandu.create_task')) throw dbError('MD403', 'Not found or not allowed');
       return undefined;
     });
@@ -238,7 +238,7 @@ describe('워커 주소의 요청 수 제한', () => {
 
 describe('훅의 신호', () => {
   const send = async (payload: object, seen: string[] = []) => {
-    const instance = await app({}, fakePool((text) => (text.includes('mandu.agent_signal') ? [{ result: { linked: true, progressDue: false, taskTitle: '새면 안 되는 값' } }] : undefined), seen));
+    const instance = await app({}, fakePool((text) => (text.includes('mandu.agent_signal') ? [{ result: { taskId: TASK, progressDue: false, taskTitle: '새면 안 되는 값' } }] : undefined), seen));
     return instance.inject({ method: 'POST', url: '/worker/v1/agent-signals', headers: { ...bearer(newAgentToken()), 'content-type': 'application/json' }, payload });
   };
 
@@ -246,7 +246,7 @@ describe('훅의 신호', () => {
     const seen: string[] = [];
     const response = await send(SIGNAL, seen);
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ linked: true, progressDue: false });
+    expect(response.json()).toEqual({ taskId: TASK, progressDue: false });
     expect(seen).toContain('begin read write');
     expect(seen.some((text) => text.includes('mandu.operations'))).toBe(false);
   });
@@ -262,6 +262,10 @@ describe('훅의 신호', () => {
     ['모르는 도구', { tool: 'codex' }],
     ['도구의 세션 번호 그대로', { session: '0b5f0a52-0000-4000-8000-00000000beef' }],
     ['시각이 아님', { at: 'yesterday' }],
+    ['범위를 벗어난 해', { at: '0000-01-01T00:00:00Z' }],
+    ['표준시가 아닌 시각', { at: '2026-12-27T03:00:00.000+23:59' }],
+    ['없는 날', { at: '2026-02-30T03:00:00.000Z' }],
+    ['없는 시', { at: '2026-12-27T24:30:00.000Z' }],
   ])('%s이면 DB에 넘기지 않고 거절한다', async (_name, extra) => {
     const seen: string[] = [];
     expect((await send({ ...SIGNAL, ...extra }, seen)).statusCode).toBe(400);
@@ -626,7 +630,6 @@ describe('등록 경로', () => {
 describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
   // 워커 주소에 있는 경로의 전부. 경로를 더하거나 빼면 이 목록과 docs/09의 표를 함께 고친다.
   const WORKER_ROUTES = [
-    'GET /worker/v1/active-work',
     'GET /worker/v1/device',
     'GET /worker/v1/documents/{document}',
     'GET /worker/v1/me',
@@ -637,6 +640,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'GET /worker/v1/waiting',
     'PATCH /worker/v1/documents/{document}',
     'PATCH /worker/v1/tasks/{task}',
+    'POST /worker/v1/active-work',
     'POST /worker/v1/agent-signals',
     'POST /worker/v1/change-requests/{request}/approve',
     'POST /worker/v1/change-requests/{request}/cancel',

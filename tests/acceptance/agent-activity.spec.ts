@@ -91,7 +91,7 @@ const signal = (who: { api: APIRequestContext }, session: string, kind: string, 
 };
 const linked = async (response: Awaited<ReturnType<typeof signal>>): Promise<boolean> => {
   expect(response.status(), await response.text()).toBe(200);
-  return (await response.json()).linked as boolean;
+  return (await response.json()).taskId !== null;
 };
 interface Work {
   sessions: Array<{ state: string; activeAt: string; endedAt: string | null; device: string; agent: { displayName: string } }>;
@@ -446,6 +446,91 @@ test('진행 상황만 적은 AI도 책임자가 바뀐 뒤 그 업무의 리뷰
   expect(refused.status()).toBe(400);
   expect((await refused.json()).message).toBe('task.gate_by_other');
   void newTask;
+});
+
+test('진행 상황이 200건을 넘어 정리돼도, 먼저 진행 상황을 남긴 AI는 그 업무의 리뷰를 통과시키지 못한다', async () => {
+  const { lead, ai, project } = await team();
+  const second = await agent('Codex', lead);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [project.id, second.user.id]);
+  let task = await taskOf(await write(lead.api, `/api/v1/projects/${project.publicId}/tasks`, { title: '맡긴 업무', ownerId: lead.user.publicId, result: '결과' }), 201);
+  task = await patch(lead, task, { status: 'active' }, '/api/v1');
+  task = await patch(lead, task, { ownerId: ai.user.publicId }, '/api/v1');
+  expect((await progress(ai, task, { done: '먼저 한 작업' })).status()).toBe(201);
+  task = await patch(lead, task, { ownerId: second.user.publicId }, '/api/v1');
+  await owner.query(
+    `insert into mandu.task_progress (task_id, written_by, done, remaining, next) select k.id, $2, 'n' || n, '', '' from mandu.tasks k, generate_series(1, 230) n where k.public_id = $1`,
+    [task.id, second.user.id],
+  );
+  expect((await progress(second, task, { done: '마지막' })).status()).toBe(201);
+  // 정리한 뒤에도 쓴 계정마다 가장 최근 것은 남는다.
+  const kept = await owner.query('select written_by, count(*)::int as n from mandu.task_progress where task_id = (select id from mandu.tasks where public_id = $1) group by 1 order by n', [task.id]);
+  expect(kept.rows.map((row) => [row.written_by, row.n])).toEqual([[ai.user.id, 1], [second.user.id, 200]]);
+  task = await patch(lead, task, { ownerId: lead.user.publicId }, '/api/v1');
+  while (task.steps[task.stepPosition - 1].shape === 'step') task = await patch(lead, task, { step: 'next' }, '/api/v1');
+  const refused = await ai.api.patch(`/worker/v1/tasks/${task.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params: { step: 'next' } } });
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).message).toBe('task.gate_by_other');
+});
+
+test('시작하지 않은 자기 업무를 고쳐도 하던 업무에 이어진 채이고, 진행 상황은 하던 업무의 것을 요청한다', async () => {
+  const { lead, ai, task: newTask } = await team();
+  const [doing, later] = [await newTask('하던 업무'), await newTask('나중 업무', false)];
+  const host = machine(ai.user.agentToken!);
+  const session = randomUUID();
+  await host.tool(session, MANDU('mandu_start_task'), doing.id);
+  await host.tool(session, MANDU('mandu_update_task'), later.id);
+  expect(await states(lead, doing)).toEqual(['working']);
+  expect((await workOf(lead, later)).sessions).toEqual([]);
+  await age(doing, 31);
+  const asked = (await host.fire('stop', { session_id: session, stop_hook_active: false })).stdout;
+  expect(asked).toContain(doing.id);
+  expect(asked).not.toContain(later.id);
+});
+
+test('연결과 서버 끊기, 구성원 제외, 보관이 겹쳐도 열린 구간이 남지 않는다', async () => {
+  test.setTimeout(60_000);
+  const { lead, ai, project, task: newTask } = await team();
+  const devices = async () => ((await (await lead.api.get('/api/v1/agents')).json()).agents as Array<{ devices: Array<{ id: string; name: string; state: string }> }>)[0]!.devices;
+  for (let round = 0; round < 6; round += 1) {
+    const task = await newTask(`겹침 ${round}`);
+    const other = await contextWith(bearer(await addAgentToken(owner, ai.user.id, `dev-${round}`)));
+    await other.get('/worker/v1/me');
+    const device = (await devices()).find((item) => item.name === `dev-${round}`)!;
+    await Promise.all([
+      ...Array.from({ length: 4 }, () => signal({ api: other }, newKey(), 'link', { taskId: task.id })),
+      write(lead.api, `/api/v1/devices/${device.id}/disconnect`),
+      ...Array.from({ length: 4 }, () => signal({ api: other }, newKey(), 'link', { taskId: task.id })),
+    ]);
+    const open = await owner.query("select count(*)::int as n from mandu.agent_work w join mandu.agent_devices d on d.id = w.device_id where d.public_id = $1 and w.ended_at is null", [device.id]);
+    expect(open.rows[0].n, `${round}`).toBe(0);
+  }
+  const task = await newTask('제외');
+  await Promise.all([...Array.from({ length: 6 }, () => signal(ai, newKey(), 'link', { taskId: task.id })), removeMember(owner, project.id, ai.user.id), ...Array.from({ length: 6 }, () => signal(ai, newKey(), 'link', { taskId: task.id }))]);
+  expect((await owner.query('select count(*)::int as n from mandu.agent_work where task_id = (select id from mandu.tasks where public_id = $1) and ended_at is null', [task.id])).rows[0].n).toBe(0);
+});
+
+test('두 대화가 서로의 업무로 옮기고 책임자까지 바뀌어도 교착이 없다', async () => {
+  test.setTimeout(60_000);
+  const { lead, ai, task: newTask } = await team();
+  const [one, two] = [await newTask('하나'), await newTask('둘')];
+  const [a, b] = [newKey(), newKey()];
+  let current = one;
+  const statuses: number[] = [];
+  for (let round = 0; round < 18; round += 1) {
+    const [x, y] = round % 2 === 0 ? [one, two] : [two, one];
+    await Promise.all([signal(ai, a, 'link', { taskId: x.id }), signal(ai, b, 'link', { taskId: y.id })]);
+    // 상대의 구간을 끝내려 하게 입력 대기로 둔다.
+    await Promise.all([signal(ai, a, 'stop'), signal(ai, b, 'stop')]);
+    const [swapA, swapB, changed] = await Promise.all([
+      signal(ai, a, 'link', { taskId: y.id }),
+      signal(ai, b, 'link', { taskId: x.id }),
+      lead.api.patch(`/api/v1/tasks/${one.id}`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: current.version }, params: { ownerId: lead.user.publicId } } }),
+    ]);
+    statuses.push(swapA.status(), swapB.status(), changed.status());
+    current = await patch(lead, (await changed.json()).task as Task, { ownerId: ai.user.publicId }, '/api/v1');
+  }
+  // 책임자가 먼저 바뀌었으면 403이다. 교착이면 500이 된다.
+  expect(statuses.filter((status) => status !== 200 && status !== 403)).toEqual([]);
 });
 
 test('프로젝트의 구성원은 보고, 구성원이 아니면 없는 것과 같은 거절이다. 세션을 구분하는 값과 폴더는 어디에도 나오지 않는다', async () => {

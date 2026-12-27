@@ -30,10 +30,13 @@ const sessionProperties = {
 } as const;
 
 const projectWorkSchema = strict({
+  // 서버의 지금 시각. 화면이 지난 시간을 다시 계산할 때의 기준이다.
+  now: text,
   total: integer,
   items: { type: 'array', maxItems: 50, items: strict({ ...sessionProperties, task: strict({ id: text, title: text }), progress: nullable(progressSchema) }) },
 });
 const taskWorkSchema = strict({
+  now: text,
   sessions: { type: 'array', items: strict(sessionProperties) },
   progress: nullable(progressSchema),
   log: { type: 'array', maxItems: 50, items: strict({ kind: { enum: ['started', 'resumed', 'progress', 'ended'] }, at: text, by: nullable(person), device: nullable(text) }) },

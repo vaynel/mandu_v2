@@ -33,7 +33,8 @@ const signalBody = {
     session: sessionKey,
     tool: { enum: ['claude-code'] },
     signal: { enum: ['link', 'activity', 'stop', 'end'] },
-    at: { type: 'string', format: 'date-time', maxLength: 40 },
+    // 2000년대의 UTC 시각만 받는다. 넓게 받으면 DB의 범위를 벗어난 시각이 서버 오류가 된다.
+    at: { type: 'string', format: 'date-time', pattern: '^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$' },
     // link일 때만: 쓰기를 한 자기 업무.
     taskId: { type: 'string', pattern: UUID },
   },
@@ -73,7 +74,7 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
       schema: {
         querystring: strict({}),
         body: signalBody,
-        response: { 200: strict({ linked: { type: 'boolean' }, progressDue: { type: 'boolean' } }) },
+        response: { 200: strict({ taskId: nullable(text), progressDue: { type: 'boolean' } }) },
       },
     },
     async (request) => {
@@ -87,15 +88,18 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
   );
 
   // 대화를 시작한 AI에게 줄 요약: 내 진행 중 업무와 진행 상황, 같은 계정의 다른 대화가 하는지.
-  worker.get(
+  // 읽기지만 세션을 구분하는 값이 주소와 기록에 남지 않게 본문으로 받는다. 이어진 적이 없는 대화는 그 값을 보내지 않는다.
+  worker.post<{ Body: { session?: string } }>(
     '/worker/v1/active-work',
     {
       config: { hookSignal: true },
-      schema: { querystring: { type: 'object', additionalProperties: false, required: ['session'], properties: { session: sessionKey } }, response: { 200: strict({ work: activeWorkSchema }) } },
+      schema: { querystring: strict({}), body: { type: 'object', additionalProperties: false, properties: { session: sessionKey } }, response: { 200: strict({ work: activeWorkSchema }) } },
     },
     async (request) => {
-      const { session } = request.query as { session: string };
-      return read(request, async (tx) => ({ work: (await tx.query<{ work: unknown }>('select mandu.my_active_work($1) as work', [Buffer.from(session, 'base64url')])).rows[0]!.work }));
+      const { session } = request.body;
+      return read(request, async (tx) => ({
+        work: (await tx.query<{ work: unknown }>('select mandu.my_active_work($1) as work', [session === undefined ? null : Buffer.from(session, 'base64url')])).rows[0]!.work,
+      }));
     },
   );
 
