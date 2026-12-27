@@ -891,7 +891,7 @@ export const en: Record<MessageKey, string> = {
   'members.agent': 'AI teammate',
   'members.addAgent': 'Add my AI teammate',
   'members.pickAgent': 'Select an AI teammate',
-  'members.addAgentHint': 'The selected AI joins as a member without a separate acceptance step.',
+  'members.addAgentHint': 'The AI joins as a member immediately, with no invitation to accept',
   'members.add': 'Add',
   'members.agentAdded': 'Added {name} as a member',
   'members.noAgent': 'No AI teammates available to add',
