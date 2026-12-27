@@ -21,6 +21,7 @@
 #   infra/dev-host/dev-host.sh agent-enroll-code <이름> new <새 서버의 이름>        다른 서버를 붙이는 일회용 등록 코드(10분, 한 번)를 한 번만 보여 준다
 #   infra/dev-host/dev-host.sh agent-enroll-code <이름> reattach <서버 번호나 이름>  붙어 있는 서버를 다시 붙이는 코드
 #   infra/dev-host/dev-host.sh mcp <이름>                         AI 도구에 MCP 업무 도구(mandu mcp)를 등록하는 명령을 보여 준다(실행하지 않는다)
+#   infra/dev-host/dev-host.sh hooks <이름>                       이 서버의 Claude Code에 작업 과정 기록(훅)을 설치하는 명령을 보여 준다(설치하지 않는다)
 #
 # MCP 업무 도구의 등록(Claude Code). AI 팀원은 이 도구로만 Mandu의 업무를 읽고 쓴다. DB 함수나 DB를 직접 다루지 않는다.
 #   1. npm run build -w @mandu/worker             apps/worker/dist/cli.js 를 만든다
@@ -376,9 +377,29 @@ cmd_mcp() {
   echo "확인: claude mcp list   지우기: claude mcp remove mandu"
 }
 
+# 작업 과정 기록(mandu hook)을 Claude Code 의 사용자 설정에 더하는 명령을 보여 준다. 설정을 대신 바꾸지 않고, 토큰 파일을 읽지도 않는다.
+# 훅은 도구를 쓸 때마다 불리므로 저장소의 빌드 결과가 아니라 setup 이 복사해 둔 사본을 부른다. 개발 중에 다시 빌드해도 끊기지 않는다.
+# 이 서버의 토큰 파일은 mandu enroll 의 기본 자리가 아니라서 경로를 함께 적는다. 훅의 명령에도 이 경로가 들어간다(값은 들어가지 않는다).
+cmd_hooks() {
+  local name=${1:-}
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: hooks claude"
+  load_site
+  use_project_node
+  local file="$CONFIG/agent-$name.token" cli="$STATE/cli/mandu.mjs"
+  [ -f "$file" ] || echo "아직 $file 이 없습니다. 먼저 agent-token issue $name 을 실행하세요." >&2
+  [ -f "$cli" ] || echo "아직 $cli 이 없습니다. 먼저 setup 을 실행하세요." >&2
+  echo "아래 명령을 실행하세요. 바뀔 설정(~/.claude/settings.json)을 먼저 보이고 확인을 받습니다:"
+  echo
+  printf '%q %q hooks install --url https://%s --token-file %q\n' "$(command -v node)" "$cli" "$MANDU_HOST" "$file"
+  echo
+  echo "되돌리기:"
+  printf '%q %q hooks remove\n' "$(command -v node)" "$cli"
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
   mcp) shift; cmd_mcp "$@" ;;
+  hooks) shift; cmd_hooks "$@" ;;
   agent-session) shift; cmd_agent_session "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
   agent-device) shift; cmd_agent_device "$@" ;;
@@ -389,5 +410,5 @@ case "${1:-}" in
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
