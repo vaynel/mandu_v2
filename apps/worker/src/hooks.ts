@@ -33,26 +33,28 @@ interface Handler {
 
 /* 도구의 이벤트마다 부를 훅. 도구를 쓴 뒤의 훅은 뒤에서 돌게 해(async) 도구를 쓸 때마다 기다리지 않는다.
    종료 훅에는 시간을 적지 않는다. 적으면 도구가 종료할 때 기다리는 시간의 한도(1.5초)가 그만큼 늘어난다. */
-const EVENTS: ReadonlyArray<{ name: string; event: HookEvent; options: Omit<Handler, 'type' | 'command'> }> = [
+const EVENTS: ReadonlyArray<{ name: string; event: HookEvent; matcher?: string; options: Omit<Handler, 'type' | 'command'> }> = [
   { name: 'SessionStart', event: 'session-start', options: { timeout: 5 } },
   { name: 'PostToolUse', event: 'post-tool-use', options: { timeout: 10, async: true } },
+  // 도구 사용의 승인과 MCP의 입력을 기다릴 때만. 답을 마친 뒤의 알림(idle_prompt)은 백그라운드 명령이 도는 동안에도 와서 쓰지 않는다.
+  { name: 'Notification', event: 'notification', matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog', options: { timeout: 10, async: true } },
   { name: 'Stop', event: 'stop', options: { timeout: 6 } },
   { name: 'SessionEnd', event: 'session-end', options: {} },
 ];
 
 /** 이 명령이 더한 훅의 모양. 다른 훅과 겹치지 않게 인수까지 견준다. */
-const OURS = / hook (?:session-start|post-tool-use|stop|session-end) --url \S+ --token-file \S/;
+const OURS = / hook (?:session-start|post-tool-use|notification|stop|session-end) --url \S+ --token-file \S/;
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isOurs = (handler: unknown): boolean => isObject(handler) && typeof handler.command === 'string' && OURS.test(handler.command);
 
 /** 더할 훅. 설정 파일의 hooks 칸과 같은 모양이다. */
-export function hookEntries(config: HookConfig, node: string, script: string): Record<string, Array<{ hooks: Handler[] }>> {
+export function hookEntries(config: HookConfig, node: string, script: string): Record<string, Array<{ matcher?: string; hooks: Handler[] }>> {
   return Object.fromEntries(
-    EVENTS.map(({ name, event, options }) => [
+    EVENTS.map(({ name, event, matcher, options }) => [
       name,
-      [{ hooks: [{ type: 'command' as const, command: `${shellQuote(node)} ${shellQuote(script)} hook ${event} --url ${shellQuote(config.origin)} --token-file ${shellQuote(config.tokenFile)}`, ...options }] }],
+      [{ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: 'command' as const, command: `${shellQuote(node)} ${shellQuote(script)} hook ${event} --url ${shellQuote(config.origin)} --token-file ${shellQuote(config.tokenFile)}`, ...options }] }],
     ]),
   );
 }
@@ -185,7 +187,35 @@ async function save(loaded: Loaded, next: string, now: Date): Promise<string | n
   return backup;
 }
 
-/** 이 서버의 Claude Code에 훅이 더해져 있는지. missing은 네 훅 가운데 일부만 있거나 다른 주소나 토큰 파일을 가리키는 것이다. */
+/** shellQuote로 적은 명령의 앞 두 값(Node와 명령 파일)을 되돌린다. */
+function programOf(command: string): string[] {
+  const words: string[] = [];
+  let rest = command;
+  while (words.length < 2) {
+    const word = /^(?:'[^']*'|\\'|[^\s'\\])+/.exec(rest)?.[0];
+    if (word === undefined) return [];
+    words.push(word.replace(/'([^']*)'|\\(')/g, (_whole, quoted: string | undefined, escaped: string | undefined) => quoted ?? escaped ?? ''));
+    rest = rest.slice(word.length).trimStart();
+  }
+  return words;
+}
+
+/** 훅이 부르는 Node와 명령 파일 가운데 지금 없는 것. Node 버전을 지우면 훅이 돌지 못하고 도구가 실패 알림을 보인다. */
+export async function missingPrograms(path: string = settingsPath()): Promise<string[]> {
+  const { hooks } = (await load(path)).settings;
+  const commands = Object.values(isObject(hooks) ? hooks : {}).flatMap((groups) =>
+    (Array.isArray(groups) ? groups : []).flatMap((group: unknown) => (isObject(group) && Array.isArray(group.hooks) ? group.hooks.filter(isOurs).map((handler) => (handler as Handler).command) : [])),
+  );
+  const missing = new Set<string>();
+  for (const command of new Set(commands)) {
+    const [node, script] = programOf(command);
+    if (node !== undefined) await access(node, constants.X_OK).catch(() => missing.add(node));
+    if (script !== undefined) await access(script, constants.R_OK).catch(() => missing.add(script));
+  }
+  return [...missing];
+}
+
+/** 이 서버의 Claude Code에 훅이 더해져 있는지. partial은 일부만 있거나 다른 주소나 토큰 파일을 가리키는 것이다. */
 export async function hooksState(config: HookConfig, path: string = settingsPath()): Promise<'installed' | 'partial' | 'none' | 'unreadable'> {
   try {
     const { hooks } = (await load(path)).settings;
@@ -249,6 +279,8 @@ export async function runHooks(args: readonly string[], env: Record<string, stri
     io.print('더할 내용(다른 설정과 훅은 그대로 둡니다):');
     io.print(JSON.stringify({ hooks: entries }, null, 2));
     io.print('Mandu로 보내는 것: 업무, 대화를 구분하는 값(원래 번호를 알 수 없음), 도구 종류, 신호 종류와 시각. 대화, 명령, 코드, 파일 이름, 폴더는 보내지 않습니다.');
+    io.print('새 대화를 열 때마다 이 AI 팀원의 진행 중 업무를 Mandu에 물어봅니다. 업무에 이어진 적이 없는 대화는 구분하는 값을 보내지 않습니다.');
+    io.print('비대화형 실행(claude -p, Agent SDK)에는 업무 글과 진행 상황 요청을 넣지 않습니다. 대화형에서도 끄려면 환경 변수 MANDU_HOOKS_QUIET=1을 줍니다.');
   } else {
     loaded = await load(path);
     const { settings, removed } = withoutOurs(loaded.settings);

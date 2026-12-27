@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type HooksIo, hookEntries, hooksInstallCommand, hooksState, runHooks, settingsPath, withHooks, withoutHooks } from '../src/hooks.js';
+import { type HooksIo, hookEntries, hooksInstallCommand, hooksState, missingPrograms, runHooks, settingsPath, withHooks, withoutHooks } from '../src/hooks.js';
 
 /* `mandu hooks install`과 `remove`: 있던 설정을 지키고, 겹치지 않고, 되돌릴 수 있고, 깨진 파일은 건드리지 않는지. 임시 HOME으로만 한다. */
 
@@ -71,6 +71,7 @@ describe('설치', () => {
     expect(after.hooks.SessionStart).toEqual([{ hooks: [{ type: 'command', command: command('session-start'), timeout: 5 }] }]);
     expect(after.hooks.PostToolUse[1]).toEqual({ hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 10, async: true }] });
     expect(after.hooks.Stop[1]).toEqual({ hooks: [{ type: 'command', command: command('stop'), timeout: 6 }] });
+    expect(after.hooks.Notification).toEqual([{ matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog', hooks: [{ type: 'command', command: command('notification'), timeout: 10, async: true }] }]);
     expect(after.hooks.SessionEnd).toEqual([{ hooks: [{ type: 'command', command: command('session-end') }] }]);
     // 원본은 옆에 남고, 토큰의 값은 설정에도 출력에도 없다.
     const backup = readdirSync(join(home, '.claude')).find((name) => name.includes('mandu-backup'))!;
@@ -96,7 +97,7 @@ describe('설치', () => {
     await install();
     env.MANDU_URL = 'https://new.example';
     const ran = await install();
-    expect(ran.lines.join('\n')).toContain('앞서 더한 Mandu 훅 4개를');
+    expect(ran.lines.join('\n')).toContain('앞서 더한 Mandu 훅 5개를');
     expect(readFileSync(file, 'utf8').match(/ hook stop /g)).toHaveLength(1);
     expect(readFileSync(file, 'utf8')).not.toContain(ORIGIN);
   });
@@ -156,7 +157,7 @@ describe('설치', () => {
   it('설정 파일이 없으면 본인만 읽는 파일로 만들고, 토큰 파일이 없으면 설치하지 않는다', async () => {
     await install();
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(Object.keys(read().hooks).sort()).toEqual(['PostToolUse', 'SessionEnd', 'SessionStart', 'Stop']);
+    expect(Object.keys(read().hooks).sort()).toEqual(['Notification', 'PostToolUse', 'SessionEnd', 'SessionStart', 'Stop']);
     env.MANDU_TOKEN_FILE = join(home, 'missing');
     await expect(install()).rejects.toThrow('토큰 파일');
   });
@@ -192,6 +193,19 @@ describe('빼기와 상태', () => {
     expect(await hooksState(config, file)).toBe('partial');
     writeFileSync(file, '{');
     expect(await hooksState(config, file)).toBe('unreadable');
+  });
+
+  it('훅이 부르는 Node나 명령 파일이 없어졌으면 알린다', async () => {
+    const node = join(home, 'it\'s node');
+    const script = join(home, 'mandu.mjs');
+    writeFileSync(node, '', { mode: 0o755 });
+    writeFileSync(script, '');
+    write(withHooks(EXISTING, hookEntries({ origin: ORIGIN, tokenFile }, node, script)));
+    expect(await missingPrograms(file)).toEqual([]);
+    rmSync(node);
+    expect(await missingPrograms(file)).toEqual([node]);
+    rmSync(script);
+    expect(await missingPrograms(file)).toEqual([node, script]);
   });
 
   it('인수가 틀리면 아무것도 하지 않는다', async () => {

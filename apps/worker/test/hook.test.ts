@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { agoText, briefing, BRIEFING_LIMIT } from '../src/briefing.js';
-import { ACTIVITY_GAP_MS, ASK_GAP_MS, handleHook, type HookDeps, type HookEvent, LINKING_TOOLS, parseHookArgs, parseInput, signalBody } from '../src/hook.js';
+import { ACTIVITY_GAP_MS, ASK_GAP_MS, handleHook, type HookDeps, type HookEvent, isQuiet, LINKING_TOOLS, parseHookArgs, parseInput, signalBody } from '../src/hook.js';
 import { acquireLock, readState, releaseLock, sessionKeyOf, stateDir, sweep } from '../src/hook-state.js';
 import { TOOL_NAMES } from '../src/tools.js';
-import { Fence } from '../src/untrusted.js';
+import { Fence, quote } from '../src/untrusted.js';
+import { stripHidden } from '../src/visible.js';
+import { stripHidden as webStripHidden } from '../../web/src/lib/visible.js';
 
 /* `mandu hook`: 훅의 입력마다 무엇을 보내고 무엇을 보내지 않는지, 신호를 줄이는지, 진행 상황을 언제 청하는지, 실패해도 조용한지.
    실제 프로세스와 DB를 함께 도는 확인은 tests/acceptance/agent-activity.spec.ts가 한다. */
@@ -28,7 +30,7 @@ const SECRETS = {
   compact_summary: 'SECRET-SUMMARY',
   prompt: 'SECRET-PROMPT',
   tool_response: { stdout: 'SECRET-OUTPUT', filePath: '/home/me/secret-project/a.ts' },
-  background_tasks: [{ id: 't', type: 'shell', command: 'SECRET-COMMAND' }],
+  message: 'SECRET-NOTICE',
 };
 
 interface Call {
@@ -42,7 +44,7 @@ let dir: string;
 let calls: Call[];
 let clock: number;
 let answer: (call: Call) => Response | Promise<Response>;
-const ok = (body: object = { linked: true, progressDue: false }) => new Response(JSON.stringify(body), { status: 200 });
+const ok = (body: object = { taskId: TASK, progressDue: false }) => new Response(JSON.stringify(body), { status: 200 });
 
 beforeEach(() => {
   dir = join(mkdtempSync(join(tmpdir(), 'mandu-hook-')), 'hooks');
@@ -62,6 +64,7 @@ const deps = (over: Partial<HookDeps> = {}): HookDeps => ({
     return answer(call);
   }) as unknown as typeof fetch,
   readToken: async () => TOKEN,
+  quiet: false,
   ...over,
 });
 const fire = (event: HookEvent, input: Record<string, unknown> = {}, over: Partial<HookDeps> = {}) => handleHook(event, JSON.stringify({ session_id: SESSION, ...SECRETS, ...input }), deps(over));
@@ -87,9 +90,11 @@ describe('보내는 것', () => {
       expect(call.body).toMatchObject({ tool: 'claude-code' });
       expect(Object.keys(call.headers).sort()).toEqual(['accept', 'authorization', 'content-type']);
     }
-    expect(calls[4]).toMatchObject({ method: 'GET', body: null });
-    expect(new URL(calls[4]!.url).pathname).toBe('/worker/v1/active-work');
-    expect([...new URL(calls[4]!.url).searchParams.keys()]).toEqual(['session']);
+    // 이어진 대화가 시작할 때만 구분하는 값을 본문으로 보낸다. 주소에는 아무것도 싣지 않는다.
+    expect(calls[4]).toMatchObject({ method: 'POST', url: `${ORIGIN}/worker/v1/active-work` });
+    expect(Object.keys(calls[4]!.body!)).toEqual(['session']);
+    await fire('session-start', { session_id: 'never-linked', source: 'startup' });
+    expect(calls[5]).toMatchObject({ url: `${ORIGIN}/worker/v1/active-work`, body: {} });
     expect(JSON.stringify(calls)).not.toMatch(/SECRET|secret|\.claude|\/home\/|\/tmp\//);
     expect(JSON.stringify(calls)).not.toContain(SESSION);
     // 로컬 상태에도 남기지 않는다.
@@ -142,9 +147,31 @@ describe('업무와 잇기', () => {
     expect(state()!.task).toBe(TASK);
   });
 
+  it('서버가 알려 준 업무를 이어진 업무로 적는다. 시작하지 않은 업무를 고쳐도 하던 업무다', async () => {
+    await link();
+    clock += 1;
+    await link(OTHER, 'mandu_update_task');
+    expect(calls[1]!.body!.taskId).toBe(OTHER);
+    expect(state()!.task).toBe(TASK);
+  });
+
+  it('하위 에이전트의 활동은 본 대화의 활동이고, 다른 업무에 써도 본 대화의 업무를 바꾸지 않는다', async () => {
+    const sub = (name: string, input: object) => fire('post-tool-use', { tool_name: name, tool_input: input, agent_id: 'agent-1', agent_type: 'Explore' });
+    await sub('Bash', {});
+    expect(calls).toEqual([]);
+    await link();
+    clock += ACTIVITY_GAP_MS;
+    await sub('mcp__mandu__mandu_report_progress', { task_id: OTHER });
+    expect(kinds()).toEqual(['link', 'activity']);
+    expect(state()!.task).toBe(TASK);
+    // 아직 이어지지 않은 대화에서는 하위 에이전트의 쓰기로도 이어진다.
+    await fire('post-tool-use', { session_id: 'fresh', agent_id: 'agent-1', tool_name: 'mcp__mandu__mandu_start_task', tool_input: { task_id: TASK } });
+    expect(kinds()).toEqual(['link', 'activity', 'link']);
+  });
+
   it('서버가 이어져 있지 않다고 답하면 그 뒤로 보내지 않는다', async () => {
     await link();
-    answer = () => ok({ linked: false, progressDue: false });
+    answer = () => ok({ taskId: null, progressDue: false });
     clock += ACTIVITY_GAP_MS;
     await tool('Bash');
     clock += ACTIVITY_GAP_MS;
@@ -221,8 +248,42 @@ describe('신호 줄이기', () => {
   });
 });
 
+describe('승인을 기다릴 때', () => {
+  it('입력 대기로 알리고 아무것도 쓰지 않으며, 승인 뒤의 첫 도구에서 바로 작업 중으로 돌아온다', async () => {
+    expect(await fire('notification', { notification_type: 'permission_prompt' })).toBeNull();
+    expect(calls).toEqual([]);
+    await link();
+    answer = () => ok({ taskId: TASK, progressDue: true });
+    clock += ASK_GAP_MS;
+    expect(await fire('notification', { notification_type: 'permission_prompt' })).toBeNull();
+    expect(state()!.state).toBe('waiting');
+    clock += 1000;
+    await tool('Bash');
+    expect(kinds()).toEqual(['link', 'stop', 'activity']);
+  });
+});
+
+describe('비대화형 실행', () => {
+  it('시작 글과 진행 상황 요청은 넣지 않고 신호는 보낸다', async () => {
+    const quiet = { quiet: true };
+    expect(await fire('session-start', { source: 'startup' }, quiet)).toBeNull();
+    expect(calls).toEqual([]);
+    await link();
+    answer = () => ok({ taskId: TASK, progressDue: true });
+    clock += ASK_GAP_MS;
+    expect(await fire('stop', { stop_hook_active: false }, quiet)).toBeNull();
+    expect(kinds()).toEqual(['link', 'stop']);
+  });
+
+  it('Claude Code가 알려 주는 실행 방식으로 가린다', () => {
+    for (const entry of ['sdk-cli', 'sdk-ts', 'sdk-py']) expect(isQuiet({ CLAUDE_CODE_ENTRYPOINT: entry })).toBe(true);
+    for (const entry of ['cli', 'claude-vscode', 'claude-desktop', undefined]) expect(isQuiet({ CLAUDE_CODE_ENTRYPOINT: entry })).toBe(false);
+    expect(isQuiet({ CLAUDE_CODE_ENTRYPOINT: 'cli', MANDU_HOOKS_QUIET: '1' })).toBe(true);
+  });
+});
+
 describe('진행 상황 청하기', () => {
-  const due = () => ok({ linked: true, progressDue: true });
+  const due = () => ok({ taskId: TASK, progressDue: true });
 
   it('때가 됐으면 한 번 청하고, 다음 30분 동안은 다시 청하지 않는다', async () => {
     await link();
@@ -252,6 +313,24 @@ describe('진행 상황 청하기', () => {
     expect(kinds()).toEqual(['link', 'stop']);
   });
 
+  it.each([
+    ['백그라운드 작업', { background_tasks: [{ id: 't1', type: 'shell', status: 'running', description: 'SECRET', command: 'SECRET-COMMAND' }], session_crons: [] }],
+    ['하위 에이전트', { background_tasks: [{ id: 't2', type: 'subagent', status: 'running', description: 'SECRET', agent_type: 'Explore' }] }],
+    ['예약된 재개', { background_tasks: [], session_crons: [{ id: 'c1', schedule: '*/5 * * * *', recurring: true, prompt: 'SECRET-PROMPT' }] }],
+  ])('%s이 남은 채 멈추면 활동으로 알리고 청하지 않는다. 내용은 보내지 않는다', async (_name, pending) => {
+    await link();
+    answer = due;
+    clock += ASK_GAP_MS;
+    expect(await fire('stop', { stop_hook_active: false, ...pending })).toBeNull();
+    expect(kinds()).toEqual(['link', 'activity']);
+    expect(state()!.state).toBe('working');
+    expect(JSON.stringify(calls)).not.toContain('SECRET');
+    // 모두 끝난 뒤에 멈추면 입력 대기다.
+    clock += 1000;
+    await fire('stop', { stop_hook_active: false, background_tasks: [], session_crons: [] });
+    expect(kinds()).toEqual(['link', 'activity', 'stop']);
+  });
+
   it('마지막 진행 상황 뒤에 도구를 쓰지 않았으면 청하지 않는다', async () => {
     await link(TASK, 'mandu_record_progress');
     answer = due;
@@ -270,7 +349,7 @@ describe('진행 상황 청하기', () => {
     answer = () => Promise.reject(new Error('down'));
     clock += 1000;
     expect(await fire('stop')).toBeNull();
-    answer = () => ok({ linked: false, progressDue: true });
+    answer = () => ok({ taskId: null, progressDue: true });
     clock += 1000;
     expect(await fire('stop')).toBeNull();
   });
@@ -300,6 +379,19 @@ describe('대화가 시작할 때의 글', () => {
     expect(other('waiting')).toContain('입력을 기다리는 중');
     expect(other('attention')).toContain('마지막 활동 3분 전');
     expect(briefing(body(item({ here: true })), NOW)).toContain('이 대화가 하던 업무');
+  });
+
+  it('보이지 않는 문자는 도구의 결과와 시작할 때의 글에서 빠진다. 목록은 화면과 같다', () => {
+    const hidden = '제목\u200b\u202e\u{E0041}끝';
+    expect(quote(hidden)).toEqual({ text: '제목끝', untrusted: true });
+    expect(new Fence('m').wrap(hidden)).toBe('<자료 m>제목끝</자료 m>');
+    expect(briefing(body(item({ title: hidden, project: { id: OTHER, name: `프${hidden}` } })), NOW)).not.toMatch(/[\u200b\u202e\u{E0041}]/u);
+    for (const text of [hidden, '줄\r\n바꿈\t칸', '👨\u200d👩\u200d👧 ❤\ufe0f 1\ufe0f\u20e3', '가\u200d나']) expect(stripHidden(text)).toBe(webStripHidden(text));
+    for (let code = 1; code < 0x20000; code += 1) {
+      if (code >= 0xd800 && code < 0xe000) continue;
+      const text = `가${String.fromCodePoint(code)}나`;
+      if (stripHidden(text) !== webStripHidden(text)) throw new Error(code.toString(16));
+    }
   });
 
   it('글이 아무리 길어도 상한을 넘지 않고, 경계가 모두 닫히며, 빠진 업무의 수를 알린다', () => {
@@ -399,7 +491,7 @@ describe('실제 프로세스', () => {
     const linked = JSON.stringify({ session_id: SESSION, tool_name: 'mcp__mandu__mandu_start_task', tool_input: { task_id: TASK } });
     expect(run([], linked)).toBe('');
     expect(run(['nope'], linked)).toBe('');
-    for (const event of ['post-tool-use', 'stop', 'session-end', 'session-start']) expect(run([event, ...target], linked), event).toBe('');
+    for (const event of ['post-tool-use', 'notification', 'stop', 'session-end', 'session-start']) expect(run([event, ...target], linked), event).toBe('');
     expect(run(['stop', ...target], 'broken')).toBe('');
   });
 });

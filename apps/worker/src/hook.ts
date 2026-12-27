@@ -6,14 +6,16 @@ import { acquireLock, type HookState, readState, releaseLock, sessionKeyOf, stat
 /* `mandu hook <이벤트>`: AI 도구(Claude Code)가 정해진 때에 부른다. 사람이 직접 부르는 명령이 아니다.
      session-start   진행 중인 내 업무와 진행 상황을 대화에 전달한다
      post-tool-use   자기 업무에 쓰기를 했으면 대화와 업무를 잇고, 이어진 대화의 활동을 5분에 한 번 알린다
-     stop            입력을 기다린다고 알리고, 때가 됐으면 진행 상황을 적어 달라고 한 번 청한다
+     notification    도구 사용의 승인이나 입력을 기다린다고 알린다
+     stop            입력을 기다린다고 알리고, 때가 됐으면 진행 상황을 적어 달라고 한 번 청한다. 백그라운드 작업이 남았으면 활동으로 알린다
      session-end     대화가 끝났다고 알린다
    - 사용자의 작업을 막지 않는다. 무엇이 잘못돼도 조용히 0으로 끝나고, 정한 시간이 지나면 하던 일을 버리고 끝난다.
-   - 훅의 입력에는 대화, 명령, 도구의 입력과 출력, 파일 이름, 폴더가 들어 있다. 여기서 쓰는 것은 session_id, tool_name, stop_hook_active와
-     mandu 도구의 task_id뿐이고, 서버로 보내는 칸은 signalBody 한 곳에서만 만든다.
-   - 입력의 값은 권한의 근거가 아니다. 이을 수 있는 업무인지는 서버가 토큰의 계정으로 다시 판단한다. */
+   - 훅의 입력에는 대화, 명령, 도구의 입력과 출력, 파일 이름, 폴더가 들어 있다. 여기서 쓰는 것은 session_id, agent_id가 있는지, tool_name, stop_hook_active,
+     남은 백그라운드 작업이 있는지와 mandu 도구의 task_id뿐이고, 서버로 보내는 칸은 signalBody 한 곳에서만 만든다.
+   - 입력의 값은 권한의 근거가 아니다. 이을 수 있는 업무인지는 서버가 토큰의 계정으로 다시 판단한다.
+   - 사람이 보고 있지 않은 실행(claude -p, Agent SDK)에는 글을 넣지 않는다. 결과만 쓰는 스크립트의 답이 바뀌지 않게 하려는 것이다. 신호는 똑같이 보낸다. */
 
-export const HOOK_EVENTS = ['session-start', 'post-tool-use', 'stop', 'session-end'] as const;
+export const HOOK_EVENTS = ['session-start', 'post-tool-use', 'notification', 'stop', 'session-end'] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 export const TOOL_KIND = 'claude-code';
 
@@ -28,6 +30,7 @@ export const ASK_GAP_MS = 30 * 60_000;
 const LIMITS: Record<HookEvent, { total: number; request: number; lock: number }> = {
   'session-start': { total: 4000, request: 3000, lock: 0 },
   'post-tool-use': { total: 5000, request: 3000, lock: 1500 },
+  notification: { total: 5000, request: 3000, lock: 1500 },
   stop: { total: 4500, request: 2000, lock: 1500 },
   'session-end': { total: 1200, request: 800, lock: 300 },
 };
@@ -54,7 +57,13 @@ export interface HookInput {
   /** 이을 업무. 자기 업무에 쓰는 도구를 불렀을 때만 있다. */
   taskId: string | null;
   stopHookActive: boolean;
+  /** 하위 에이전트 안에서 불린 훅인지. session_id는 본 대화의 것이다. */
+  subagent: boolean;
+  /** 백그라운드 작업이나 예약된 재개가 남아 있는지. 무엇인지는 보지 않는다. */
+  pendingWork: boolean;
 }
+
+const someEntry = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
 /** 훅의 입력에서 쓰는 값만 꺼낸다. 나머지는 버린다. 쓸 수 없는 입력이면 null. */
 export function parseInput(raw: string): HookInput | null {
@@ -69,7 +78,7 @@ export function parseInput(raw: string): HookInput | null {
   if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 200) return null;
   const tool = typeof input.tool_name === 'string' ? (MCP_TOOL.exec(input.tool_name)?.[1] ?? null) : null;
   const taskId = tool !== null && LINKING_TOOLS.has(tool) ? (input.tool_input as { task_id?: unknown } | null | undefined)?.task_id : undefined;
-  return { sessionId, tool, taskId: typeof taskId === 'string' && UUID.test(taskId) ? taskId : null, stopHookActive: input.stop_hook_active === true };
+  return { sessionId, tool, taskId: typeof taskId === 'string' && UUID.test(taskId) ? taskId : null, stopHookActive: input.stop_hook_active === true, subagent: typeof input.agent_id === 'string', pendingWork: someEntry(input.background_tasks) || someEntry(input.session_crons) };
 }
 
 export type Signal = { kind: 'link'; taskId: string } | { kind: 'activity' | 'stop' | 'end' };
@@ -92,18 +101,26 @@ export interface HookDeps {
   now: () => number;
   fetch: typeof fetch;
   readToken: (file: string) => Promise<string>;
+  /** 대화에 글을 넣지 않는다(시작할 때의 글, 진행 상황 요청). */
+  quiet: boolean;
 }
 
+/**
+ * 글을 넣지 않을 실행인지. Claude Code는 훅에 CLAUDE_CODE_ENTRYPOINT를 넘기고, 비대화형(-p)은 sdk-cli, Agent SDK는 sdk-ts와 sdk-py다.
+ * 공식 문서에는 값의 이름(app.entrypoint)만 있고 환경 변수는 실제로 확인한 것이라, 바뀌었을 때를 위해 MANDU_HOOKS_QUIET=1로도 끌 수 있다.
+ */
+export const isQuiet = (env: Record<string, string | undefined>): boolean => env.MANDU_HOOKS_QUIET === '1' || /^sdk(-|$)/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '');
+
 /** 보낸 결과. refused는 서버가 받지 않기로 한 것(권한, 형식)이고, 닿지 못했거나 일시적인 실패는 null이다. */
-type Sent = { linked: boolean; progressDue: boolean } | 'refused' | null;
+type Sent = { taskId: string | null; progressDue: boolean } | 'refused' | null;
 
 /** 요청 하나. 다시 보내지 않는다. 다른 주소로 넘기는 응답을 따라가지 않는다. */
-async function call(deps: HookDeps, path: string, timeoutMs: number, body?: Record<string, string>): Promise<{ status: number; body: unknown } | null> {
+async function call(deps: HookDeps, path: string, timeoutMs: number, body: Record<string, string>): Promise<{ status: number; body: unknown } | null> {
   try {
     const response = await deps.fetch(new URL(path, deps.config.origin), {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), authorization: `Bearer ${await deps.readToken(deps.config.tokenFile)}` },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${await deps.readToken(deps.config.tokenFile)}` },
+      body: JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -117,8 +134,9 @@ async function send(deps: HookDeps, event: HookEvent, session: string, signal: S
   const answer = await call(deps, '/worker/v1/agent-signals', LIMITS[event].request, signalBody(session, signal, deps.startedAt));
   if (answer === null || answer.status === 429 || answer.status >= 500) return null;
   if (answer.status !== 200) return 'refused';
-  const result = answer.body as { linked?: unknown; progressDue?: unknown } | null;
-  return { linked: result?.linked === true, progressDue: result?.progressDue === true };
+  const result = answer.body as { taskId?: unknown; progressDue?: unknown } | null;
+  // 이어진 업무는 서버가 알려 준 것으로 적는다. 이으려던 업무가 시작 전이면 하던 업무에 이어진 채다.
+  return { taskId: typeof result?.taskId === 'string' && UUID.test(result.taskId) ? result.taskId : null, progressDue: result?.progressDue === true };
 }
 
 /** 이어진 대화의 신호. 앞의 연결 신호를 보내지 못했으면 연결을 먼저 다시 보낸다. */
@@ -133,9 +151,10 @@ async function sendLinked(deps: HookDeps, event: HookEvent, session: string, sta
 
 async function postToolUse(deps: HookDeps, input: HookInput): Promise<void> {
   const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
-  const { taskId } = input;
-  const due = (state: HookState) => state.state !== 'working' || deps.now() >= state.nextSendAt;
   const seen = readState(deps.dir, session);
+  // 하위 에이전트의 활동은 본 대화의 활동이다. 다만 하위 에이전트가 다른 업무에 썼다고 본 대화의 업무를 바꾸지는 않는다.
+  const taskId = input.subagent && seen !== null && seen.task !== null && seen.task !== input.taskId ? null : input.taskId;
+  const due = (state: HookState) => state.state !== 'working' || deps.now() >= state.nextSendAt;
   // 이어지지 않은 대화는 아무것도 보내지 않는다. 이어진 대화도 대부분 여기서 끝난다. 파일 하나를 읽을 뿐이다.
   if (taskId === null && (seen === null || seen.task === null || (!due(seen) && seen.worked))) return;
   // 다른 훅이 보내는 중이면 활동은 그 훅에 맡긴다. 연결과, 도구를 썼다는 첫 표시는 기다렸다가 남긴다.
@@ -167,33 +186,36 @@ async function postToolUse(deps: HookDeps, input: HookInput): Promise<void> {
     writeState(deps.dir, session, { ...state, task: kept, pending: false });
     return;
   }
-  writeState(deps.dir, session, { ...state, task: sent.linked ? state.task : null, nextSendAt: deps.now() + ACTIVITY_GAP_MS, pending: false });
+  writeState(deps.dir, session, { ...state, task: sent.taskId, nextSendAt: deps.now() + ACTIVITY_GAP_MS, pending: false });
 }
 
 /** 진행 상황을 청하는 글. 업무의 글을 싣지 않고 식별자만 적는다. */
 export const askText = (taskId: string): string =>
   `Mandu 업무(task_id=${taskId})의 진행 상황을 기록한 지 30분이 지났습니다. 새로 기록할 것이 있으면 mandu_record_progress로 완료한 작업, 남은 작업, 다음 작업을 남기고 끝내세요. 기록할 것이 없으면 그대로 끝내도 됩니다. 사용자에게 한 질문은 이미 전달됐으므로 되풀이하지 않습니다.`;
 
-async function stop(deps: HookDeps, input: HookInput): Promise<string | null> {
+/** 답을 마쳤거나(stop) 승인과 입력을 기다린다(notification). 청할 글이 있으면 돌려준다. */
+async function wait(deps: HookDeps, event: 'stop' | 'notification', input: HookInput): Promise<string | null> {
   const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
   // 연결 신호를 보내는 훅은 보내기 전에 상태 파일부터 쓴다. 파일이 없으면 이어진 적이 없는 대화다. 보내는 중이면 끝나기를 기다린 뒤 다시 읽는다.
   if (readState(deps.dir, session) === null) return null;
-  if (!(await acquireLock(deps.dir, session, LIMITS.stop.lock))) return null;
+  if (!(await acquireLock(deps.dir, session, LIMITS[event].lock))) return null;
   const before = readState(deps.dir, session);
   if (before === null || before.task === null || deps.startedAt < before.at) return null;
-  const state: HookState = { ...before, state: 'waiting', at: deps.startedAt };
+  // 백그라운드 작업이 남은 채 멈춘 것은 사람을 기다리는 것이 아니다. 작업이 끝나면 도구가 스스로 이어 간다.
+  const busy = event === 'stop' && input.pendingWork;
+  const state: HookState = { ...before, state: busy ? 'working' : 'waiting', at: deps.startedAt };
   writeState(deps.dir, session, state);
 
-  const sent = await sendLinked(deps, 'stop', session, before, { kind: 'stop' });
-  // 보내지 못했으면 기다림으로 둔 상태만 남긴다. 다음 활동이 바로 신호를 보낸다.
+  const sent = await sendLinked(deps, event, session, before, { kind: busy ? 'activity' : 'stop' });
+  // 보내지 못했으면 바꾼 상태만 남긴다. 기다림이면 다음 활동이 바로 신호를 보낸다.
   if (sent === null) return null;
-  if (sent === 'refused' || !sent.linked) {
+  if (sent === 'refused' || sent.taskId === null) {
     writeState(deps.dir, session, { ...state, task: null, pending: false });
     return null;
   }
-  const ask = !input.stopHookActive && sent.progressDue && before.worked && deps.now() - before.askedAt >= ASK_GAP_MS;
-  writeState(deps.dir, session, { ...state, pending: false, askedAt: ask ? deps.now() : before.askedAt });
-  return ask ? JSON.stringify({ decision: 'block', reason: askText(before.task) }) : null;
+  const ask = event === 'stop' && !busy && !deps.quiet && !input.stopHookActive && sent.progressDue && before.worked && deps.now() - before.askedAt >= ASK_GAP_MS;
+  writeState(deps.dir, session, { ...state, task: sent.taskId, pending: false, nextSendAt: busy ? deps.now() + ACTIVITY_GAP_MS : before.nextSendAt, askedAt: ask ? deps.now() : before.askedAt });
+  return ask ? JSON.stringify({ decision: 'block', reason: askText(sent.taskId) }) : null;
 }
 
 async function sessionEnd(deps: HookDeps, input: HookInput): Promise<void> {
@@ -210,7 +232,9 @@ async function sessionEnd(deps: HookDeps, input: HookInput): Promise<void> {
 
 async function sessionStart(deps: HookDeps, input: HookInput): Promise<string | null> {
   const session = sessionKeyOf(deps.dir, deps.config.origin, input.sessionId);
-  const answer = await call(deps, `/worker/v1/active-work?session=${session}`, LIMITS['session-start'].request);
+  // 구분하는 값은 이어진 대화일 때만, 주소가 아니라 본문으로 보낸다. 관계없는 폴더에서 연 대화를 Mandu가 구분할 수 없게 한다.
+  const linked = (readState(deps.dir, session)?.task ?? null) !== null;
+  const answer = deps.quiet ? null : await call(deps, '/worker/v1/active-work', LIMITS['session-start'].request, linked ? { session } : {});
   try {
     sweep(deps.dir);
   } catch {
@@ -228,7 +252,7 @@ export async function handleHook(event: HookEvent, raw: string, deps: HookDeps):
   if (input === null) return null;
   try {
     if (event === 'session-start') return await sessionStart(deps, input);
-    if (event === 'stop') return await stop(deps, input);
+    if (event === 'stop' || event === 'notification') return await wait(deps, event, input);
     await (event === 'post-tool-use' ? postToolUse(deps, input) : sessionEnd(deps, input));
     return null;
   } finally {
@@ -288,6 +312,7 @@ export async function runHook(args: readonly string[], env: Record<string, strin
       now: Date.now,
       fetch,
       readToken,
+      quiet: isQuiet(env),
     });
     if (output !== null) writeSync(1, output);
   } catch {
