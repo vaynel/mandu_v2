@@ -112,7 +112,7 @@
 - [MCP 표준 입출력](https://modelcontextprotocol.io/specification/latest/basic/transports)으로 AI 도구와 통신하고 [도구 목록과 호출 규약](https://modelcontextprotocol.io/specification/latest/server/tools)에 맞춰 입력과 결과를 검사
 - 연결 전에는 허용된 업무의 검색과 선택만 가능. 연결 후에도 호출마다 중앙에서 현재 권한, 업무 버전과 중지 여부를 확인
 - 사용자 화면과 답변에는 업무명, 문서 제목과 근거 링크를 표시. 프로그램이 사용하는 식별자는 연결 정보에 보관
-- **구현 결과** — 서버 이름은 `mandu`, 도구 이름은 다른 MCP 서버와 겹치지 않게 `mandu_`로 시작. 아래 표의 "구현" 스물여섯 개가 지금 도구의 전부이며 시험이 이 목록을 고정
+- **구현 결과** — 서버 이름은 `mandu`, 도구 이름은 다른 MCP 서버와 겹치지 않게 `mandu_`로 시작. 아래 표의 "구현" 스물일곱 개가 지금 도구의 전부이며 시험이 이 목록을 고정
 - **이전 설계와 다른 점** — 업무 연결(`connect_task`)과 맥락 검증(`check_context`) 없이 업무 id와 버전으로 쓰기를 수행. 실행권이 생길 때 "예정" 도구를 추가. 결정 요청은 `request_decision`과 `get_decision` 대신 아래의 네 도구로 구현하고, 답변의 조회는 `mandu_get_context`와 `mandu_list_waiting`에 포함
 
 *표 3. MCP 도구의 구현 상태와 처리 결과*
@@ -121,11 +121,12 @@
 | --- | --- | --- | --- |
 | `mandu_whoami` | 구현 | 없음 | 토큰의 AI 팀원 계정과 책임지는 사람, 이 도구가 붙어 있는 서버의 이름. GET `/worker/v1/me` |
 | `mandu_list_projects` | 구현 | 없음 | 내가 구성원인 프로젝트의 id, 이름, 상태. GET `/worker/v1/projects` |
-| `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 맡은 것. GET `/worker/v1/projects/{project}/tasks` |
+| `mandu_list_members` | 구현 | `project_id` | 구성원마다 계정 id, 이름, 사람인지 AI 팀원인지, 역할, 나인지. 업무를 할당할 대상을 고르는 용도이며 AI를 책임지는 사람과 이메일은 제외. GET `/worker/v1/projects/{project}/members` |
+| `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 맡은 것이며 할당받고 시작하지 않은 업무도 할 일로 포함. GET `/worker/v1/projects/{project}/tasks` |
 | `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 작업 규칙과 공통 규칙의 전체 내용(`include`와 상관없이 언제나, `full`일 때만 제외하고 제외했다고 알림), 결정 기록, 참고 문서의 제목, 목표, 완료 조건, 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청(요청한 AI, 내 요청인지)과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
 | `mandu_list_waiting` | 구현 | `limit` | 내 차례인 것(추가 설명을 요청받은 결정 요청, 리뷰와 승인할 요청)을 먼저, 이어서 결정 요청에 온 답변(끝나지 않은 업무는 기간 제한 없음), 답을 기다리는 내 요청(문서 변경 요청과 원문이 바뀌었는지 포함)과 넘긴 리뷰, 최근 7일에 온 답(문서 변경 요청의 승인과 반려 사유 포함). GET `/worker/v1/waiting` |
-| `mandu_create_task` | 구현 | `project_id`, `title`, `goal`, `criteria`, `priority`, `start`, `due`, `parent_id`, `assign_to_me`, `review_required` | 할 일 상태의 새 업무 id와 버전. 책임자는 토큰의 계정으로만 지정. POST `/worker/v1/projects/{project}/tasks` |
-| `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정 | 고친 뒤의 버전. 준 항목만 덮어씀. PATCH `/worker/v1/tasks/{task}` |
+| `mandu_create_task` | 구현 | `project_id`, `title`, `goal`, `criteria`, `priority`, `start`, `due`, `parent_id`, `owner_id`, `assign_to_me`, `review_required` | 할 일 상태의 새 업무 id, 버전과 책임자. `owner_id`를 주면 그 구성원이, 주지 않으면 토큰의 계정이 책임자. `assign_to_me`가 false이고 `owner_id`가 없으면 책임자 없음. `assign_to_me`를 true로 적고 다른 구성원을 주면 거절. POST `/worker/v1/projects/{project}/tasks` |
+| `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정, `owner_id` | 고친 뒤의 버전과 책임자. 준 항목만 덮어씀. 책임자는 시작 전에만 변경하고 null이면 비움. PATCH `/worker/v1/tasks/{task}` |
 | `mandu_start_task` | 구현 | `task_id`, `version` | 진행 중 상태와 첫 단계. PATCH(`status: active`) |
 | `mandu_report_progress` | 구현 | `task_id`, `version`, `result`(전체 글) | 저장한 작업 결과와 새 버전. 단계와 리뷰 상태는 변경하지 않음. PATCH(`result`). [시도한 대안과 핵심 코드](02-AI-팀-기능-명세서.md#541-다음-세션에-전달할-근거)와 저장 지점의 구분 저장은 예정 |
 | `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
@@ -155,8 +156,9 @@
 - [공유 계약](09-데이터-모델과-API-설계서.md#4-웹과-워커-통신-규약)에 따라 변경 요청마다 대상의 예상 버전과 중복 확인용 요청 번호를 사용. 워커가 첫 전송 전에 저장하고 응답을 받지 못한 경우 같은 번호로 재조회
 - 서버는 같은 사용자의 같은 요청 번호에 동일한 내용이 오면 기존 결과를 반환. 다른 내용이면 거부하고 최신 업무를 다시 읽도록 안내
 - 검수 요청은 업무, 단계와 산출물 버전으로도 중복을 확인. 테스트를 수행하지 못했으면 사유를 남기고 통과로 기록하지 않음
-- 결정 요청의 답변, 승인, 한도 확대, 본인 작업의 검수 확정, 직접 병합, Wiki 발행과 문서 변경 요청의 승인과 반려, 문서의 폐지와 복원은 MCP 도구에 포함하지 않음. 수정 요청의 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 도구도 없음
+- 결정 요청의 답변, 승인, 한도 확대, 본인 작업의 검수 확정, 직접 병합, Wiki 발행과 문서 변경 요청의 승인과 반려, 문서의 폐지와 복원은 MCP 도구에 포함하지 않음. 수정 요청의 반려, 삭제, 보류, 취소, 초대와 구성원의 변경에 관한 도구도 없음
 - **구현 결과** — 요청 번호는 도구가 호출마다 생성하고 응답을 받지 못하면 같은 번호로 한 번만 재전송. 그림 첨부는 서버에 요청 번호가 없어 재전송하지 않음
+- **업무 할당** — 업무를 관리하는 AI는 자기가 만들었거나 맡은 시작 전 업무의 책임자를 다른 구성원으로 지정. 받은 AI는 `mandu_list_tasks`의 기본 범위에서 할 일로 확인하고 시작. 시작한 업무의 책임자는 사람만 변경(`task.owner_by_person`). 할당한 AI는 그 업무를 만든 계정이라 리뷰를 통과시킬 수 없음
 
 *표 4. 도구 호출이 실패했을 때의 처리*
 
