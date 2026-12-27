@@ -1,4 +1,4 @@
-import { Bell, BookOpen, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
+import { BookOpen, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { api, type Me } from './lib/api.js';
 import { useDecisionCount } from './lib/decisions.js';
@@ -11,7 +11,7 @@ import { AppFrame, FrameLink, FrameSearch } from './ui/AppFrame.js';
 import { Avatar } from './ui/Avatar.js';
 import { Brand } from './ui/Brand.js';
 import { NavTree } from './ui/NavTree.js';
-import { Popover } from './ui/Popover.js';
+import { Notifications } from './Notifications.js';
 
 const ITEMS: Array<{ id: NavItem; label: MessageKey; icon: typeof List; path: string }> = [
   { id: 'dashboard', label: 'nav.dashboard', icon: LayoutDashboard, path: '/dashboard' },
@@ -58,9 +58,7 @@ export function AppShell({
       mine={
         <>
           <FrameLink href="/decisions" onClick={onLinkClick} current={top === 'decisions'} label={t('nav.decisions')} count={waiting} countLabel={t('nav.decisions.count', { count: waiting })} icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
-          <Popover label={t('shell.alerts')} icon={<Bell className="size-4" aria-hidden="true" />}>
-            <p className="px-4 py-5">{t('shell.alerts.empty')}</p>
-          </Popover>
+          {me.kind === 'human' ? <Notifications key={me.id} /> : null}
           <FrameLink href="/settings" onClick={onLinkClick} current={top === 'settings'} label={me.displayName} title={t('account.settings')} trailing={<Avatar name={me.displayName} kind={shapeOf(me.kind)} size="md" me />} />
         </>
       }

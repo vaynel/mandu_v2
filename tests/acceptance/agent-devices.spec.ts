@@ -898,6 +898,15 @@ test('021을 적용하기 전에 발급한 토큰은 dev-host 서버로 옮겨�
       if (set !== '') await scratchOwner.query(`update mandu.agent_tokens set ${set} where token_hash = $1`, [agentTokenHash(token)]);
       return token;
     };
+    // 같은 이전 설치에 이미 대기 중인 리뷰도 둔다. 새 알림을 설치해도 이 업무는 결정함에만 남아야 한다.
+    const project = await addProject(scratchOwner, '이전 프로젝트', person, { [claude]: 'member' });
+    const before = await scratchOwner.query<{ id: string }>(
+      `insert into mandu.tasks (project_id, title, owner_id, created_by, status, step_position, submitted_by, result, position)
+       values ($1, '이전 리뷰', $2, $2, 'review', 3, $2, '검토할 내용', 1) returning id`,
+      [project.id, claude],
+    );
+    await scratchOwner.query('select mandu_private.set_default_steps($1, $2, false)', [before.rows[0]!.id, project.id]);
+
     // 살아 있는 토큰 둘과 회수한 토큰 하나를 가진 계정, 끝난 토큰만 가진 계정, 토큰이 없는 계정.
     const [live, second, revoked] = [await addToken(claude), await addToken(claude), await addToken(claude, 'revoked_at = now()')];
     const dead = [await addToken(retired, "expires_at = now() - interval '1 day'"), await addToken(retired, "last_used_at = now() - interval '15 days'")];
@@ -905,6 +914,11 @@ test('021을 적용하기 전에 발급한 토큰은 dev-host 서버로 옮겨�
     expect((await scratchApp.query('select user_id from mandu.find_agent_token($1)', [agentTokenHash(live)])).rowCount).toBe(1);
 
     expect((await migrate({ ...migratorDb, database: name })).applied).toEqual(files.filter((file) => file >= '021'));
+
+    await withScope(scratchApp, { userId: person }, async (tx) => {
+      const check = await tx.query('select mandu.my_decision_count() as waiting, mandu.my_notifications(0) as notices');
+      expect(check.rows).toEqual([{ waiting: 1, notices: { count: 0, items: [] } }]);
+    });
 
     // 같은 토큰이 그대로 인증되고, dev-host라는 이름의 서버에 묶여 있다.
     for (const token of [live, second]) {

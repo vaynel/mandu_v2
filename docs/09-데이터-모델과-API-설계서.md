@@ -151,6 +151,8 @@
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |
 | GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 다섯 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
+| GET /api/v1/notifications, GET /api/v1/notifications/count | 로그인한 사람의 [읽지 않은 업무 알림](10-프로젝트와-업무-관리-기능-명세서.md#443-읽지-않은-업무-알림)을 현재 권한으로 조회. 목록의 `offset`은 건너뛸 건수 | 읽지 않은 건수. 목록에는 종류, 시각, 현재 제목이나 질문, 수정 요청의 항목 이름과 이동할 대상도 포함 |
+| POST /api/v1/notifications/{notification}/read | 수신자가 볼 수 있는 알림에 읽은 기록 생성. 예상 버전은 0이고 반복해도 처음 읽은 시각을 유지 | 읽음 여부 |
 | GET /api/v1/decision-requests/{decision} | (구현) 결정 요청 하나. 그 프로젝트의 구성원이 조회 | 질문, 배경, 선택지, 오간 글, 답변, 버전, 내가 답할 수 있는지 |
 | POST /api/v1/decision-requests/{decision}/answer, POST /api/v1/decision-requests/{decision}/clarify | (구현) 책임지는 사람의 결정(선택지의 순서나 직접 입력한 글 가운데 하나, 의견)과 추가 설명 요청. 읽은 요청의 버전을 대조. `record`(제목, 내용)를 주면 프로젝트 결정 기록에도 등록하며 소유자나 팀장이 아니면 답변까지 거절 | 서버가 확정한 요청의 상태와 답변 |
 | GET /worker/v1/me, GET /worker/v1/projects | (구현) AI 팀원 계정과 책임지는 사람, 토큰이 묶인 서버, 참여한 프로젝트 | 계정 코드, 이름, 종류, 서버의 번호와 이름 |

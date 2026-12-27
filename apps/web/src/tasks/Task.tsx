@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
 import { WORK_REFRESH_MS } from '../lib/activity.js';
-import { decisionsChanged } from '../lib/decisions.js';
+import { decisionsChanged, useNoticeRefresh } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
 import { useKeptLoad, useLoad } from '../lib/load.js';
@@ -127,6 +127,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   // 평소에는 읽는 화면이고, 고칠 때만 입력란으로 바꾼다.
   const [editing, setEditing] = useState(false);
   const [editingResult, setEditingResult] = useState(false);
+  useNoticeRefresh(reloadTask, editing || editingResult);
   useEffect(() => {
     setTab(null);
     setEditing(false);

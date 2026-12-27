@@ -4,7 +4,7 @@ import { DECISION_MAX, lengthOf, TITLE_MAX } from './documents/DocumentForm.js';
 import { documentHref } from './documents/kinds.js';
 import { LoadState, useToast } from './feedback.js';
 import { api, type DecisionPage } from './lib/api.js';
-import { decisionsChanged } from './lib/decisions.js';
+import { decisionsChanged, useNoticeRefresh } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import { shapeOf, usePersonName } from './lib/people.js';
@@ -39,6 +39,7 @@ const SHORT_NAME = 8;
 export function Decision({ id }: { id: string }) {
   const { t } = useI18n();
   const { result, reload } = useLoad(() => api.decision(id), id);
+  useNoticeRefresh(reload);
   // 마지막으로 읽은 요청. 다시 읽지 못해도 이미 보이던 화면과 적던 글을 치우지 않는다. 보내기의 실패는 알림이 알린다.
   const last = useRef<DecisionPage | null>(null);
   if (result.state === 'ready') last.current = result.data;

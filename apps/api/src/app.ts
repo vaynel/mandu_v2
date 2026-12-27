@@ -14,6 +14,7 @@ import { registerAuthRoutes } from './auth/routes.js';
 import { requireUser } from './auth/session.js';
 import type { Config } from './config.js';
 import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } from './errors.js';
+import { registerNotificationRoutes } from './decisions/notifications.js';
 import { registerDecisionRequestRoutes } from './decisions/requests.js';
 import { registerDecisionRoutes } from './decisions/routes.js';
 import { registerDocumentRoutes } from './documents/routes.js';
@@ -60,7 +61,7 @@ const DOCS_CONTENT_SECURITY_POLICY = [
 const DOC_TAGS: Array<[RegExp, string]> = [
   [/^\/auth\//, '로그인'],
   [/^\/api\/v1\/(documents|document-requests|common-rules)|\/documents(\/|$)/, '문서'],
-  [/^\/api\/v1\/(tasks|change-requests|decisions|decision-requests)|\/tasks(\/|$)/, '업무'],
+  [/^\/api\/v1\/(tasks|change-requests|decisions|decision-requests|notifications)|\/tasks(\/|$)/, '업무'],
   [/^\/api\/v1\/invitations|\/invitations(\/|$)/, '초대'],
   [/^\/api\/v1\/(projects|me)/, '프로젝트'],
   [/^\/api\/v1\/(agents|enrollments|devices)/, 'AI 팀원의 서버'],
@@ -242,6 +243,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);
+  registerNotificationRoutes(app, deps);
   registerDecisionRequestRoutes(app, deps);
   registerDocumentRoutes(app, deps);
   registerActivityRoutes(app, deps);

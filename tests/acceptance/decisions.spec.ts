@@ -1,3 +1,4 @@
+import { notices, markRead } from './notifications.js';
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
@@ -389,6 +390,124 @@ test('묶음마다 오래 기다린 것부터 100건까지만 싣고 전체 건�
   expect(times).toEqual([...times].sort((a, b) => a - b));
   expect(mine.request.items[0]!.task.title).toBe('요청이 몰린 업무 1');
   expect(mine.request.items[99]!.task.title).toBe('요청이 몰린 업무 5');
+  const ids = new Set<string>();
+  for (const offset of [0, 50, 100]) {
+    const page = await (await t.carol.context.get(`/api/v1/notifications?offset=${offset}`)).json();
+    expect(page.count).toBe(105);
+    expect(page.items).toHaveLength(Math.min(50, 105 - offset));
+    for (const item of page.items) ids.add(item.id);
+  }
+  expect(ids.size).toBe(105);
   const sent = await decisions(t.dave);
   expect([sent.sent.total, sent.sent.items.length, await count(t.dave)]).toEqual([105, 100, 0]);
+});
+
+test('리뷰 알림은 수신자별로 한 번만 읽고, 되돌렸다가 다시 넘기면 새 알림이 생긴다', async () => {
+  const t = await team();
+  let task = await toReview(t.carol, await createTask(t.carol, t.project, { title: '주문 내역', ownerId: t.carol.user.publicId }));
+  const mine = await notices(t.bob);
+  expect(mine).toMatchObject([{ kind: 'review', taskId: task.id, title: task.title }]);
+  expect(await notices(t.carol)).toEqual([]);
+  const id = mine[0]!.id;
+  const other = (await notices(t.lead))[0]!;
+  expect(other.id).not.toBe(id);
+  const operationId = randomUUID();
+  for (const response of await Promise.all([markRead(t.bob, id, operationId), markRead(t.bob, id, operationId), markRead(t.bob, id)])) {
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual({ read: true });
+  }
+  expect(await notices(t.bob)).toEqual([]);
+  expect(await notices(t.lead)).toEqual([other]);
+  expect(await count(t.bob)).toBe(1);
+  expect((await detail(t.bob, task.id)).version).toBe(task.version);
+
+  task = await changed(await patch(t.bob, task, { step: 'back' }));
+  expect(await notices(t.lead)).toEqual([]);
+  const returned = await notices(t.carol);
+  expect(returned).toMatchObject([{ kind: 'returned', taskId: task.id }]);
+  task = await changed(await patch(t.carol, task, { step: 'next' }));
+  expect(await notices(t.carol)).toEqual([]);
+  const again = await notices(t.bob);
+  expect(again).toHaveLength(1);
+  expect(again[0]!.id).not.toBe(id);
+  await expectError(await markRead(t.lead, other.id), 403, 'forbidden');
+  await changed(await patch(t.bob, task, { step: 'next' }));
+  await expectError(await markRead(t.carol, returned[0]!.id), 403, 'forbidden');
+  expect(await notices(t.lead)).toEqual([]);
+});
+
+test('로그인, 수신자, 현재 역할과 프로젝트 상태를 확인하고 거절된 알림은 읽지 않는다', async ({ request: anonymous }) => {
+  const t = await team();
+  const task = await createTask(t.lead, t.project, { title: '승인 전 제목', ownerId: t.carol.user.publicId });
+  await askChange(t.dave, task, { priority: 'high' });
+  const mine = await notices(t.bob);
+  expect(mine).toMatchObject([{ kind: 'request', title: task.title, changeFields: ['priority'] }]);
+  const id = mine[0]!.id;
+  for (const path of ['/api/v1/notifications', '/api/v1/notifications/count']) {
+    await expectError(await anonymous.get(path), 401, 'unauthenticated');
+    await expectError(await t.bob.context.get(path + '?recipient=1'), 400, 'invalid_request');
+  }
+  await expectError(await markRead({ context: anonymous }, id), 401, 'unauthenticated');
+  await expectError(await markRead(t.bob, 'invalid'), 400, 'invalid_request');
+  await expectError(await write(t.bob.context, `/api/v1/notifications/${id}/read`, { recipient: t.lead.user.publicId }), 400, 'invalid_request');
+  const outsider = await person('외부인');
+  for (const who of [outsider, t.lead, t.dave]) {
+    const hidden = await markRead(who, id);
+    await expectError(hidden, 403, 'forbidden');
+    expect(await hidden.json()).toEqual(await (await markRead(who, randomUUID())).json());
+  }
+  expect(await notices(outsider)).toEqual([]);
+  expect(await notices(t.dave)).toEqual([]);
+  expect(await notices(t.bob)).toEqual(mine);
+  const archive = async (action: string) => {
+    const { version } = await projectDetail(t.lead.context, t.project.publicId);
+    expect((await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/${action}`, {}, { expectedVersion: version })).status()).toBe(200);
+  };
+  await archive('archive');
+  expect(await notices(t.bob)).toEqual([]);
+  await expectError(await markRead(t.bob, id), 403, 'forbidden');
+  await archive('restore');
+  expect(await notices(t.bob)).toEqual(mine);
+
+  const old = (await notices(t.carol))[0]!;
+  await changed(await patch(t.lead, task, { title: '현재 제목', ownerId: t.bob.user.publicId }));
+  expect(await notices(t.carol)).toEqual([]);
+  await expectError(await markRead(t.carol, old.id), 403, 'forbidden');
+  expect(await notices(t.bob)).toMatchObject([{ id, title: '현재 제목' }]);
+  await removeMember(owner, t.project.id, t.bob.user.id);
+  expect(await notices(t.bob)).toEqual([]);
+  await expectError(await markRead(t.bob, id), 403, 'forbidden');
+  expect((await owner.query('select read_at from mandu.notifications where public_id = $1', [id])).rows).toEqual([{ read_at: null }]);
+});
+
+test('최종 승인 알림은 지금 승인할 수 있는 사람만 확인한다', async () => {
+  const t = await team();
+  let task = await toReview(t.carol, await createTask(t.carol, t.project, { title: '주문 화면', ownerId: t.carol.user.publicId, reviewRequired: true }));
+  for (const who of [t.bob, t.carol, t.dave]) task = await changed(await patch(who, task, { step: 'next' }));
+  expect(await notices(t.dave)).toEqual([]);
+  const mine = await notices(t.bob);
+  expect(mine).toMatchObject([{ kind: 'approval', taskId: task.id }]);
+  await owner.query("update mandu.memberships set role = 'member' where project_id = $1 and user_id = $2", [t.project.id, t.bob.user.id]);
+  expect(await notices(t.bob)).toEqual([]);
+  await expectError(await markRead(t.bob, mine[0]!.id), 403, 'forbidden');
+  await changed(await patch(t.lead, task, { step: 'next' }));
+  expect(await notices(t.lead)).toEqual([]);
+});
+
+test('단계와 책임자를 함께 바꾸면 열린 수정 요청은 새 책임자에게만 이어지고 완료한 뒤에는 읽을 수 없다', async () => {
+  const t = await team();
+  const next = await person('새 책임자');
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, next.user.id]);
+  let task = await createTask(t.lead, t.project, { title: '일정 바꾸기', ownerId: t.carol.user.publicId });
+  await askChange(t.dave, task, { priority: 'high' });
+  const old = (await notices(t.carol))[0]!;
+  task = await changed(await patch(t.lead, task, { status: 'active', ownerId: next.user.publicId }));
+  await expectError(await markRead(t.carol, old.id), 403, 'forbidden');
+  const incoming = await notices(next);
+  expect(incoming).toMatchObject([{ kind: 'request', taskId: task.id }]);
+  for (const who of [next, next, t.bob]) task = await changed(await patch(who, task, { step: 'next' }));
+  expect(task.status).toBe('done');
+  expect(await notices(next)).toEqual([]);
+  await expectError(await markRead(next, incoming[0]!.id), 403, 'forbidden');
+  expect((await owner.query('select read_at from mandu.notifications where public_id = $1', [incoming[0]!.id])).rows).toEqual([{ read_at: null }]);
 });
