@@ -582,6 +582,8 @@ export const api = {
     request<{ invitations: SentInvitation[] }>(`${project(projectId)}/invitations`).then((body) => body.invitations),
   invite: (projectId: string, params: { accountId: string; role: GrantableRole }) => write<object>(`${project(projectId)}/invitations`, params),
 
+  addMyAgent: (projectId: string, accountId: string, version: number) =>
+    write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/add-my-agent`, {}, version),
   changeRole: (projectId: string, accountId: string, role: GrantableRole, version: number) =>
     write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/role`, { role }, version),
   offerOwnership: (projectId: string, accountId: string, version: number) =>

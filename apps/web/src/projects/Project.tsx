@@ -1,6 +1,6 @@
 import { Clock } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
-import { useConfirm, useToast } from '../feedback.js';
+import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type GrantableRole, type Me, type Member, type ProjectDetail, type Role, type SentInvitation } from '../lib/api.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
@@ -39,13 +39,16 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
     async () => (grantable(project.role).length > 0 ? api.sentInvitations(project.id) : []),
     `${project.id}:${project.role}`,
   );
+  const roles = grantable(project.role);
+  const editable = project.state === 'active';
+  const canAddAgent = me.kind === 'human' && editable && roles.length > 0;
+  const agents = useLoad(async () => (canAddAgent ? api.agents() : []), `${me.id}:${project.id}:${canAddAgent}`);
+  const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const sent: SentInvitation[] = result.state === 'ready' ? result.data : [];
   const reload = async () => {
-    await Promise.all([onChanged(), reloadSent()]);
+    await Promise.all([onChanged(), reloadSent(), agents.reload()]);
   };
-  const roles = grantable(project.role);
-  const editable = project.state === 'active';
 
   /** 변경 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었으면 알리고 최신 내용을 보여 준다. */
   async function change(run: () => Promise<unknown>, done: string, after?: () => void) {
@@ -65,6 +68,53 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
       setBusy(false);
     }
     await reload();
+  }
+
+  const memberIds = new Set(project.members.map((member) => member.id));
+  const available = agents.result.state === 'ready' ? agents.result.data.filter((agent) => !agent.disabled && !memberIds.has(agent.id)) : [];
+  const chosen = available.find((agent) => agent.id === selected);
+  const selectId = useId();
+
+  function addAgentForm() {
+    if (!canAddAgent) return null;
+    if (agents.result.state !== 'ready') return <LoadState result={agents.result} retry={() => void agents.reload()} />;
+    if (agents.result.data.length === 0) return null;
+    if (available.length === 0) return <Text tone="faint">{t('members.noAgent')}</Text>;
+
+    // 이미 추가한 계정과도 이름이 겹칠 수 있어 내가 책임지는 전체 목록에서 센다.
+    const counts = new Map<string, number>();
+    for (const agent of agents.result.data) counts.set(agent.displayName, (counts.get(agent.displayName) ?? 0) + 1);
+    const label = (agent: { id: string; displayName: string }) => {
+      const name = personName(agent.displayName, 'agent');
+      return counts.get(agent.displayName) === 1 ? name : `${name} [${agent.id.slice(0, 8)}]`;
+    };
+
+    return (
+      <Field label={t('members.addAgent')} htmlFor={selectId} hint={t('members.addAgentHint')}>
+        <div className="flex w-full items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <Select id={selectId} disabled={busy} value={chosen?.id ?? ''} onChange={(event) => setSelected(event.target.value)}>
+              <option value="">{t('members.pickAgent')}</option>
+              {available.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {label(agent)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Button
+            disabled={busy || !chosen}
+            onClick={() => {
+              if (!chosen) return;
+              setSelected('');
+              void change(() => api.addMyAgent(project.id, chosen.id, project.version), t('members.agentAdded', { name: label(chosen) }));
+            }}
+          >
+            {t('members.add')}
+          </Button>
+        </div>
+      </Field>
+    );
   }
 
   const canManage = (member: Member) => editable && member.id !== me.id && member.role !== 'owner' && roles.includes(member.role as GrantableRole);
@@ -99,7 +149,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
 
   return (
     <>
-      <Panel id="members-title" title={t('members.title')} note={t('members.count', { count: project.members.length })} flush>
+      <Panel id="members-title" title={t('members.title')} note={t('members.count', { count: project.members.length })} footer={addAgentForm()} flush>
         <Table
           columns={[
             { key: 'name', label: t('members.name') },

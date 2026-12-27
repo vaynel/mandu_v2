@@ -554,6 +554,66 @@ test('업무 상세가 AI 팀원에게 알려 주는 넘길 수 있는지와 승
   }
 });
 
+const addAgentPath = (t: Team, target: Who) => `/api/v1/projects/${t.project.publicId}/members/${target.user.publicId}/add-my-agent`;
+
+test('소유자와 팀장이 내 AI를 바로 추가하면 팀원으로 참여하고 추가한 사람과 대상이 한 번만 남는다', async () => {
+  const t = await team();
+  for (const manager of [t.lead, t.bob]) {
+    const ai = await agentOf('내 AI', manager);
+    const path = addAgentPath(t, ai);
+    const { version } = await projectDetail(manager.context, t.project.publicId);
+    // 이전 초대는 더 이상 수락할 수 없고, 새로 추가한 사람의 이름으로 기록이 남는다.
+    expect((await invite(manager === t.lead ? t.bob : t.lead, t.project, ai.user, 'member')).status()).toBe(201);
+    const [old] = await invitationsOf(manager);
+    const options = { expectedVersion: version, operationId: randomUUID() };
+    const added = await write(manager.context, path, {}, options);
+    expect(added.status(), await added.text()).toBe(200);
+    expect((await added.json()).project.version).toBe(version + 1);
+    expect(await storedRole(t.project, ai.user)).toEqual({ role: 'member', state: 'active' });
+    expect(await invitationsOf(manager)).toEqual([]);
+    await expectError(await write(manager.context, `/api/v1/invitations/${old!.id}/accept`), 403, 'forbidden');
+    expect((await write(manager.context, path, {}, options)).status()).toBe(200);
+    await expectError(await write(manager.context, path, {}, { expectedVersion: version }), 409, 'version_conflict');
+    await expectError(await write(manager.context, path, {}, { expectedVersion: version + 1 }), 400, 'invalid_request');
+    expect((await projectDetail(manager.context, t.project.publicId)).version).toBe(version + 1);
+    const log = await owner.query("select invited_by, role from mandu.invitations where project_id = $1 and target_user_id = $2 and state = 'accepted'", [t.project.id, ai.user.id]);
+    expect(log.rows).toEqual([{ invited_by: manager.user.id, role: 'member' }]);
+  }
+});
+
+test('내 AI 바로 추가는 초대 권한이 있는 사람만 활성 프로젝트에서 할 수 있고 거절되면 구성원과 초대가 그대로다', async ({ request: anonymous }) => {
+  const t = await team();
+  const outsider = await person('외부인');
+  const mine = await agentOf('내 AI', t.lead);
+  const others = await agentOf('다른 AI', t.bob);
+  const disabled = await agentOf('정지된 AI', t.lead);
+  await setAccountRights(migratorDb, disabled.user.publicId, { disabled: true });
+  const before = await projectDetail(t.lead.context, t.project.publicId);
+  const options = { expectedVersion: before.version };
+  const path = addAgentPath(t, mine);
+  await expectError(await write(anonymous, path, {}, options), 401, 'unauthenticated');
+  for (const actor of [outsider, t.carol]) {
+    const own = await agentOf('담당 AI', actor);
+    await expectError(await write(actor.context, addAgentPath(t, own), {}, options), 403, 'forbidden');
+  }
+  for (const target of [others, disabled, outsider]) {
+    await expectError(await write(t.lead.context, addAgentPath(t, target), {}, options), 403, 'forbidden');
+  }
+  // 남이 책임지는 기존 구성원도 내 AI로 지정할 수 없다.
+  await expectError(await write(t.bob.context, addAgentPath(t, t.ai), {}, options), 403, 'forbidden');
+  await expectError(await write(t.ai.browser, path, {}, options), 400, 'invalid_request');
+  await expect(inDb(t.ai, 'select mandu.add_my_agent($1, $2, $3)', [t.project.publicId, mine.user.publicId, before.version])).rejects.toMatchObject(DENIED);
+  await expectError(await write(t.lead.context, `${path}?role=admin`, {}, options), 400, 'invalid_request');
+  await expectError(await write(t.lead.context, path, { role: 'admin' }, options), 400, 'invalid_request');
+  await expectError(await write(t.lead.context, path, {}, { expectedVersion: before.version + 1 }), 409, 'version_conflict');
+  expect(await projectDetail(t.lead.context, t.project.publicId)).toEqual(before);
+  expect((await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/archive`, {}, options)).status()).toBe(200);
+  const archived = await projectDetail(t.lead.context, t.project.publicId);
+  await expectError(await write(t.lead.context, path, {}, { expectedVersion: archived.version }), 403, 'forbidden');
+  expect(await projectDetail(t.lead.context, t.project.publicId)).toEqual(archived);
+  expect((await owner.query('select id from mandu.invitations where project_id = $1', [t.project.id])).rows).toEqual([]);
+});
+
 test('AI 팀원에게 온 초대는 책임지는 사람만 보고 수락하며, AI 계정과 다른 사람은 수락도 거절도 할 수 없다', async () => {
   const t = await team();
   // 책임지는 사람은 그 프로젝트의 구성원이 아니어도 된다.

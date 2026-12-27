@@ -1927,6 +1927,72 @@ async function avatarIsSquare(scope: ReturnType<Page['locator']>): Promise<boole
   return ((await avatar.getAttribute('class')) ?? '').split(' ').includes('rounded-sm');
 }
 
+test('구성원에서 내 AI만 골라 바로 추가하고 휴대전화에서도 중복으로 추가할 수 없다', async ({ browser }) => {
+  const [lead, member] = await Promise.all([inboxPerson('소유자'), inboxPerson('팀원')]);
+  const [first, second, other, disabled] = await Promise.all([
+    inboxAgent('Codex', lead), inboxAgent('Claude', lead), inboxAgent('다른 AI', member), inboxAgent('정지된 AI', lead),
+  ]);
+  await owner.query('update mandu.users set disabled_at = now() where id = $1', [disabled.user.id]);
+  const project = await addProject(owner, '만두 개발', lead.user.id, { [member.user.id]: 'member' });
+  const url = `/projects/${project.publicId}/settings/members`;
+  for (const [target, options] of [[first, {}], [second, PHONE]] as const) {
+    const { page, context, errors } = await inboxPage(browser, lead, options);
+    await page.goto(url);
+    const members = page.getByRole('region', { name: '구성원' });
+    const pick = members.getByRole('combobox', { name: '내 AI 팀원 추가' });
+    const add = members.getByRole('button', { name: '추가', exact: true });
+    await expect(add).toBeDisabled();
+    await expect(pick.locator('option')).toHaveCount(target === first ? 3 : 2);
+    for (const ai of target === first ? [first, second] : [second]) {
+      await expect(pick.getByRole('option', { name: `${ai.user.displayName}(AI)`, exact: true })).toHaveCount(1);
+    }
+    await pick.selectOption(target.user.publicId);
+    await expect(add).toBeEnabled();
+    if (target === second) {
+      expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+      await add.tap();
+    } else {
+      await pick.press('Tab');
+      await expect(add).toBeFocused();
+      await add.press('Enter');
+    }
+    await expect(members.getByRole('row').filter({ hasText: target.user.displayName })).toContainText('AI 팀원');
+    if (target === first) await expect(pick.locator('option')).toHaveCount(2);
+    else await expect(members).toContainText('추가할 수 있는 내 AI 팀원이 없습니다');
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+  for (const who of [member, first]) {
+    const view = await inboxPage(browser, who);
+    await view.page.goto(url);
+    await expect(view.page.getByRole('region', { name: '구성원' })).toBeVisible();
+    await expect(view.page.getByLabel('내 AI 팀원 추가')).toHaveCount(0);
+    await view.context.close();
+  }
+  await Promise.all([lead, member, first, second, other, disabled].map((who) => who.api.dispose()));
+});
+
+test('팀장이 휴대전화에서 이름이 같은 내 AI를 계정 코드 앞자리로 구분해 선택한다', async ({ browser }) => {
+  const [lead, admin] = await Promise.all([inboxPerson('소유자'), inboxPerson('팀장')]);
+  const [first, second] = await Promise.all([inboxAgent('개발', admin), inboxAgent('개발', admin)]);
+  await owner.query("update mandu.users set display_name = '개발' where id in ($1, $2)", [first.user.id, second.user.id]);
+  const project = await addProject(owner, '같은 이름 구분', lead.user.id, { [admin.user.id]: 'admin' });
+  const { page, context, errors } = await inboxPage(browser, admin, PHONE);
+  await page.goto(`/projects/${project.publicId}/settings/members`);
+  const pick = page.getByRole('combobox', { name: '내 AI 팀원 추가' });
+  await expect(pick.locator('option')).toHaveCount(3);
+  for (const ai of [first, second]) {
+    await expect(pick.getByRole('option', { name: `개발(AI) [${ai.user.publicId.slice(0, 8)}]` })).toHaveCount(1);
+  }
+  await pick.selectOption({ label: `개발(AI) [${second.user.publicId.slice(0, 8)}]` });
+  await page.getByRole('button', { name: '추가', exact: true }).tap();
+  await expect(pick.locator('option')).toHaveCount(2);
+  await expect(pick.locator('option').last()).toHaveAttribute('value', first.user.publicId);
+  expect(errors).toEqual([]);
+  await context.close();
+  await Promise.all([lead, admin, first, second].map((who) => who.api.dispose()));
+});
+
 test('구성원 표에서 AI 팀원은 둥근 사각형 아바타와 AI 표시, 책임지는 사람과 함께 보이고 역할을 고르거나 소유권을 넘길 수 없다', async ({ browser }) => {
   const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
   const ai = await inboxAgent('Claude', lead);
