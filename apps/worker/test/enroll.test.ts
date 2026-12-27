@@ -82,9 +82,12 @@ describe('이 서버가 만드는 토큰과 토큰 파일', () => {
 
 describe('mandu enroll의 인수', () => {
   it('주소와 토큰 파일만 받고, 토큰 파일의 기본은 Mandu 호스트별 경로다', () => {
-    expect(parseEnrollArgs(['--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tokenFile: '/home/me/.config/mandu/mandu.example/agent.token' });
-    expect(parseEnrollArgs(['--token-file', '/srv/agent.token', '--url', 'https://mandu.example/'])).toEqual({ origin: 'https://mandu.example', tokenFile: '/srv/agent.token' });
-    expect(parseEnrollArgs(['--replace', '--url', 'https://mandu.example', '--token-file', '/srv/agent.token'])).toEqual({ origin: 'https://mandu.example', tokenFile: '/srv/agent.token', replace: true });
+    expect(parseEnrollArgs(['--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/home/me/.config/mandu/mandu.example/agent.token' });
+    expect(parseEnrollArgs(['--tool', 'codex', '--url', 'https://mandu.example'], '/home/me')).toEqual({ origin: 'https://mandu.example', tool: 'codex', tokenFile: '/home/me/.config/mandu/mandu.example/codex.token' });
+    expect(parseEnrollArgs(['--url', 'https://mandu.example', '--tool', 'antigravity', '--token-file', '/srv/a.token'])).toMatchObject({ tool: 'antigravity', tokenFile: '/srv/a.token' });
+    for (const args of [['--tool'], ['--tool', 'cursor'], ['--tool', 'codex', '--tool', 'claude']]) expect(() => parseEnrollArgs(['--url', 'https://mandu.example', ...args]), args.join(' ')).toThrow(/인수/);
+    expect(parseEnrollArgs(['--token-file', '/srv/agent.token', '--url', 'https://mandu.example/'])).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/srv/agent.token' });
+    expect(parseEnrollArgs(['--replace', '--url', 'https://mandu.example', '--token-file', '/srv/agent.token'])).toEqual({ origin: 'https://mandu.example', tool: 'claude', tokenFile: '/srv/agent.token', replace: true });
     expect(() => parseEnrollArgs(['--url', 'https://mandu.example', '--replace', '--replace'])).toThrow();
   });
 
@@ -209,6 +212,7 @@ describe('등록 요청', () => {
   it('등록 뒤에 보여 주는 명령은 사용자 범위로 등록하고, 경로만 싣는다. 공백이 든 경로는 따옴표로 감싼다', () => {
     const command = mcpAddCommand({ origin: 'https://mandu.example', tokenFile: "/home/my user/it's.token" }, '/usr/bin/node', '/home/me/mandu.mjs');
     expect(command).toBe(`claude mcp add --scope user mandu -e MANDU_URL=https://mandu.example -e MANDU_TOKEN_FILE='/home/my user/it'\\''s.token' -- /usr/bin/node /home/me/mandu.mjs mcp`);
+    expect(mcpAddCommand({ origin: 'https://mandu.example', tokenFile: '/t' }, '/n', '/s', 'codex')).toBe('codex mcp add mandu --env MANDU_URL=https://mandu.example --env MANDU_TOKEN_FILE=/t -- /n /s mcp');
     expect(shellQuote('$(rm -rf ~)')).toBe(`'$(rm -rf ~)'`);
     // 서버가 준 이름에 든 제어 문자는 화면에 적기 전에 뺀다.
     expect(plain('dev3\u001b[2J\u0007\nnext')).toBe('dev3[2Jnext');

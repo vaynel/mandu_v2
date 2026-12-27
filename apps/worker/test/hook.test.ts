@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { agoText, briefing, BRIEFING_LIMIT } from '../src/briefing.js';
-import { ACTIVITY_GAP_MS, ASK_GAP_MS, handleHook, type HookDeps, type HookEvent, isQuiet, LINKING_TOOLS, parseHookArgs, parseInput, signalBody } from '../src/hook.js';
+import { ACTIVITY_GAP_MS, ASK_GAP_MS, handleHook, type HookDeps, type HookEvent, isQuiet, parseHookArgs, signalBody } from '../src/hook.js';
+import { LINKING_TOOLS, parseInput } from '../src/hook-input.js';
 import { acquireLock, readState, releaseLock, sessionKeyOf, stateDir, sweep } from '../src/hook-state.js';
 import { TOOL_NAMES } from '../src/tools.js';
 import { Fence, quote } from '../src/untrusted.js';
@@ -54,6 +55,7 @@ beforeEach(() => {
 });
 
 const deps = (over: Partial<HookDeps> = {}): HookDeps => ({
+  tool: 'claude',
   config: { origin: ORIGIN, tokenFile: '/x/agent.token' },
   dir,
   startedAt: clock,
@@ -111,7 +113,7 @@ describe('보내는 것', () => {
   });
 
   it('본문을 만드는 곳은 링크일 때만 업무를 싣는다', () => {
-    expect(signalBody('k', { kind: 'stop' }, T0)).toEqual({ session: 'k', tool: 'claude-code', signal: 'stop', at: '2026-12-27T03:00:00.000Z' });
+    expect(signalBody('claude', 'k', { kind: 'stop' }, T0)).toEqual({ session: 'k', tool: 'claude-code', signal: 'stop', at: '2026-12-27T03:00:00.000Z' });
   });
 });
 
@@ -435,7 +437,7 @@ describe('입력, 인수, 로컬 상태', () => {
 
   it('인수가 틀리면 아무 일도 하지 않고, 없으면 환경 변수를 쓴다', () => {
     const env = { MANDU_URL: ORIGIN, MANDU_TOKEN_FILE: '/x/t' };
-    expect(parseHookArgs(['stop'], env)).toEqual({ event: 'stop', config: { origin: ORIGIN, tokenFile: '/x/t' } });
+    expect(parseHookArgs(['stop'], env)).toEqual({ event: 'stop', tool: 'claude', config: { origin: ORIGIN, tokenFile: '/x/t' } });
     expect(parseHookArgs(['stop', '--url', 'https://a.example', '--token-file', '/y'], env)!.config).toEqual({ origin: 'https://a.example', tokenFile: '/y' });
     for (const args of [[], ['nope'], ['stop', '--url'], ['stop', '--x', 'y'], ['stop', '--url', 'http://a.example'], ['stop', '--token-file', 'relative']]) expect(parseHookArgs(args, env), args.join(' ')).toBeNull();
   });

@@ -8,7 +8,7 @@ import { ManduApiError, type ManduClient, type Query } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
 import { explain, LocalError } from '../src/errors.js';
 import { createServer, readImage, TOOL_NAMES } from '../src/tools.js';
-import { Fence, limitResult, quote, RESULT_LIMIT, TEXT_LIMIT } from '../src/untrusted.js';
+import { CODEX_RESULT_BYTES, Fence, limitResult, quote, RESULT_LIMIT, TEXT_LIMIT } from '../src/untrusted.js';
 
 const TOKEN = `mandu_agt_${'S'.repeat(43)}`;
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -144,11 +144,11 @@ afterEach(async () => {
   await Promise.all(opened.splice(0).map((client) => client.close()));
 });
 
-async function connect(reply: Reply = standard) {
+async function connect(reply: Reply = standard, clientName = 'unit-test') {
   const backend = fake(reply);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer(backend.client).connect(serverSide);
-  const client = new Client({ name: 'unit-test', version: '0.0.0' });
+  const client = new Client({ name: clientName, version: '0.0.0' });
   await client.connect(clientSide);
   opened.push(client);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
@@ -814,6 +814,22 @@ describe('글 자르기', () => {
     expect(cut).toEqual({ text: '😀'.repeat(4), untrusted: true, truncated: true, remaining_chars: 6 });
     // 글자 수는 상한 아래인데 UTF-16 길이만 넘는 글은 자르지 않는다.
     expect(quote('😀'.repeat(3), 4).truncated).toBeUndefined();
+  });
+
+  it('Codex가 읽을 때는 경계가 든 글만 주고 4만 바이트의 한도 안으로 줄인다. 쓰기의 번호는 구조화한 값에 그대로 있다', async () => {
+    const long = '가'.repeat(4000);
+    const history = Array.from({ length: 100 }, (_, index) => ({ version: index + 1, at: '2026-12-24T00:00:00Z', by: '사람', byKind: 'human', requestedBy: null, requestedByKind: null, changes: { title: { from: '나'.repeat(300), to: '다'.repeat(300) } } }));
+    const reply: Reply = (call) => (call.path === '/worker/v1/me' ? account : { task: detail({ goal: long, criteria: long, result: long, history }) });
+    const read = async (name?: string) => (await connect(reply, name)).call('mandu_get_context', { task_id: TASK, history_limit: 100 });
+    const [other, codex] = [await read(), await read('codex-mcp-client')];
+    expect(other.data).toBeDefined();
+    expect(codex.isError).toBe(false);
+    expect(codex.data).toBeUndefined();
+    expect(Buffer.byteLength(codex.text)).toBeLessThanOrEqual(CODEX_RESULT_BYTES);
+    expect(Buffer.byteLength(other.text)).toBeGreaterThan(CODEX_RESULT_BYTES);
+    for (const part of ['[자료 경계]', '내가 할 수 있는 것', '쓰기 도구의 version']) expect(codex.text).toContain(part);
+    const { call } = await connect(standard, 'codex-mcp-client');
+    expect((await call('mandu_start_task', { task_id: TASK, version: 3 })).data).toMatchObject({ task_id: TASK });
   });
 
   it('결과 하나의 글은 2만 5천 자를 넘지 않고, 목록은 글 대신 건수를 줄여 다음 쪽을 알린다', async () => {
