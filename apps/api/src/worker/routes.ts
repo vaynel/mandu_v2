@@ -21,6 +21,8 @@ import {
   type TaskRouteDeps,
   uploadSchema,
 } from '../tasks/routes.js';
+import { progressSchema, taskWorkOf } from '../activity/routes.js';
+import { registerWorkerActivityRoutes } from './activity.js';
 import { documentAnsweredSchema, documentAskedSchema, guidanceOf, guidanceSchema, registerWorkerDocumentRoutes } from './documents.js';
 import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
 
@@ -252,6 +254,8 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     const key = (request: FastifyRequest) => `agent:${agentOf(request).id}`;
     const allRequests = worker.createRateLimit({ max: config.rateLimit.workerPerMinute, timeWindow: 60_000, keyGenerator: key });
     const writeRequests = worker.createRateLimit({ max: config.rateLimit.workerWritePerMinute, timeWindow: 60_000, keyGenerator: key });
+    // 훅의 신호는 도구와 따로 센다. 활동 신호가 많아도 도구의 읽기와 쓰기가 막히지 않고, 신호도 이 한도를 넘지 못한다.
+    const signalRequests = worker.createRateLimit({ max: config.rateLimit.workerSignalPerMinute, timeWindow: 60_000, keyGenerator: key });
 
     // 이 범위에 등록하는 경로에만 "토큰으로만 인증함" 표시를 붙인다. 출처 확인의 예외(app.ts)는 이 표시를 보므로,
     // 아래의 토큰 확인을 지나지 않는 경로가 예외를 얻는 일이 없다. 워커 주소가 아닌 경로를 이 범위에 등록하면 시작하지 않는다.
@@ -264,7 +268,8 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     // 이 범위에 등록한 모든 경로에 걸리므로 새 경로가 인증을 빠뜨릴 수 없다.
     worker.addHook('preParsing', async (request, reply, payload) => {
       await authenticateAgent(pool, request);
-      for (const limit of READ_METHODS.has(request.method) ? [allRequests] : [allRequests, writeRequests]) {
+      const limits = request.routeOptions.config.hookSignal === true ? [signalRequests] : READ_METHODS.has(request.method) ? [allRequests] : [allRequests, writeRequests];
+      for (const limit of limits) {
         const result = await limit(request);
         if (!result.isAllowed && result.isExceeded) {
           const seconds = Math.max(1, result.ttlInSeconds);
@@ -283,7 +288,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     const read = <T>(request: FastifyRequest, run: (tx: Transaction) => Promise<T>): Promise<T> => withScope(pool, who(request), run);
 
     /**
-     * 워커 주소의 모든 쓰기가 지나는 한 곳. /api/v1과 같은 쓰기 규약(요청 번호, 예상 버전, 재전송 처리)을 쓴다.
+     * 워커 주소의 모든 쓰기가 지나는 한 곳(훅의 신호만 예외. worker/activity.ts). /api/v1과 같은 쓰기 규약(요청 번호, 예상 버전, 재전송 처리)을 쓴다.
      * 실행권과 업무 연결의 확인은 아직 없다. 넣을 때 여기에 넣는다. 지금은 업무 버전의 대조(version_conflict)가 그 자리를 대신한다.
      */
     const write = <P>(request: FastifyRequest, action: string, target: unknown, body: WriteBody<P>, run: (tx: Transaction) => Promise<Outcome>): Promise<Outcome> =>
@@ -398,6 +403,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     );
 
     // 업무 하나의 맥락과, 이 프로젝트에서 지킬 규칙(전체 내용), 결정 기록, 참고 문서의 제목. 규칙만 빠진 응답이 나가지 않게 한 트랜잭션에서 함께 읽는다.
+    // progress는 AI가 남긴 가장 최근의 진행 상황이다. 이어받는 AI가 어디까지 됐는지 읽는다.
     // 업무의 것은 목표, 완료 조건, 결과, 흐름과 지금 단계, 이어진 업무, 수정 요청, 최근 이력, 붙은 그림, 내가 할 수 있는 것.
     worker.get(
       '/worker/v1/tasks/:task',
@@ -405,7 +411,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance'], properties: { task: detailSchema, guidance: guidanceSchema } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: detailSchema, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
         },
       },
       async (request) => {
@@ -413,7 +419,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         const { history } = request.query as { history?: string };
         return read(request, async (tx) => {
           const detail = await detailOf(tx, task);
-          return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId) };
+          return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId), progress: (await taskWorkOf(tx, task)).progress };
         });
       },
     );
@@ -652,6 +658,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     );
 
     registerWorkerDocumentRoutes(worker, { read, write });
+    registerWorkerActivityRoutes(worker, { read, write, signal: (request, run) => withScope(pool, { ...who(request), access: 'write' }, run) });
 
     // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).
     await worker.register(async (scope) => {

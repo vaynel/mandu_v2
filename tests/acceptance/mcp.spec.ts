@@ -41,6 +41,7 @@ const ALLOWED_TOOLS = [
   'mandu_list_tasks',
   'mandu_list_waiting',
   'mandu_record_decision',
+  'mandu_record_progress',
   'mandu_report_progress',
   'mandu_request_change',
   'mandu_request_decision',

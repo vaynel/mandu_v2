@@ -47,6 +47,7 @@
 | agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
 | documents, document_versions | kind, project_id, owner_id, title, body, version, retired, written_by, approved_by, requested_by, decision_request_id / document_id, version, change, reason, device_id | (구현) 작업 규칙, 결정 기록, 참고 문서와 공통 규칙. 공통 규칙만 프로젝트 대신 사람(`owner_id`)에 속함. 승인한 계정이 사람임을 외래 키가 확인하고, 승인한 사람이 없는 내용은 참고 문서만 허용. 버전을 올리지 않는 수정은 트리거가 거절하고 버전마다 내용을 보존 |
 | document_requests | action, kind, project_id, owner_id, document_id, base_version, title, body, reason, requested_by, state, decided_by, decision_note | (구현) AI의 새 문서, 변경, 폐지 요청. 올린 계정은 AI, 결정한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않음. AI마다 프로젝트 하나에 열린 요청은 5건까지 |
+| agent_work, task_progress | task_id, user_id, device_id, tool, session_key, resumed, state, signal_at, active_at, ended_at, end_reason / task_id, written_by, device_id, done, remaining, next | (구현) AI의 세션이 업무 하나를 붙잡고 일한 구간과 AI가 남긴 진행 상황. 한 세션의 끝나지 않은 구간은 하나. [작업 과정의 저장](#428-작업-과정의-저장)이 기준 |
 | decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 실행 단계와 함께 도입. 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
 | personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
 
@@ -160,7 +161,7 @@
 | POST /api/v1/enrollments/{enrollment}/cancel, POST /api/v1/devices/{device}/disconnect | (구현) 쓰지 않은 코드 취소, 서버 끊기 | 빈 본문. 두 번 불러도 같은 결과 |
 | GET /cli/mandu.mjs, GET /cli/mandu.mjs.sha256 | (구현) 묶은 `mandu` 명령과 그 SHA-256. 비밀이 없어 로그인 없이 제공 | 파일 내용, `sha256sum` 형식의 한 줄 |
 | GET /worker/v1/projects/{project}/tasks | (구현) 업무 목록. 내가 맡은 것만 보기가 기본이고 상태와 제목으로 좁힘 | 카드, 전체 건수, 다음 쪽의 시작 |
-| GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락(`task`)과 그 프로젝트의 규칙, 결정 기록, 참고 문서의 제목(`guidance`) | 규칙의 전체 내용과 승인한 사람, 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
+| GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락(`task`)과 그 프로젝트의 규칙, 결정 기록, 참고 문서의 제목(`guidance`), 가장 최근의 진행 상황(`progress`) | 규칙의 전체 내용과 승인한 사람, 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
 | GET /worker/v1/waiting | (구현) 내 결정함에서 결정 요청과 문서 변경 요청을 뺀 세 묶음과 내가 기다리는 것 | 내 결정 요청과 온 답변(마이그레이션 025), 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
 | POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
 | POST /worker/v1/tasks/{task}/files | (구현) 작업 결과에 화면 그림 첨부 | 붙은 그림의 목록 |
@@ -174,13 +175,18 @@
 | GET /api/v1/document-requests/{request}, POST /api/v1/document-requests/{request}/approve, POST /api/v1/document-requests/{request}/reject | (구현) AI의 변경 요청과 그때의 원문, 승인, 사유가 있는 반려 | 변경 전후의 내용, 원문이 바뀌었는지, 결정할 수 있는지 |
 | GET, POST /worker/v1/projects/{project}/documents, GET, PATCH /worker/v1/documents/{document} | (구현) 문서 목록과 내용, 참고 문서의 등록과 수정 | 제목과 버전, 바로 고칠 수 있는지 |
 | POST /worker/v1/projects/{project}/document-requests, POST /worker/v1/common-rules/requests, POST /worker/v1/documents/{document}/requests, POST /worker/v1/document-requests/{request}/withdraw | (구현) 새 문서, 공통 규칙, 변경과 폐지의 요청과 거두기. 승인과 반려 경로는 워커 주소에 없음 | 요청의 id |
+| GET /api/v1/projects/{project}/agent-work | (구현) 프로젝트의 AI 작업 현황. 구성원이 조회 | 확인 필요가 먼저인 50건까지와 전체 건수, 업무 제목, 상태, 서버, 최근 진행 상황 |
+| GET /api/v1/tasks/{task}/agent-work | (구현) 업무 하나의 AI 작업 상태, 진행 상황, 작업 기록 | 이어진 대화(없으면 마지막에 끝난 것), 기록 50건과 전체 건수 |
+| POST /worker/v1/agent-signals | (구현) 훅의 신호(연결, 활동, 입력 대기, 종료). 요청 번호 없음 | 지금 이어진 업무의 식별자(없으면 null), 진행 상황을 요청할 때인지 |
+| POST /worker/v1/active-work | (구현) 대화를 시작할 때 전달할 내 진행 중 업무 5건까지. 읽기지만 세션을 구분하는 값이 주소에 남지 않게 본문으로 받음 | 진행 상황, 이 대화가 하던 것인지, 다른 대화의 상태 |
+| POST /worker/v1/tasks/{task}/progress | (구현) 진행 상황 기록. 예상 버전은 0 | 방금 남긴 진행 상황 |
 | POST /worker/v1/hello | 지원 규약과 기능 교환 | 선택 버전, 허용 기능과 세대 |
 | GET /worker/v1/changes, GET /worker/v1/state | 변경 대기 또는 전체 상태 확인 | 상태 버전, 배정, 중지와 맥락 변경 |
 | POST /worker/v1/leases, POST /worker/v1/renewals | 실행권 획득 또는 갱신 | 실행권 참조, 유효 시간, 세대 |
 | POST /worker/v1/events | 순번이 있는 진행과 결과 기록 | 연속 저장한 마지막 순번 |
 | POST /worker/v1/terminations | 중지나 만료 후 종료 증빙 보고 | 독립 접수 여부, 재배정 가능 여부와 감사 참조 |
 | POST /worker/v1/uploads | 자료 등록 후 별도 이진 전송 | 업로드 대상 참조와 크기 제한 |
-| [MCP 업무 도구](08-Mandu-Worker-연동-설계서.md#31-제공할-기능) | (구현) 위의 워커 주소 업무 경로를 도구 스물다섯 개로 제공. 업무 연결, 맥락 검증과 검수 제출은 예정 | 도구별 입력은 도구의 스키마로, 응답은 서버의 응답 스키마와 도구의 스키마로 검사 |
+| [MCP 업무 도구](08-Mandu-Worker-연동-설계서.md#31-제공할-기능) | (구현) 위의 워커 주소 업무 경로를 도구 스물여섯 개로 제공. 업무 연결, 맥락 검증과 검수 제출은 예정 | 도구별 입력은 도구의 스키마로, 응답은 서버의 응답 스키마와 도구의 스키마로 검사 |
 
 - 변경 대기 만료 시 변경이 없으면 204로 응답. 나머지 성공 응답은 동작과 결과를 묶고 조회 목록은 커서로 분할
 - MCP 어댑터는 연결한 세션에서 대상을 확인하고 전송 전 요청 번호를 보존. 프로토콜 자체 오류와 업무 거부를 구분해 후자는 도구 오류 결과로 전달
@@ -246,6 +252,28 @@
 - **개수** — 결정함의 목록과 개수는 같은 함수(`mandu_private.decisions_of`)를 사용. 열린 요청만 담은 부분 색인으로 찾음
 - **결정 기록과 업무 삭제** — 업무를 삭제해도 등록한 결정 기록은 남고 결정 요청으로 가는 연결만 해제
 
+#### 4.2.8 작업 과정의 저장
+
+- **구현 결과** — 마이그레이션 028. 앱 계정에는 표 권한이 없고 함수로만 접근. 이을 수 있는지는 `mandu_private.agent_can_work` 한 곳에서 판단: 활성 프로젝트의 구성원이고, 책임자이고, 지금 단계가 작업 단계
+- **구간** — 활동은 행을 더하지 않고 고침. 남는 기록은 시작, 이어받음, 진행 상황, 종료뿐. 한 세션은 한 번에 업무 하나에만 이어지고 다른 업무에 쓰면 앞의 구간을 종료
+- **상태** — 작업 중, 입력 대기, 종료를 저장. 확인 필요는 작업 중인데 마지막 활동에서 30분이 지났는지로 조회할 때 계산
+- **신호의 순서** — 보낸 쪽의 시각으로 같은 세션의 신호끼리만 비교하고, 이미 반영한 것보다 뒤의 신호만 반영. 화면의 시각은 서버의 시각. 시각은 UTC 형식만 받음. 1분보다 앞선 시각은 줄여 시계가 빠른 서버의 다음 신호가 막히지 않게 함
+- **진행 상황** — 업무 이력(`task_changes`)에 넣지 않고 업무의 버전을 올리지 않음. 기록한 AI는 그 업무에서 작업한 것으로 세어(`agent_worked_on`) 책임자가 바뀐 뒤에도 그 업무의 리뷰를 통과시킬 수 없음
+- **한도** — 끝나지 않은 구간은 계정마다 50개, 구간과 진행 상황은 업무마다 200건. 넘으면 오래된 것부터 정리하되 진행 상황은 쓴 계정마다 가장 최근 것을 남겨 작업한 근거를 유지. 훅의 요청 수는 계정마다 1분 120건(`MANDU_WORKER_SIGNAL_RATE_LIMIT_PER_MINUTE`)이며 도구의 한도와 따로 셈
+- **잠금 순서** — 세션의 자문 잠금, 업무 행(여럿이면 번호 순서), 범위 행(AI 계정, 프로젝트, 구성원, 서버), 구간 행(번호 순서)의 순서. 다른 업무로 옮길 때는 떠나는 업무도 함께 잠가 두 대화가 서로의 업무로 옮겨도 교착이 생기지 않음
+- **겹친 종료** — 구간을 열기 전에 범위 행을 잠그고 다시 확인. 서버 끊기, 구성원 제외, 보관, 정지와 겹쳐도 열린 구간이 남지 않음. 이 일을 하는 함수와 구간을 끝내는 트리거는 업무를 잠그지 않음
+- **현황 조회** — 업무마다 끝나지 않은 구간과 마지막에 끝난 구간만 부분 색인으로 읽음. 업무 1,000건에 구간 200건씩인 시험 자료에서 1.9초가 24ms로 줄어듦(2026-12-27)
+
+*표 6. 세션과 업무의 연결이 끝나는 때*
+
+| 일어난 일 | 처리 |
+| --- | --- |
+| 대화가 끝남 | 종료. 같은 대화를 다시 열어 도구를 쓰면 이어받음. 10분 안이면 종료를 취소하고 새 기록을 남기지 않음 |
+| 같은 대화가 다른 업무에 쓰기 | 앞의 업무는 종료. 10분 안에 돌아오면 위와 같음 |
+| 리뷰로 넘김, 완료, 취소, 시작 취소, 책임자 변경 | 종료. 되돌아온 업무는 다시 쓰기를 해야 이어짐 |
+| 다른 대화가 같은 업무에 쓰기 | 입력 대기나 확인 필요인 앞의 구간은 종료하고 이어받음으로 기록. 작업 중인 앞의 구간은 남겨 겹친 것을 표시 |
+| 서버를 끊음, AI 계정 정지, 프로젝트에서 제외, 프로젝트 보관 | 종료 |
+
 ### 4.3 호환성과 크기 제한
 
 - 워커가 지원하는 주, 부 버전 목록과 기능을 보내면 서버가 공통 버전 중 가장 높은 버전을 선택. 서버 정책상 필수인 기능이 없으면 해당 배정을 거부
@@ -256,7 +284,7 @@
 
 ### 4.4 오류와 재시도
 
-*표 6. 웹, 워커, MCP 공통 오류 처리*
+*표 7. 웹, 워커, MCP 공통 오류 처리*
 
 | HTTP | 업무 오류 코드 | 호출자 행동 |
 | --- | --- | --- |
@@ -285,7 +313,7 @@
 - 스키마를 고치면 `npm run generate`로 타입과 동작 목록을 다시 만들어 함께 커밋. CI는 보관한 생성물이 스키마와 다르면 실패
 - 아래 권한, 동시성과 복구 조건은 서버 구현 후 실제 저장 결과와 함께 검증
 
-*표 7. 구현 단계의 필수 실패 시험*
+*표 8. 구현 단계의 필수 실패 시험*
 
 | 상황 | 통과 기준 |
 | --- | --- |

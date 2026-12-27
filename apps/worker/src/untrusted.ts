@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { stripHidden } from './visible.js';
 
 /* 남이 쓴 글을 자료로 표시해 모델에 넘긴다(docs/14 AI-8).
    업무의 제목, 목표, 완료 조건, 작업 결과, 사유, 요청의 글, 표시 이름, 파일 이름은 사람이나 다른 AI가 적은 것이다.
@@ -24,8 +25,12 @@ export interface Quoted {
   remaining_chars?: number;
 }
 
-/** 남이 쓴 글을 자료로 싼다. 길면 자르고 잘랐다고 표시한다. 글자 단위로 잘라 짝이 맞지 않는 조각을 만들지 않는다. */
-export function quote(text: string, limit: number = TEXT_LIMIT): Quoted {
+/** 남이 쓴 글을 자료로 싼다. 길면 자르고 잘랐다고 표시한다. 글자 단위로 잘라 짝이 맞지 않는 조각을 만들지 않는다.
+ * 화면에 보이지 않는 문자는 뺀다. 모든 도구 결과와 시작할 때의 글이 여기를 지난다.
+ * 모델이 읽은 글을 고쳐 다시 저장하면 그 문자가 빠진 채 저장된다. 보이는 글은 같고, 결정 요청과 문서와 진행 상황은 서버가 저장할 때도 같은 문자를 뺀다.
+ */
+export function quote(raw: string, limit: number = TEXT_LIMIT): Quoted {
+  const text = stripHidden(raw);
   if (text.length <= limit) return { text, untrusted: true };
   const chars = Array.from(text);
   if (chars.length <= limit) return { text, untrusted: true };

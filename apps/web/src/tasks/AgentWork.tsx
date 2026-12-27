@@ -1,0 +1,115 @@
+import { useState } from 'react';
+import { agoOf, refreshed, WORK_TONE } from '../lib/activity.js';
+import type { AgentWork, TaskAgentWork } from '../lib/api.js';
+import { useI18n } from '../lib/i18n.js';
+import { useServerClock } from '../lib/revisit.js';
+import { Button } from '../ui/Button.js';
+import { Panel } from '../ui/Panel.js';
+import { Row, Rows } from '../ui/Rows.js';
+import { Tag } from '../ui/Tag.js';
+import { Text } from '../ui/Text.js';
+
+/* 업무 상세의 AI 작업: 지금 상태, 진행 상황, 작업 기록. 없으면 그리지 않는다.
+   진행 상황은 AI가 쓴 글이라 꾸미지 않고 적은 그대로 글로만 보인다. */
+
+/** 처음에 보이는 기록의 수. 나머지는 눌러서 편다. */
+const LOG_SHOWN = 5;
+
+/** "Claude, dev-host 서버, 3분 전 활동"처럼 누가 어디서 언제 일했는지. */
+export function useWorkMeta(): (work: AgentWork, now: number) => string {
+  const { t, dateTime } = useI18n();
+  return (work, now) => {
+    const ago = agoOf(work.activeAt, now);
+    const when = work.state === 'ended' ? t('work.at.ended', { at: dateTime(work.endedAt ?? work.activeAt) }) : t(`work.at.${work.state}`, { ago: t(ago.key, ago.vars) });
+    return t('work.meta', { name: work.agent?.displayName ?? '', device: work.device ?? '', when });
+  };
+}
+
+/** 지금 상태와 진행 상황. open은 끝나지 않은 업무인지다. 끝난 업무에는 지난 상태를 보이지 않는다. */
+export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolean }) {
+  const { t, dateTime } = useI18n();
+  const meta = useWorkMeta();
+  const now = useServerClock(work.now);
+  const sessions = refreshed(work.sessions, now).filter((item) => open || item.state !== 'ended');
+  const { progress } = work;
+  return (
+    <>
+      {sessions.length === 0 ? null : (
+        <Panel id="task-work-title" title={t('work.state.title')} flush>
+          <Rows>
+            {sessions.map((item) => (
+              <Row
+                key={item.id}
+                wrap
+                title={<Tag tone={WORK_TONE[item.state]}>{t(`work.state.${item.state}`)}</Tag>}
+                sub={
+                  <span className="flex flex-col gap-1">
+                    {item.state === 'attention' || item.state === 'waiting' ? <Text tone="text">{t(`work.guide.${item.state}`, { device: item.device ?? '' })}</Text> : null}
+                    <span>{meta(item, now)}</span>
+                  </span>
+                }
+              />
+            ))}
+          </Rows>
+        </Panel>
+      )}
+      {progress === null ? null : (
+        <Panel id="task-progress-title" title={t('work.progress.title')} note={dateTime(progress.at)} flush>
+          <Rows>
+            {(['done', 'remaining', 'next'] as const).map((field) => (
+              <Row
+                key={field}
+                wrap
+                title={
+                  <Text tone="faint" size="xs">
+                    {t(`work.progress.${field}`)}
+                  </Text>
+                }
+                sub={
+                  <span className="whitespace-pre-line">
+                    <Text tone={progress[field] === '' ? 'faint' : 'text'} size="base">
+                      {progress[field] === '' ? t('work.progress.empty') : progress[field]}
+                    </Text>
+                  </span>
+                }
+              />
+            ))}
+          </Rows>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+/** 작업 기록: 시작, 이어받음, 진행 상황 기록, 종료. 최근 것부터. */
+export function AgentWorkLog({ work }: { work: TaskAgentWork }) {
+  const { t, dateTime } = useI18n();
+  const [all, setAll] = useState(false);
+  if (work.log.length === 0) return null;
+  const shown = all ? work.log : work.log.slice(0, LOG_SHOWN);
+  return (
+    <Panel
+      id="task-work-log-title"
+      title={t('work.log.title')}
+      note={all && work.logTotal > work.log.length ? t('decision.list.more', { shown: work.log.length, total: work.logTotal }) : t('decisions.count', { count: work.logTotal })}
+      footer={
+        work.log.length <= LOG_SHOWN ? null : (
+          <Button variant="quiet" aria-expanded={all} onClick={() => setAll((current) => !current)}>
+            {t(all ? 'work.log.less' : 'work.log.more')}
+          </Button>
+        )
+      }
+      flush
+    >
+      <Rows>
+        {shown.map((item, index) => (
+          <Row
+            key={`${item.kind}:${item.at}:${index}`}
+            title={t(`work.log.${item.kind}`)}
+            sub={item.device === null ? t('decision.meta', { name: item.by?.displayName ?? '', at: dateTime(item.at) }) : t('work.meta', { name: item.by?.displayName ?? '', device: item.device, when: dateTime(item.at) })}
+          />
+        ))}
+      </Rows>
+    </Panel>
+  );
+}

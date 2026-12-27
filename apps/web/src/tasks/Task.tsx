@@ -2,11 +2,13 @@ import { ChevronLeft, Ellipsis } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
+import { WORK_REFRESH_MS } from '../lib/activity.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
-import { useLoad } from '../lib/load.js';
+import { useKeptLoad, useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
+import { useRevisit } from '../lib/revisit.js';
 import { navigate, onLinkClick } from '../lib/router.js';
 import { ActionBar } from '../ui/ActionBar.js';
 import { Who } from '../ui/Avatar.js';
@@ -30,6 +32,7 @@ import { type TabItem, Tabs } from '../ui/Tabs.js';
 import { Tag, type TagTone } from '../ui/Tag.js';
 import { Text } from '../ui/Text.js';
 import { TextLink } from '../ui/TextLink.js';
+import { AgentWorkLog, AgentWorkNow } from './AgentWork.js';
 import { AgentDecisions, TaskDecisions } from './Decisions.js';
 import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
@@ -104,7 +107,13 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const narrow = useNarrow();
   // 좁은 화면에서 세부 정보와 덜 쓰는 동작을 담은 창이 떠 있는지.
   const [more, setMore] = useState(false);
-  const { result, reload } = useLoad(() => api.task(taskId), taskId);
+  const { result, reload: reloadTask } = useLoad(() => api.task(taskId), taskId);
+  // AI의 작업 상태는 업무와 따로 읽는다. 탭을 다시 볼 때와 보이는 동안 5분마다 이것만 다시 읽어 적던 글을 건드리지 않고, 읽지 못해도 업무는 그대로 보인다.
+  const { data: work, reload: reloadWork } = useKeptLoad(() => api.taskAgentWork(taskId), taskId);
+  useRevisit(() => void reloadWork(), WORK_REFRESH_MS);
+  const reload = async () => {
+    await Promise.all([reloadTask(), reloadWork()]);
+  };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [reasonFor, setReasonFor] = useState<'cancel' | 'reopen' | 'hold' | null>(null);
@@ -294,13 +303,16 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const statusTag = <Tag tone={STATUS_TONE[task.status] ?? 'neutral'}>{t(`status.${task.status}` as MessageKey)}</Tag>;
   const currentStep = open && task.stepPosition !== null ? (task.steps[task.stepPosition - 1] ?? null) : null;
 
-  // 결정 사항은 읽는 글보다 먼저 둔다. 답을 기다리는 것이 있으면 내용을 읽기 전에 보인다.
+  // 결정 사항과 AI의 작업 상태는 읽는 글보다 먼저 둔다. 답을 기다리거나 확인할 것이 있으면 내용을 읽기 전에 보인다.
   const decisionPanels = (
     <>
       <TaskDecisions decisions={task.decisions} total={task.decisionTotal} />
+      {work === null ? null : <AgentWorkNow work={work} open={open} />}
       <AgentDecisions items={task.agentDecisions} />
     </>
   );
+  // 기록은 길어질 수 있어 내용 아래에 둔다.
+  const workLog = work === null ? null : <AgentWorkLog key={task.id} work={work} />;
   const detailPanel = (
     <form id={formId} onSubmit={(event) => void save(event)} noValidate>
       <Panel
@@ -672,6 +684,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
           <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
             {decisionPanels}
             {detailPanel}
+            {workLog}
           </div>
           <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
             {resultPanel}
@@ -722,6 +735,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
               {decisionPanels}
               {detailPanel}
+              {workLog}
             </div>
 
             <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>

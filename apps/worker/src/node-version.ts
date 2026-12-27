@@ -13,6 +13,8 @@ export function nodeTooOld(version: string): boolean {
 }
 
 if (nodeTooOld(process.versions.node)) {
+  // 훅은 도구를 쓸 때마다 불린다. 안내를 되풀이하거나 실패로 끝나 사용자의 작업을 방해하지 않는다.
+  if (process.argv[2] === 'hook') process.exit(0);
   process.stderr.write(`mandu: Node ${MIN_NODE.join('.')} 이상이 필요합니다. 지금은 ${process.versions.node}입니다. Node를 올린 뒤 다시 실행해 주세요.\n`);
   process.exit(1);
 }

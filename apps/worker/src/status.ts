@@ -5,6 +5,7 @@ import * as z from 'zod/v4';
 import { createClient, type ManduClient } from './client.js';
 import { type Config, ConfigError, defaultTokenFile, parseOrigin } from './config.js';
 import { plain, scriptPath, shellQuote } from './enroll.js';
+import { hooksInstallCommand, hooksState, missingPrograms } from './hooks.js';
 import { BUNDLED, CLIENT_VERSION } from './version.js';
 
 /* `mandu status`: 이 서버가 어느 AI 팀원 계정에 어떤 이름으로 붙어 있는지와 토큰이 언제 끝나는지를 보여 준다.
@@ -74,8 +75,16 @@ export async function compareWithServer(origin: string, file: string, send: type
 export async function runStatus(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): Promise<void> {
   const config = parseStatusArgs(args, env);
   for (const line of await statusLines(config, createClient(config))) print(line);
-  if (!BUNDLED) return;
   const script = scriptPath();
+  const hooks = await hooksState(config);
+  if (hooks === 'installed') print('작업 과정 기록(훅): 설치됨');
+  else if (hooks === 'unreadable') print('작업 과정 기록(훅): 확인하지 못했습니다. Claude Code의 설정 파일을 읽을 수 없거나 JSON이 깨져 있습니다.');
+  else print(`작업 과정 기록(훅): ${hooks === 'none' ? '설치되지 않음' : '일부만 있거나 다른 주소를 가리킴'}. 설치: ${hooksInstallCommand(config, process.execPath, script)}`);
+  if (hooks !== 'unreadable') {
+    const missing = await missingPrograms();
+    if (missing.length > 0) print(`작업 과정 기록(훅): 훅이 부르는 파일이 없어 기록되지 않습니다(${missing.map(plain).join(', ')}). 다시 설치: ${hooksInstallCommand(config, process.execPath, script)}`);
+  }
+  if (!BUNDLED) return;
   const compared = await compareWithServer(config.origin, script);
   if (compared === 'same') print('명령 파일: Mandu 서버의 것과 같습니다.');
   else if (compared === 'different') print(`명령 파일: Mandu 서버의 것과 다릅니다. 다시 받으세요: curl -fsS ${shellQuote(`${config.origin}/cli/mandu.mjs`)} -o ${shellQuote(script)}`);
