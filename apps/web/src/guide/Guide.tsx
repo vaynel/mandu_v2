@@ -169,7 +169,7 @@ export function Guide() {
         </p>
       </header>
 
-      <Section id="guide-color" title="색" note="색은 쓰임으로 이름 붙인다. 같은 뜻에는 같은 색 하나만 쓴다. 모두 열여덟 가지다.">
+      <Section id="guide-color" title="색" note="색은 쓰임으로 이름 붙인다. 같은 뜻에는 같은 색 하나만 쓴다. 모두 열아홉 가지다.">
         <Colors />
       </Section>
 

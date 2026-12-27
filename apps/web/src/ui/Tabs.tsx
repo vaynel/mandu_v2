@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { cx, focusClass } from './cx.js';
 
 export interface TabItem<K extends string> {
@@ -10,8 +10,8 @@ export interface TabItem<K extends string> {
   alert?: boolean;
 }
 
-/** 한 화면의 내용을 나눠 보는 탭. 좌우 화살표로 옮긴다. 탭의 내용은 id가 `${id}-${key}-panel`인 곳에 둔다. 탭이 많아 옆으로 밀리면 고른 탭이 보이는 자리로 민다. */
-export function Tabs<K extends string>({ id, label, items, active, onChange }: { id: string; label: string; items: Array<TabItem<K>>; active: K; onChange(key: K): void }) {
+/** 한 화면의 내용을 나눠 보는 탭. 좌우 화살표로 옮긴다. 탭의 내용은 id가 `${id}-${key}-panel`인 곳에 둔다. 탭이 많아 옆으로 밀리면 고른 탭이 보이는 자리로 민다. action은 줄의 오른쪽 끝에 두는 단추나 링크(모두 보기)다. */
+export function Tabs<K extends string>({ id, label, items, active, action, onChange }: { id: string; label: string; items: Array<TabItem<K>>; active: K; action?: ReactNode; onChange(key: K): void }) {
   const list = useRef<HTMLDivElement>(null);
   // 처음 그릴 때와 고른 탭이 바뀔 때, 고른 탭이 옆으로 미는 영역 밖에 걸쳐 있으면 안으로 옮긴다. 화면 전체는 움직이지 않는다.
   useEffect(() => {
@@ -22,8 +22,8 @@ export function Tabs<K extends string>({ id, label, items, active, onChange }: {
     if (inner.left < outer.left) box.scrollLeft += inner.left - outer.left;
     else if (inner.right > outer.right) box.scrollLeft += inner.right - outer.right;
   }, [active, items.length]);
-  return (
-    <div ref={list} className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={label}>
+  const tabs = (
+    <div ref={list} className={cx('flex gap-1 overflow-x-auto', action === undefined ? 'border-b border-line' : 'min-w-0 flex-1')} role="tablist" aria-label={label}>
       {items.map((item) => {
         const selected = item.key === active;
         return (
@@ -53,6 +53,13 @@ export function Tabs<K extends string>({ id, label, items, active, onChange }: {
           </button>
         );
       })}
+    </div>
+  );
+  if (action === undefined) return tabs;
+  return (
+    <div className="flex items-center gap-2 border-b border-line">
+      {tabs}
+      {action}
     </div>
   );
 }

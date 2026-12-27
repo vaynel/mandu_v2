@@ -17,6 +17,7 @@ import { forbidden, HttpError, invalidRequest, rateLimited, versionConflict } fr
 import { registerDecisionRequestRoutes } from './decisions/requests.js';
 import { registerDecisionRoutes } from './decisions/routes.js';
 import { registerDocumentRoutes } from './documents/routes.js';
+import { registerDashboardRoutes } from './projects/dashboard.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
@@ -243,6 +244,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDecisionRequestRoutes(app, deps);
   registerDocumentRoutes(app, deps);
   registerActivityRoutes(app, deps);
+  registerDashboardRoutes(app, deps);
   registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
   await registerEnrollmentRoute(app, deps);

@@ -115,14 +115,17 @@ for (const size of [PHONE, DESK]) {
 
     const { context, page, errors } = await open(browser, lead, size);
     await page.goto(`/projects/${project.publicId}/dashboard`);
-    const board = page.getByRole('region', { name: 'AI 작업 현황' });
+    const board = page.getByRole('region', { name: 'AI 작업', exact: true });
+    // 세 건까지 보이고 나머지는 편다. 서버와 AI의 이름은 업무 상세에 있다.
+    await expect(board.getByRole('listitem')).toHaveCount(3);
+    await board.getByRole('button', { name: '1건 더 보기' }).click();
     await expect(board.getByRole('listitem')).toHaveCount(4);
     const rows = await board.getByRole('listitem').allInnerTexts();
-    expect(rows.map((row) => row.split('\n').filter((line) => line !== '').slice(0, 4))).toEqual([
-      ['확인 필요', 'GitHub 연동', '남은 작업: 변경 내용 비교 화면, 전체 시험', 'Claude, dev3 서버의 Claude Code, 2시간 전부터 활동 없음'],
-      ['작업 중', 'AI 작업 과정 자동 기록', '다음 작업: 화면 구현', 'Claude, dev-host 서버의 Claude Code, 3분 전 활동'],
-      ['입력 대기', '알림 보내기', '진행 상황 기록 없음', 'Claude, dev-host 서버의 Claude Code, 12분 전 응답'],
-      ['종료', 'Wiki 문서 등록', '남은 작업 없음', expect.stringMatching(/^Claude, dev-host 서버의 Claude Code, \d+월 \d+일 .* 종료$/)],
+    expect(rows.map((row) => row.split('\n').filter((line) => line !== ''))).toEqual([
+      ['GitHub 연동', '2시간 전', '확인 필요, 남음: 변경 내용 비교 화면, 전체 시험', 'Claude Code'],
+      ['AI 작업 과정 자동 기록', '3분 전', '작업 중, 다음: 화면 구현', 'Claude Code'],
+      ['알림 보내기', '12분 전', '입력 대기, 진행 상황 기록 없음', 'Claude Code'],
+      ['Wiki 문서 등록', '방금', '종료, 남은 작업 없음', 'Claude Code'],
     ]);
     await fits(page);
     await shots(page, 'dashboard');
@@ -178,16 +181,16 @@ test('켜 둔 화면은 1분마다 지난 시간을 다시 계산해 확인 필�
   // 보는 쪽의 시계가 두 시간 어긋나 있어도 서버의 시각으로 계산한다.
   await page.clock.install({ time: Date.now() + 2 * 3_600_000 });
   await page.goto(`/projects/${project.publicId}/dashboard`);
-  const row = page.getByRole('region', { name: 'AI 작업 현황' }).getByRole('listitem');
+  const row = page.getByRole('region', { name: 'AI 작업', exact: true }).getByRole('listitem');
   await expect(row).toContainText('작업 중');
-  await expect(row).toContainText('28분 전 활동');
+  await expect(row).toContainText('28분 전');
   await page.clock.runFor(3 * 60_000);
   await expect(row).toContainText('확인 필요');
-  await expect(row).toContainText('31분 전부터 활동 없음');
+  await expect(row).toContainText('31분 전');
   expect(reads).toBe(1);
   await task.signal('activity');
   await page.clock.runFor(2 * 60_000 + 1000);
-  await expect(row).toContainText('방금 활동');
+  await expect(row).toContainText('방금');
   expect(reads).toBe(2);
   expect(errors).toEqual([]);
   await context.close();
@@ -213,13 +216,14 @@ test('칸반 카드에는 확인이 필요한 것만 표시하고, 영어로도 
   await page.goto(`/projects/${project.publicId}/dashboard`);
   const board = page.getByRole('region', { name: 'AI work' });
   await expect(board).toContainText('Needs a check');
-  await expect(board).toContainText('Claude, Claude Code on server dev-host, last active 31 min ago');
+  await expect(board).toContainText('31 min ago');
   await fits(page);
   await shots(page, 'dashboard-en');
 
   const empty = await addProject(owner, `빈 프로젝트 ${randomUUID().slice(0, 8)}`, lead.id);
   await page.goto(`/projects/${empty.publicId}/dashboard`);
-  await expect(page.getByRole('region', { name: 'AI work' })).toContainText('No AI work in progress');
+  await expect(page.getByRole('main')).toContainText('Nothing is waiting on you');
+  await expect(page.getByRole('region', { name: 'AI work' })).toHaveCount(0);
   const plain = (await (await context.request.post(`/api/v1/projects/${empty.publicId}/tasks`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: 0 }, params: { title: 'Plain' } } })).json()).task as { id: string };
   await page.goto(`/projects/${empty.publicId}/tasks/${plain.id}`);
   await expect(page.getByRole('heading', { name: 'Plain' })).toBeVisible();
@@ -242,14 +246,15 @@ for (const size of [PHONE, DESK]) {
     await age(old.id, 180);
     const { context, page, errors } = await open(browser, lead, size);
     await page.goto(`/projects/${project.publicId}/dashboard`);
-    const row = (title: string) => page.getByRole('region', { name: 'AI 작업 현황' }).getByRole('listitem').filter({ hasText: title });
-    await expect(row('화면 구현')).toContainText('Claude, dev-host 서버의 Claude Code, 방금 활동');
-    await expect(row('검색 속도 개선')).toContainText('Codex, dev-host 서버의 Codex, 45분 전 응답');
+    const row = (title: string) => page.getByRole('region', { name: 'AI 작업', exact: true }).getByRole('listitem').filter({ hasText: title });
+    await page.getByRole('button', { name: '1건 더 보기' }).click();
+    await expect(row('화면 구현')).toContainText('Claude Code');
+    await expect(row('검색 속도 개선')).toContainText(/45분 전.*Codex/s);
     await expect(row('검색 속도 개선')).not.toContainText('알 수 없음');
-    await expect(row('안내 문구 정리')).toContainText('Antigravity, dev-host 서버의 Antigravity, 방금 응답');
+    await expect(row('안내 문구 정리')).toContainText(/방금.*Antigravity/s);
     await expect(row('안내 문구 정리')).not.toContainText('알 수 없음');
     await expect(row('아이콘 교체')).toContainText('입력 대기');
-    await expect(row('아이콘 교체')).toContainText('3시간 전 응답, 종료 여부 알 수 없음');
+    await expect(row('아이콘 교체')).toContainText(/3시간 전.*종료 여부 알 수 없음/s);
     await fits(page);
     await shots(page, 'dashboard-tools');
     await row('아이콘 교체').getByRole('link').click();

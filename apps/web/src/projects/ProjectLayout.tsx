@@ -10,11 +10,14 @@ import { Page } from '../ui/Page.js';
 export function ProjectScope({
   projectId,
   narrow = false,
+  tight = false,
   children,
 }: {
   projectId: string;
   /** 설정처럼 입력 위주인 화면은 폭을 좁힌다. */
   narrow?: boolean;
+  /** 한눈에 보는 요약 화면은 아래쪽 여백을 줄인다. */
+  tight?: boolean;
   children(project: ProjectDetail, reload: () => Promise<void>): ReactNode;
 }) {
   const { t } = useI18n();
@@ -22,14 +25,14 @@ export function ProjectScope({
 
   if (result.state !== 'ready') {
     return (
-      <Page form={narrow}>
+      <Page form={narrow} tight={tight}>
         <LoadState result={result} retry={() => void reload()} />
       </Page>
     );
   }
   const project = result.data;
   return (
-    <Page form={narrow}>
+    <Page form={narrow} tight={tight}>
       {project.state === 'archived' ? <Note>{t('project.archived.note')}</Note> : null}
       {children(project, reload)}
     </Page>
