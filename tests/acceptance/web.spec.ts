@@ -273,13 +273,17 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await expect(current).toHaveCount(1);
   await expect(current.getByRole('link')).toHaveText(['대시보드', '업무', '팀', 'Wiki', '설정']);
 
+  // 대시보드에는 AI 작업 현황이 있다.
+  await menu.getByRole('link', { name: '대시보드' }).click();
+  await expect(page.getByRole('heading', { name: '대시보드', level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI 작업 현황' })).toContainText('진행 중인 AI 작업이 없습니다');
+  await expect(menu.getByRole('link', { name: '대시보드' })).toHaveAttribute('aria-current', 'page');
+
   // 아직 만들지 않은 화면은 무엇이 들어올 자리인지와 준비 중임을 알린다.
-  for (const item of ['대시보드', '팀']) {
-    await menu.getByRole('link', { name: item }).click();
-    await expect(page.getByRole('heading', { name: item, level: 1 })).toBeVisible();
-    await expect(page.getByText('이 화면은 아직 만들고 있습니다')).toBeVisible();
-    await expect(menu.getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page');
-  }
+  await menu.getByRole('link', { name: '팀' }).click();
+  await expect(page.getByRole('heading', { name: '팀', level: 1 })).toBeVisible();
+  await expect(page.getByText('이 화면은 아직 만들고 있습니다')).toBeVisible();
+  await expect(menu.getByRole('link', { name: '팀' })).toHaveAttribute('aria-current', 'page');
 
   // Wiki에는 문서의 종류마다 묶음이 있다.
   await menu.getByRole('link', { name: 'Wiki' }).click();
