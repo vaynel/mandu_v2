@@ -32,6 +32,16 @@ export function agoOf(iso: string, now: number): { key: MessageKey; vars: Vars }
   return { key: 'ago.days', vars: { count: Math.floor(minutes / 60 / 24) } };
 }
 
+/** AI 도구의 이름. 서버가 새 도구를 먼저 알게 되면 받은 이름을 그대로 보인다. */
+const TOOL_LABEL: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const toolLabel = (tool: string): string => TOOL_LABEL[tool] ?? tool;
+
+/** 대화를 닫아도 알려 주지 않는 도구. */
+const NO_END: ReadonlySet<string> = new Set(['antigravity']);
+/** 입력 대기로 남아 있지만 대화가 이미 닫혔을 수 있는지. 종료를 알리지 않는 도구가 30분 넘게 조용할 때다. */
+export const endUnknown = (work: Pick<AgentWork, 'state' | 'activeAt' | 'tool'>, now: number): boolean =>
+  work.state === 'waiting' && NO_END.has(work.tool) && now - new Date(work.activeAt).getTime() >= IDLE_MS;
+
 const LINE_LENGTH = 120;
 /** 목록의 한 줄에 놓을 글. 줄바꿈을 없애고 길면 줄인다. 전체는 업무 상세에서 읽는다. */
 export function oneLine(text: string): string {

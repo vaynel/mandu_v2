@@ -392,6 +392,7 @@ export interface AgentWork {
   id: string;
   agent: Person | null;
   device: string | null;
+  /** AI 도구의 종류(claude-code, codex, antigravity). */
   tool: string;
   state: AgentWorkState;
   startedAt: string;
@@ -422,7 +423,7 @@ export interface TaskAgentWork {
   sessions: AgentWork[];
   progress: Progress | null;
   /** 최근 것부터 50건까지. */
-  log: Array<{ kind: 'started' | 'resumed' | 'progress' | 'ended'; at: string; by: Person | null; device: string | null }>;
+  log: Array<{ kind: 'started' | 'resumed' | 'progress' | 'ended'; at: string; by: Person | null; device: string | null; /** 진행 상황에는 도구가 없다. */ tool: string | null }>;
   logTotal: number;
 }
 

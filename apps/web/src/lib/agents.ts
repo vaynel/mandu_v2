@@ -5,6 +5,17 @@ import type { IssuedEnrollment, MyAgent } from './api.js';
 /** 묶은 mandu 명령을 받아 두는 자리. 설계와 docs/08의 설치 안내와 같은 경로다. */
 const CLI_PATH = '~/.local/share/mandu/mandu.mjs';
 
+/** AI 팀원을 쓸 AI 도구. id는 `mandu`의 --tool에 주는 값이다(apps/worker/src/ai-tools.ts와 같다). */
+export const AI_TOOLS = [
+  { id: 'claude', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'antigravity', label: 'Antigravity' },
+] as const;
+export type AiTool = (typeof AI_TOOLS)[number]['id'];
+export const aiToolLabel = (tool: AiTool): string => AI_TOOLS.find((item) => item.id === tool)!.label;
+/** 처음에 골라 둘 도구. AI 팀원의 이름에 도구 이름이 들어 있으면 그것이다. */
+export const suggestTool = (agentName: string): AiTool => AI_TOOLS.find((item) => agentName.toLowerCase().includes(item.id))?.id ?? 'claude';
+
 /** 셸에 붙여 넣을 값. 안전한 글자뿐이면 그대로, 아니면 작은따옴표로 감싼다(apps/worker의 shellQuote와 같은 규칙). */
 const shellQuote = (value: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
 
@@ -13,9 +24,9 @@ const shellQuote = (value: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(v
  * 등록 코드는 넣지 않는다. 명령이 물을 때 따로 붙여 넣는다(프로세스 목록과 셸 기록에 남지 않게).
  * replace는 이미 붙어 있던 서버를 다시 붙일 때다. 그 자리의 토큰 파일을 바꾸게 한다.
  */
-export function enrollCommand(origin: string, replace: boolean): string {
+export function enrollCommand(origin: string, replace: boolean, tool: AiTool = 'claude'): string {
   const url = shellQuote(origin);
-  return `mkdir -p ~/.local/share/mandu && curl -fsS ${shellQuote(`${origin}/cli/mandu.mjs`)} -o ${CLI_PATH} && node ${CLI_PATH} enroll --url ${url}${replace ? ' --replace' : ''}`;
+  return `mkdir -p ~/.local/share/mandu && curl -fsS ${shellQuote(`${origin}/cli/mandu.mjs`)} -o ${CLI_PATH} && node ${CLI_PATH} enroll --url ${url}${tool === 'claude' ? '' : ` --tool ${tool}`}${replace ? ' --replace' : ''}`;
 }
 
 /** waiting: 아직 쓰지 않음. attached: 이 코드로 서버가 붙음. gone: 쓰이지 않고 끝났거나 취소됨. */

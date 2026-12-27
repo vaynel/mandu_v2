@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agoOf, oneLine, progressLine, refreshed, stateAt } from '../src/lib/activity.js';
+import { agoOf, endUnknown, oneLine, progressLine, refreshed, stateAt, toolLabel } from '../src/lib/activity.js';
 import type { AgentWork, Progress } from '../src/lib/api.js';
 
 /* AI 작업의 상태를 화면의 말로 바꾸는 규칙. */
@@ -28,6 +28,12 @@ describe('AI 작업의 말', () => {
     const work = (id: string, state: AgentWork['state'], minutes: number) => ({ id, state, activeAt: new Date(NOW - minutes * 60_000).toISOString() }) as AgentWork;
     expect([work('a', 'working', 29), work('a', 'working', 30), work('a', 'waiting', 600), work('a', 'ended', 600)].map((item) => stateAt(item, NOW))).toEqual(['working', 'attention', 'waiting', 'ended']);
     expect(refreshed([work('new', 'working', 1), work('old', 'working', 31), work('wait', 'waiting', 40)], NOW).map((item) => item.id)).toEqual(['old', 'new', 'wait']);
+  });
+
+  it('도구의 이름을 보이고, 종료를 알리지 않는 도구의 오래된 입력 대기만 종료 여부를 알 수 없다고 한다', () => {
+    expect(['claude-code', 'codex', 'antigravity', 'new-tool'].map(toolLabel)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'new-tool']);
+    const work = (tool: string, state: AgentWork['state'], minutes: number) => endUnknown({ tool, state, activeAt: new Date(NOW - minutes * 60_000).toISOString() }, NOW);
+    expect([work('antigravity', 'waiting', 30), work('antigravity', 'waiting', 29), work('antigravity', 'ended', 60), work('codex', 'waiting', 600), work('claude-code', 'waiting', 600)]).toEqual([true, false, false, false, false]);
   });
 
   it('여러 줄의 긴 글을 한 줄로 줄인다', () => {

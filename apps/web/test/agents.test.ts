@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enrollCommand, enrollmentProgress } from '../src/lib/agents.js';
+import { enrollCommand, enrollmentProgress, suggestTool } from '../src/lib/agents.js';
 import type { AgentDevice, MyAgent } from '../src/lib/api.js';
 
 const device = (over: Partial<AgentDevice>): AgentDevice => ({
@@ -28,6 +28,11 @@ describe('붙여 넣을 명령', () => {
 
   it('다시 붙일 때는 있는 토큰 파일을 바꾸도록 --replace를 붙인다', () => {
     expect(enrollCommand('http://127.0.0.1:3711', true)).toMatch(/ enroll --url http:\/\/127\.0\.0\.1:3711 --replace$/);
+  });
+
+  it('Codex와 Antigravity는 --tool을 붙이고, AI 팀원의 이름으로 처음에 골라 둘 도구를 정한다', () => {
+    expect(enrollCommand('https://mandu.example', true, 'codex')).toMatch(/ enroll --url https:\/\/mandu\.example --tool codex --replace$/);
+    expect(['Codex', '내 antigravity', 'Claude', '도우미'].map(suggestTool)).toEqual(['codex', 'antigravity', 'claude', 'claude']);
   });
 
   it('셸이 따로 읽는 글자가 든 주소는 작은따옴표로 감싼다', () => {
