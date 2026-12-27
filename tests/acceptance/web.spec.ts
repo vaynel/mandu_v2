@@ -2238,7 +2238,7 @@ test('내 설정의 내 AI 팀원에서 서버를 붙이고, 다시 붙이고, �
   await dialog.getByRole('button', { name: '코드 만들기' }).click();
   await expect(dialog.getByRole('heading', { name: 'dev3 서버에 붙여 넣기' })).toBeVisible();
   const again = (await dialog.locator('code').nth(0).textContent())!;
-  expect(again).toBe(`${command} --replace`);
+  expect(again).toBe(`${command} --replace --account ${ai.user.publicId}`);
   const second = await runPasted(again, home, (await dialog.locator('code').nth(1).textContent())!);
   expect(second.code, second.stderr).toBe(0);
   const secondToken = readFileSync(tokenFile, 'utf8').trim();

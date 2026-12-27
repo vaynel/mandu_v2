@@ -255,9 +255,10 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
   const toolId = useId();
   const { agent, device } = target;
   const [name, setName] = useState('');
-  const [tool, setTool] = useState<AiTool>(() => suggestTool(agent.displayName));
+  const [tool, setTool] = useState<AiTool | null>(() => suggestTool(agent.displayName));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toolMissing, setToolMissing] = useState(false);
   // 코드의 원문은 여기에만 있다. 다른 단계로 넘어가거나 창이 닫히면 이 상태와 함께 사라진다.
   const [step, setStep] = useState<Step>({ at: 'ask' });
   const issued = step.at === 'code' ? step.issued : null;
@@ -289,6 +290,10 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
     const trimmed = name.trim();
     if (device === null && trimmed === '') {
       setError(t('reason.agent.device_name'));
+      return;
+    }
+    if (tool === null) {
+      setToolMissing(true);
       return;
     }
     setBusy(true);
@@ -333,7 +338,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
         <Note tone="ok" live>
           {t('agents.attached.body', { name: step.name, agent: agent.displayName })}
         </Note>
-        <p>{t('agents.attached.next', { tool: aiToolLabel(tool) })}</p>
+        <p>{t('agents.attached.next', { tool: aiToolLabel(tool ?? 'claude') })}</p>
       </Dialog>
     );
   }
@@ -347,7 +352,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
   }
 
   if (step.at === 'code') {
-    const command = enrollCommand(window.location.origin, device !== null, tool);
+    const command = enrollCommand(window.location.origin, device === null ? null : agent.id, tool ?? 'claude');
     return (
       <Dialog
         open
@@ -380,7 +385,7 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
           </span>
         </Field>
         <Text tone="faint" size="xs" block>
-          {t('agents.step.after', { tool: aiToolLabel(tool) })}
+          {t('agents.step.after', { tool: aiToolLabel(tool ?? 'claude') })}
         </Text>
       </Dialog>
     );
@@ -411,8 +416,13 @@ function AttachDialog({ target, onClose }: { target: AttachTarget; onClose(attac
         ) : error === null ? null : (
           <Note tone="stop">{error}</Note>
         )}
-        <Field label={t('agents.tool')} htmlFor={toolId} hint={t(device === null ? 'agents.tool.hint' : 'agents.tool.hint.reattach')}>
-          <Select id={toolId} name="ai-tool" value={tool} onChange={(event) => setTool(event.target.value as AiTool)}>
+        <Field label={t('agents.tool')} htmlFor={toolId} hint={t(device === null ? 'agents.tool.hint' : 'agents.tool.hint.reattach')} error={toolMissing ? t('agents.tool.required') : null}>
+          <Select id={toolId} name="ai-tool" value={tool ?? ''} aria-invalid={toolMissing} onChange={(event) => (setTool(event.target.value as AiTool), setToolMissing(false))}>
+            {tool === null ? (
+              <option value="" disabled>
+                {t('agents.tool.choose')}
+              </option>
+            ) : null}
             {AI_TOOLS.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
