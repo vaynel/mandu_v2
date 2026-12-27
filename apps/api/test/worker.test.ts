@@ -31,6 +31,8 @@ const account = { id: AGENT_PUBLIC_ID, displayName: '시험 AI', kind: 'agent', 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const createBody = { update: { operationId: OPERATION, expectedVersion: 0 }, params: { title: '새 업무' } };
 
+const SIGNAL = { session: Buffer.alloc(32, 7).toString('base64url'), tool: 'claude-code', signal: 'activity', at: '2026-12-27T03:00:00.000Z' };
+
 const apps: Array<Awaited<ReturnType<typeof buildApp>>> = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((instance) => instance.close()));
@@ -210,12 +212,60 @@ describe('워커 주소의 요청 수 제한', () => {
     expect((await instance.inject(me(token, '10.0.0.1'))).statusCode).toBe(200);
   });
 
+  it('훅의 신호는 도구와 따로 센다. 신호가 한도에 닿아도 도구의 쓰기가 되고, 도구가 한도에 닿아도 신호가 된다', async () => {
+    const db = fakePool((text) => {
+      if (text.includes('mandu.agent_signal')) return [{ result: { linked: true, progressDue: false } }];
+      if (text.includes('mandu.create_task')) throw dbError('MD403', 'Not found or not allowed');
+      return undefined;
+    });
+    const instance = await app({ MANDU_WORKER_RATE_LIMIT_PER_MINUTE: '2', MANDU_WORKER_WRITE_RATE_LIMIT_PER_MINUTE: '2', MANDU_WORKER_SIGNAL_RATE_LIMIT_PER_MINUTE: '3' }, db);
+    const token = newAgentToken();
+    const post = async (url: string, payload: object) => (await instance.inject({ method: 'POST', url, headers: { ...bearer(token), 'content-type': 'application/json' }, payload })).statusCode;
+    const signal = () => post('/worker/v1/agent-signals', SIGNAL);
+    const write = () => post(`/worker/v1/projects/${PROJECT}/tasks`, createBody);
+    expect([await signal(), await signal(), await signal(), await signal()]).toEqual([200, 200, 200, 429]);
+    expect([await write(), await write(), await write()]).toEqual([403, 403, 429]);
+  });
+
   it('토큰을 확인하기 전의 요청은 보낸 주소로 센다. 틀린 토큰을 되풀이해 보내면 그 주소가 막힌다', async () => {
     const unknown = { query: async () => ({ rows: [] }) } as unknown as Pool;
     const instance = await app({ MANDU_RATE_LIMIT_PER_MINUTE: '3' }, unknown);
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 5; attempt += 1) statuses.push((await instance.inject(me(newAgentToken(), '10.9.9.9'))).statusCode);
     expect(statuses).toEqual([401, 401, 401, 429, 429]);
+  });
+});
+
+describe('훅의 신호', () => {
+  const send = async (payload: object, seen: string[] = []) => {
+    const instance = await app({}, fakePool((text) => (text.includes('mandu.agent_signal') ? [{ result: { linked: true, progressDue: false, taskTitle: '새면 안 되는 값' } }] : undefined), seen));
+    return instance.inject({ method: 'POST', url: '/worker/v1/agent-signals', headers: { ...bearer(newAgentToken()), 'content-type': 'application/json' }, payload });
+  };
+
+  it('정해 둔 칸만 받고, 응답에는 이어졌는지와 청할 때인지만 싣는다. 요청 기록에 쌓지 않는다', async () => {
+    const seen: string[] = [];
+    const response = await send(SIGNAL, seen);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ linked: true, progressDue: false });
+    expect(seen).toContain('begin read write');
+    expect(seen.some((text) => text.includes('mandu.operations'))).toBe(false);
+  });
+
+  it.each([
+    ['폴더', { cwd: '/home/me' }],
+    ['대화 파일', { transcript_path: '/x' }],
+    ['마지막 답', { last_assistant_message: 'x' }],
+    ['도구의 이름', { toolName: 'Bash' }],
+    ['연결이 아닌데 업무', { taskId: TASK }],
+    ['업무 없는 연결', { signal: 'link' }],
+    ['모르는 신호', { signal: 'prompt' }],
+    ['모르는 도구', { tool: 'codex' }],
+    ['도구의 세션 번호 그대로', { session: '0b5f0a52-0000-4000-8000-00000000beef' }],
+    ['시각이 아님', { at: 'yesterday' }],
+  ])('%s이면 DB에 넘기지 않고 거절한다', async (_name, extra) => {
+    const seen: string[] = [];
+    expect((await send({ ...SIGNAL, ...extra }, seen)).statusCode).toBe(400);
+    expect(seen.some((text) => text.includes('mandu.agent_signal'))).toBe(false);
   });
 });
 
@@ -576,6 +626,7 @@ describe('등록 경로', () => {
 describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
   // 워커 주소에 있는 경로의 전부. 경로를 더하거나 빼면 이 목록과 docs/09의 표를 함께 고친다.
   const WORKER_ROUTES = [
+    'GET /worker/v1/active-work',
     'GET /worker/v1/device',
     'GET /worker/v1/documents/{document}',
     'GET /worker/v1/me',
@@ -586,6 +637,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'GET /worker/v1/waiting',
     'PATCH /worker/v1/documents/{document}',
     'PATCH /worker/v1/tasks/{task}',
+    'POST /worker/v1/agent-signals',
     'POST /worker/v1/change-requests/{request}/approve',
     'POST /worker/v1/change-requests/{request}/cancel',
     'POST /worker/v1/common-rules/requests',
@@ -602,6 +654,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'POST /worker/v1/tasks/{task}/change-requests',
     'POST /worker/v1/tasks/{task}/decision-requests',
     'POST /worker/v1/tasks/{task}/files',
+    'POST /worker/v1/tasks/{task}/progress',
   ];
 
   async function routes(): Promise<string[]> {

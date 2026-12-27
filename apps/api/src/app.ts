@@ -7,6 +7,7 @@ import { type Pool, ScopeError } from '@mandu/db';
 import { readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { registerActivityRoutes } from './activity/routes.js';
 import { registerAgentRoutes } from './agents/routes.js';
 import type { Oidc } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -241,6 +242,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDecisionRoutes(app, deps);
   registerDecisionRequestRoutes(app, deps);
   registerDocumentRoutes(app, deps);
+  registerActivityRoutes(app, deps);
   registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
   await registerEnrollmentRoute(app, deps);

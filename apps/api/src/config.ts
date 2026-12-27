@@ -26,6 +26,8 @@ export interface Config {
     workerPerMinute: number;
     /** 그 가운데 쓰기 요청 수. 읽기보다 낮게 둔다. */
     workerWritePerMinute: number;
+    /** 훅이 부르는 경로(활동 신호, 시작할 때의 요약)의 요청 수. 위의 두 한도와 따로 센다. */
+    workerSignalPerMinute: number;
     /** 등록 경로(POST /worker/v1/enrollments)에 같은 주소가 1분 동안 보낼 수 있는 요청 수. 인증 전의 경로라 주소로 세고 낮게 둔다. */
     enrollPerMinute: number;
   };
@@ -126,6 +128,7 @@ export function loadConfig(env: Env = process.env): Config {
       authPerMinute: integer(env, 'MANDU_AUTH_RATE_LIMIT_PER_MINUTE', 30, 1, 100_000),
       workerPerMinute: integer(env, 'MANDU_WORKER_RATE_LIMIT_PER_MINUTE', 300, 1, 100_000),
       workerWritePerMinute: integer(env, 'MANDU_WORKER_WRITE_RATE_LIMIT_PER_MINUTE', 60, 1, 100_000),
+      workerSignalPerMinute: integer(env, 'MANDU_WORKER_SIGNAL_RATE_LIMIT_PER_MINUTE', 120, 1, 100_000),
       enrollPerMinute: integer(env, 'MANDU_ENROLL_RATE_LIMIT_PER_MINUTE', 10, 1, 100_000),
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
