@@ -1,12 +1,13 @@
-import { CalendarDays, ChevronDown, ChevronRight, CircleQuestionMark, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, CircleAlert, CircleQuestionMark, Columns3, Ellipsis, Hourglass, List, ListTree, MessageSquare, Pause, Plus, ShieldCheck, X } from 'lucide-react';
 import { type DragEvent, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
-import { useLoad } from '../lib/load.js';
+import { useKeptLoad, useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
+import { useRevisit } from '../lib/revisit.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Who } from '../ui/Avatar.js';
 import { Board, BoardColumn, BoardLegend, BoardStack, BoardSwitch } from '../ui/Board.js';
@@ -67,6 +68,10 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const toast = useToast();
   const actionText = useActionText();
   const { result, reload } = useLoad(() => api.tasks(project.id), project.id);
+  // 카드에는 확인이 필요한 AI 작업만 표시한다. 읽지 못하면 표시하지 않고 업무는 그대로 보인다.
+  const { data: work, reload: reloadWork } = useKeptLoad(() => api.projectAgentWork(project.id), project.id);
+  useRevisit(() => void reloadWork());
+  const stuck = useMemo(() => new Set(work?.items.filter((item) => item.state === 'attention').map((item) => item.task.id)), [work]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<Movable | null>(null);
@@ -173,7 +178,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
       void drop(event.dataTransfer.getData(TASK_DRAG), target, before?.getAttribute('data-task') ?? null);
     },
   });
-  const cardOf = (task: TaskCard) => <Card key={task.id} task={task} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />;
+  const cardOf = (task: TaskCard) => <Card key={task.id} task={task} attention={stuck.has(task.id) || childrenOf(task).some((child) => stuck.has(child.id))} subtasks={childrenOf(task)} href={taskHref(task)} hrefOf={taskHref} today={today} busy={busy} writable={canWrite} onAct={(action) => void act(task, action)} />;
   // 제목 앞 원의 색이 무엇을 뜻하는지 알려 준다.
   const legend = (
     <BoardLegend label={t('card.legend')}>
@@ -388,6 +393,7 @@ const chipIconClass = 'size-3 flex-none';
 
 function Card({
   task,
+  attention,
   subtasks,
   href,
   hrefOf,
@@ -397,6 +403,8 @@ function Card({
   onAct,
 }: {
   task: TaskCard;
+  /** 이 업무나 하위 업무에서 작업하던 AI의 활동이 끊겼는지. */
+  attention: boolean;
   subtasks: TaskCard[];
   href: string;
   hrefOf(task: TaskCard): string;
@@ -447,6 +455,11 @@ function Card({
           </TaskCardChip>
         ) : null}
         {task.onHold ? <TaskCardChip tone="stop" icon={<Pause className={chipIconClass} aria-hidden="true" />} label={t('task.hold.badge')} /> : null}
+        {attention ? (
+          <TaskCardChip tone="turn" icon={<CircleAlert className={chipIconClass} aria-hidden="true" />} label={t('card.work.attention')}>
+            {t('work.state.attention')}
+          </TaskCardChip>
+        ) : null}
         {task.decisionPending ? (
           <TaskCardChip tone="turn" icon={<CircleQuestionMark className={chipIconClass} aria-hidden="true" />} label={t('decision.state.open')}>
             {t('decision.state.open')}

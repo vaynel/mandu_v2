@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto';
+import { type APIRequestContext, type Browser, expect, type Page, request, test } from '@playwright/test';
+import { createPool, type Pool } from '@mandu/db';
+import { apiServerEnv, apiUrl, migratorDb } from './env.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { write } from './http.js';
+
+/* AI 작업 과정의 화면: 대시보드의 AI 작업 현황, 업무 상세의 상태와 진행 상황과 작업 기록, 칸반 카드의 확인 필요.
+   잇고 끊는 규칙은 agent-activity.spec.ts가 확인하고, 여기서는 화면이 그 값을 보이는지 본다. */
+
+const secret = apiServerEnv.MANDU_SESSION_SECRET!;
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1280, height: 900 } };
+const SHOTS_DIR = process.env.MANDU_SHOTS_DIR;
+let owner: Pool;
+test.beforeAll(() => {
+  owner = createPool({ ...migratorDb, max: 2 });
+});
+test.afterAll(() => owner.end());
+
+const newKey = () => Buffer.from(randomUUID().replaceAll('-', '').repeat(2), 'hex').toString('base64url');
+
+async function seed() {
+  const lead = await addSignedInUser(owner, 'JaeHyun Kim', secret);
+  const claude = await addSignedInAgent(owner, 'Claude', secret, lead.id);
+  await owner.query("update mandu.users set display_name = 'Claude' where id = $1", [claude.id]);
+  const project = await addProject(owner, `만두 개발 ${randomUUID().slice(0, 8)}`, lead.id, { [claude.id]: 'member' });
+  const context = (token: string) => request.newContext({ baseURL: apiUrl, extraHTTPHeaders: bearer(token) });
+  const [here, dev3] = await Promise.all([context(claude.agentToken!), addAgentToken(owner, claude.id, 'dev3').then(context)]);
+  const begin = async (api: APIRequestContext, title: string, progress?: Record<string, string>) => {
+    const created = (await (await write(here, `/worker/v1/projects/${project.publicId}/tasks`, { title, ownerId: claude.publicId, goal: '목표를 적은 글' })).json()).task as { id: string; version: number };
+    const started = await here.patch(`/worker/v1/tasks/${created.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: created.version }, params: { status: 'active' } } });
+    expect(started.status(), await started.text()).toBe(200);
+    const session = newKey();
+    const signal = async (kind: string, extra: object = {}) => {
+      const response = await api.post('/worker/v1/agent-signals', { data: { session, tool: 'claude-code', signal: kind, at: new Date().toISOString(), ...extra } });
+      expect(response.status(), await response.text()).toBe(200);
+    };
+    await signal('link', { taskId: created.id });
+    if (progress !== undefined) expect((await write(api, `/worker/v1/tasks/${created.id}/progress`, { done: '', remaining: '', next: '', ...progress })).status()).toBe(201);
+    return { id: created.id, signal };
+  };
+  /** 마지막 활동과 시작을 분만큼 앞당긴다. */
+  const age = (id: string, minutes: number) =>
+    owner.query("update mandu.agent_work w set active_at = active_at - $2 * interval '1 minute', started_at = started_at - $2 * interval '1 minute' where task_id = (select id from mandu.tasks where public_id = $1)", [id, minutes]);
+  return { lead, project, here, dev3, begin, age, dispose: () => Promise.all([here.dispose(), dev3.dispose()]) };
+}
+
+async function open(browser: Browser, user: SeededUser, options: Parameters<Browser['newContext']>[0]) {
+  const context = await browser.newContext({ baseURL: apiUrl, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...options });
+  await context.addCookies([{ name: SESSION_COOKIE, value: user.sessionToken, url: apiUrl }]);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  return { context, page, errors };
+}
+
+/** 화면이 가로로 밀리지 않고, 손가락 기기에서는 화면 안의 줄과 단추가 44px 이상인지. 누르는 영역만 넓힌 요소가 있는 업무 화면은 controls를 끈다. */
+async function fits(page: Page, controls = true): Promise<void> {
+  const width = page.viewportSize()!.width;
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
+  expect(await page.evaluate("(() => { const main = document.querySelector('main'); return main.scrollWidth - main.clientWidth; })()")).toBe(0);
+  if (width > 400 || !controls) return;
+  for (const control of await page.getByRole('main').locator('button, a.flex, a.inline-flex').all()) {
+    if (await control.isVisible()) expect((await control.boundingBox())!.height, await control.innerText()).toBeGreaterThanOrEqual(44);
+  }
+}
+
+async function shots(page: Page, name: string): Promise<void> {
+  if (SHOTS_DIR === undefined) return;
+  // 화면 안에서 미는 내용까지 한 장에 담게 창을 길게 늘린다.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: name.startsWith('task') ? 1700 : 900 });
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.screenshot({ path: `${SHOTS_DIR}/${name}-${size.width}-${theme}.png`, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(size);
+}
+/** 탭을 가렸다가 다시 본 것처럼 알린다. */
+const revisit = async (page: Page) => {
+  await page.waitForTimeout(2100);
+  await page.evaluate(`(() => {
+    for (const state of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  })()`);
+};
+
+for (const size of [PHONE, DESK]) {
+  const width = size.viewport.width;
+  test(`${width}px에서 AI 작업 현황과 업무 상세가 네 가지 상태를 보이고, 탭을 다시 보면 새로 읽는다`, async ({ browser }) => {
+    test.setTimeout(60_000);
+    const { lead, project, dev3, here, begin, age, dispose } = await seed();
+    const stuck = await begin(dev3, 'GitHub 연동', { done: '저장소 연결, 변경 내용 조회', remaining: '변경 내용 비교 화면, 전체 시험', next: '비교 화면의 목록 구현' });
+    const busy = await begin(here, 'AI 작업 과정 자동 기록', { done: '설계', remaining: '화면 구현\n전체 시험', next: '화면 구현' });
+    const waiting = await begin(here, '알림 보내기');
+    const ended = await begin(here, 'Wiki 문서 등록', { done: '문서 등록' });
+    await waiting.signal('stop');
+    await ended.signal('end');
+    await age(stuck.id, 125);
+    await age(busy.id, 3);
+    await age(waiting.id, 12);
+
+    const { context, page, errors } = await open(browser, lead, size);
+    await page.goto(`/projects/${project.publicId}/dashboard`);
+    const board = page.getByRole('region', { name: 'AI 작업 현황' });
+    await expect(board.getByRole('listitem')).toHaveCount(4);
+    const rows = await board.getByRole('listitem').allInnerTexts();
+    expect(rows.map((row) => row.split('\n').filter((line) => line !== '').slice(0, 4))).toEqual([
+      ['확인 필요', 'GitHub 연동', '남은 작업: 변경 내용 비교 화면, 전체 시험', 'Claude, dev3 서버, 2시간 전부터 활동 없음'],
+      ['작업 중', 'AI 작업 과정 자동 기록', '다음 작업: 화면 구현', 'Claude, dev-host 서버, 3분 전 활동'],
+      ['입력 대기', '알림 보내기', '진행 상황 기록 없음', 'Claude, dev-host 서버, 12분 전 응답'],
+      ['종료', 'Wiki 문서 등록', '남은 작업 없음', expect.stringMatching(/^Claude, dev-host 서버, \d+월 \d+일 .* 종료$/)],
+    ]);
+    await fits(page);
+    await shots(page, 'dashboard');
+
+    // 화면을 켜 둔 동안 바뀐 것은 탭을 다시 볼 때 보인다.
+    await waiting.signal('activity');
+    await revisit(page);
+    await expect(board.getByRole('listitem').filter({ hasText: '알림 보내기' })).toContainText('작업 중');
+
+    // 줄을 누르면 업무 상세로 간다.
+    await board.getByRole('link', { name: /GitHub 연동/ }).click();
+    const status = page.getByRole('region', { name: 'AI 작업 상태' });
+    await expect(status).toContainText('확인 필요');
+    await expect(status).toContainText('활동이 없습니다. dev3 서버에서 AI가 실행 중인지 확인해 주세요');
+    const progress = page.getByRole('region', { name: '진행 상황' });
+    for (const text of ['완료한 작업', '저장소 연결, 변경 내용 조회', '남은 작업', '변경 내용 비교 화면, 전체 시험', '다음 작업', '비교 화면의 목록 구현']) await expect(progress).toContainText(text);
+    const log = page.getByRole('region', { name: '작업 기록' });
+    expect((await log.getByRole('listitem').allInnerTexts()).map((row) => row.split('\n')[0])).toEqual(['진행 상황 기록', '작업 시작']);
+    await expect(log).toContainText('Claude, dev3 서버');
+    await fits(page);
+    await shots(page, 'task-attention');
+
+    // 켜 둔 업무 상세도 다시 볼 때 상태만 새로 읽는다. 기록이 길면 다섯 건만 보이고 펴고 접는다.
+    await stuck.signal('stop');
+    for (let index = 0; index < 5; index += 1) await write(dev3, `/worker/v1/tasks/${stuck.id}/progress`, { done: `${index}`, remaining: '', next: '' });
+    await revisit(page);
+    await expect(status).toContainText('AI가 입력을 기다립니다');
+    await expect(progress).toContainText('없음');
+    await expect(log.getByRole('listitem')).toHaveCount(5);
+    await fits(page);
+    await log.getByRole('button', { name: '모두 보기' }).click();
+    await expect(log.getByRole('listitem')).toHaveCount(7);
+    await shots(page, 'task-waiting');
+    for (const [name, task] of [['working', busy], ['ended', ended]] as const) {
+      await page.goto(`/projects/${project.publicId}/tasks/${task.id}`);
+      await expect(status).toContainText(name === 'working' ? '작업 중' : '종료');
+      await fits(page);
+      await shots(page, `task-${name}`);
+    }
+    expect(errors).toEqual([]);
+    await context.close();
+    await dispose();
+  });
+}
+
+test('칸반 카드에는 확인이 필요한 것만 표시하고, 영어로도 보이며, AI 작업이 없으면 그 자리를 그리지 않는다', async ({ browser }) => {
+  const { lead, project, here, begin, age, dispose } = await seed();
+  const stuck = await begin(here, '멈춘 업무');
+  await begin(here, '하는 업무');
+  await age(stuck.id, 31);
+  for (const size of [PHONE, DESK]) {
+    const { context, page, errors } = await open(browser, lead, size);
+    await page.goto(`/projects/${project.publicId}`);
+    await expect(page.locator('[data-task]').filter({ hasText: '멈춘 업무' })).toContainText('확인 필요');
+    await expect(page.locator('[data-task]').filter({ hasText: '하는 업무' })).not.toContainText('확인 필요');
+    await fits(page, false);
+    await shots(page, 'board');
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+  const { context, page } = await open(browser, lead, { ...PHONE, locale: 'en-US' });
+  await page.goto(`/projects/${project.publicId}/dashboard`);
+  const board = page.getByRole('region', { name: 'AI work' });
+  await expect(board).toContainText('Needs a check');
+  await expect(board).toContainText('Claude, server dev-host, last active 31 min ago');
+  await fits(page);
+  await shots(page, 'dashboard-en');
+
+  const empty = await addProject(owner, `빈 프로젝트 ${randomUUID().slice(0, 8)}`, lead.id);
+  await page.goto(`/projects/${empty.publicId}/dashboard`);
+  await expect(page.getByRole('region', { name: 'AI work' })).toContainText('No AI work in progress');
+  const plain = (await (await context.request.post(`/api/v1/projects/${empty.publicId}/tasks`, { headers: { origin: apiUrl }, data: { update: { operationId: randomUUID(), expectedVersion: 0 }, params: { title: 'Plain' } } })).json()).task as { id: string };
+  await page.goto(`/projects/${empty.publicId}/tasks/${plain.id}`);
+  await expect(page.getByRole('heading', { name: 'Plain' })).toBeVisible();
+  await expect(page.getByRole('region', { name: /AI work|Progress|Work log/ })).toHaveCount(0);
+  await context.close();
+  await dispose();
+});

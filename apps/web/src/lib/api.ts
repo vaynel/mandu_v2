@@ -384,6 +384,45 @@ export interface Decisions {
   sent: DecisionGroup;
 }
 
+/** attention은 작업 중인데 30분 이상 활동이 없는 것이다. 서버가 조회할 때 계산한다. */
+export type AgentWorkState = 'working' | 'waiting' | 'attention' | 'ended';
+
+/** AI의 대화 하나가 업무 하나를 붙잡고 일한 동안. */
+export interface AgentWork {
+  id: string;
+  agent: Person | null;
+  device: string | null;
+  tool: string;
+  state: AgentWorkState;
+  startedAt: string;
+  activeAt: string;
+  endedAt: string | null;
+}
+
+/** AI가 남긴 진행 상황. 비어 있는 칸은 빈 글이다. */
+export interface Progress {
+  done: string;
+  remaining: string;
+  next: string;
+  by: Person | null;
+  device: string | null;
+  at: string;
+}
+
+export interface ProjectAgentWork {
+  total: number;
+  items: Array<AgentWork & { task: { id: string; title: string }; progress: Progress | null }>;
+}
+
+export interface TaskAgentWork {
+  /** 지금 이어진 대화. 없으면 마지막에 끝난 것 하나. */
+  sessions: AgentWork[];
+  progress: Progress | null;
+  /** 최근 것부터 50건까지. */
+  log: Array<{ kind: 'started' | 'resumed' | 'progress' | 'ended'; at: string; by: Person | null; device: string | null }>;
+  logTotal: number;
+}
+
 /** 수정할 때 보낼 수 있는 항목. 넘긴 것만 바뀐다. */
 export interface TaskChanges {
   title?: string;
@@ -523,6 +562,8 @@ export const api = {
 
   tasks: (projectId: string) => request<{ tasks: TaskCard[] }>(`${project(projectId)}/tasks`).then((body) => body.tasks),
   task: (id: string) => request<{ task: TaskDetail }>(task(id)).then((body) => body.task),
+  projectAgentWork: (projectId: string) => request<{ work: ProjectAgentWork }>(`${project(projectId)}/agent-work`).then((body) => body.work),
+  taskAgentWork: (id: string) => request<{ work: TaskAgentWork }>(`${task(id)}/agent-work`).then((body) => body.work),
   createTask: (projectId: string, params: { title: string; parentId?: string }) =>
     write<{ task: TaskDetail }>(`${project(projectId)}/tasks`, params).then((body) => body.task),
   updateTask: (target: { id: string; version: number }, changes: TaskChanges) =>

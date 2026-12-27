@@ -13,6 +13,7 @@ import { DocumentRequest } from './documents/Request.js';
 import { Wiki } from './documents/Wiki.js';
 import { Guide } from './guide/Guide.js';
 import { Login } from './Login.js';
+import { Dashboard } from './projects/Dashboard.js';
 import { ProjectScope } from './projects/ProjectLayout.js';
 import { ProjectSettings } from './projects/ProjectSettings.js';
 import { Projects } from './projects/Projects.js';
@@ -89,6 +90,10 @@ function Screens() {
       ) : route.view === 'wiki' ? (
         <ProjectScope projectId={route.id} narrow>
           {(project) => <Wiki project={project} />}
+        </ProjectScope>
+      ) : route.view === 'dashboard' ? (
+        <ProjectScope projectId={route.id} narrow>
+          {(project) => <Dashboard project={project} />}
         </ProjectScope>
       ) : (
         <Soon title={`nav.${route.view}` as MessageKey} body={`soon.${route.view}` as MessageKey} />
