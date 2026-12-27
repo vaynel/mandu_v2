@@ -14,12 +14,15 @@ export interface VerifiedLogin {
   subject: string;
   displayName: string;
   email?: string;
+  refreshToken: string;
 }
 
 export interface Oidc {
   start(): Promise<LoginStart>;
   /** 콜백 주소의 code를 교환하고 ID 토큰을 검증한다. 어긋나면 예외를 던진다. */
   finish(callbackUrl: URL, expected: { state: string; nonce: string; codeVerifier: string }): Promise<VerifiedLogin>;
+  /** 갱신을 거절한 세션은 null, 일시 장애는 예외다. */
+  refresh(token: string): Promise<string | null>;
   /** 로그인 서버의 세션까지 끝내는 주소. 끝나면 Mandu 첫 화면으로 돌아온다. */
   logoutUrl(): string;
 }
@@ -33,6 +36,7 @@ export async function connectOidc(config: Config): Promise<Oidc> {
     undefined,
     config.allowInsecureHttp ? { execute: [client.allowInsecureRequests] } : undefined,
   );
+  configuration.timeout = 4;
   const redirectUri = new URL('/auth/callback', config.publicUrl).href;
 
   return {
@@ -63,7 +67,9 @@ export async function connectOidc(config: Config): Promise<Oidc> {
       if (claims === undefined) throw new Error('ID token is missing');
 
       const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+      if (!tokens.refresh_token) throw new Error('Refresh token is missing');
       const login: VerifiedLogin = {
+        refreshToken: tokens.refresh_token,
         issuer: claims.iss,
         subject: claims.sub,
         displayName: (text(claims.name) ?? text(claims.preferred_username) ?? claims.sub).slice(0, 200),
@@ -72,6 +78,16 @@ export async function connectOidc(config: Config): Promise<Oidc> {
       const email = text(claims.email);
       if (email !== undefined && claims.email_verified === true && email.length <= 320) login.email = email;
       return login;
+    },
+
+    async refresh(token) {
+      try {
+        const tokens = await client.refreshTokenGrant(configuration, token);
+        return tokens.refresh_token ?? token;
+      } catch (error) {
+        if (error instanceof client.ResponseBodyError && error.error === 'invalid_grant') return null;
+        throw error;
+      }
     },
 
     logoutUrl() {

@@ -35,11 +35,12 @@ export async function takeLogin(pool: pg.Pool, idHash: Buffer): Promise<LoginAtt
 }
 
 /** 세션을 만들고 만료 시각을 돌려준다. */
-export async function createSession(pool: pg.Pool, tokenHash: Buffer, userId: string, ttlSeconds: number): Promise<Date> {
-  const { rows } = await pool.query<{ expires_at: Date }>("select mandu.create_session($1, $2, make_interval(secs => $3)) as expires_at", [
+export async function createSession(pool: pg.Pool, tokenHash: Buffer, userId: string, ttlSeconds: number, sealedRefresh: Buffer): Promise<Date> {
+  const { rows } = await pool.query<{ expires_at: Date }>("select mandu.create_session($1, $2, make_interval(secs => $3), $4) as expires_at", [
     tokenHash,
     userId,
     ttlSeconds,
+    sealedRefresh,
   ]);
   const row = rows[0];
   if (row === undefined) throw new Error('create_session returned no row');
@@ -47,9 +48,9 @@ export async function createSession(pool: pg.Pool, tokenHash: Buffer, userId: st
 }
 
 /** 유효한 세션의 계정을 돌려준다. 없거나 만료됐거나, 책임지는 사람이 없거나 정지된 AI 팀원 계정이면 null. 권한 값은 매번 현재 값이다. */
-export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<SessionUser | null> {
-  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string; is_install_admin: boolean; can_create_projects: boolean; kind: 'human' | 'agent' }>(
-    'select user_id, public_id, display_name, is_install_admin, can_create_projects, kind from mandu.find_session($1)',
+export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<(SessionUser & { refreshDue: boolean }) | null> {
+  const { rows } = await pool.query<{ user_id: string; public_id: string; display_name: string; is_install_admin: boolean; can_create_projects: boolean; kind: 'human' | 'agent'; refresh_due: boolean }>(
+    'select user_id, public_id, display_name, is_install_admin, can_create_projects, kind, refresh_due from mandu.find_session($1)',
     [tokenHash],
   );
   const row = rows[0];
@@ -61,6 +62,7 @@ export async function findSession(pool: pg.Pool, tokenHash: Buffer): Promise<Ses
     isInstallAdmin: row.is_install_admin,
     canCreateProjects: row.can_create_projects,
     kind: row.kind,
+    refreshDue: row.refresh_due,
   };
 }
 

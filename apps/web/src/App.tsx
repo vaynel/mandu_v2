@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import { AppShell } from './AppShell.js';
 import { LoadState, ToastProvider } from './feedback.js';
-import { api, ApiError } from './lib/api.js';
+import { api, ApiError, SESSION_ENDED } from './lib/api.js';
 import { I18nProvider, useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
+import { useRevisit } from './lib/revisit.js';
 import { matchRoute, navItemOf, onLinkClick, type Route, usePath } from './lib/router.js';
 import { Decision } from './Decision.js';
 import { Decisions } from './Decisions.js';
@@ -25,12 +27,34 @@ import { Button } from './ui/Button.js';
 import { Page } from './ui/Page.js';
 import { PageHead } from './ui/PageHead.js';
 
+// 화면을 열어 둔 동안과 브라우저가 멈췄다 돌아왔을 때도 확인한다.
+// 다른 요청의 401도 바로 반영한다. 일시 장애에는 작성 중인 내용을 유지하고 다음 차례에 다시 확인한다.
+function useSessionEnded(userId: string | null) {
+  const [ended, setEnded] = useState(false);
+  const check = () => {
+    if (userId === null || ended) return;
+    void api.me().then((user) => {
+      if (user.id !== userId) window.location.reload();
+    }, () => {
+      // 401은 공통 처리에서 알린다. 연결 오류는 로그인 종료가 아니다.
+    });
+  };
+  useRevisit(check, 30_000);
+  useEffect(() => {
+    const end = () => setEnded(true);
+    window.addEventListener(SESSION_ENDED, end);
+    return () => window.removeEventListener(SESSION_ENDED, end);
+  }, []);
+  return ended;
+}
+
 function Screens() {
   const { t } = useI18n();
   const path = usePath();
   const { result, reload } = useLoad(() => api.me(), 'me');
 
-  if (result.state === 'error' && result.error instanceof ApiError && result.error.status === 401) {
+  const ended = useSessionEnded(result.state === 'ready' ? result.data.id : null);
+  if (ended || (result.state === 'error' && result.error instanceof ApiError && result.error.status === 401)) {
     return <Login returnTo={`${path}${window.location.search}`} />;
   }
   if (result.state !== 'ready') {

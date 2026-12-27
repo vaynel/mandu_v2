@@ -109,6 +109,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // 공개 주소가 https일 때만 보낸다. 쿠키의 Secure 속성과 같은 기준이다(sessionCookies). 개발과 시험의 http 주소에서는 보내지 않는다.
   const strictTransport = config.publicUrl.protocol === 'https:';
+  app.decorate('oidc', deps.oidc);
   await app.register(cookie);
   // 같은 주소에서 오는 요청 수를 제한한다. 프록시 뒤에서는 MANDU_TRUST_PROXY를 켜야 사용자별로 센다.
   await app.register(rateLimit, {

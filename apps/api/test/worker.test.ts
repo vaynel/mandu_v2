@@ -23,7 +23,12 @@ const env = {
   MANDU_SESSION_SECRET: 'session-secret-value-of-32-chars!',
   MANDU_LOG_LEVEL: 'silent',
 };
-const oidc: Oidc = { start: () => Promise.reject(new Error('unused')), finish: () => Promise.reject(new Error('unused')), logoutUrl: () => 'https://login.example/logout' };
+const oidc: Oidc = {
+  start: () => Promise.reject(new Error('unused')),
+  refresh: () => Promise.reject(new Error('unused')),
+  finish: () => Promise.reject(new Error('unused')),
+  logoutUrl: () => 'https://login.example/logout',
+};
 const PROJECT = '33333333-3333-4333-8333-333333333333';
 const TASK = '44444444-4444-4444-8444-444444444444';
 const OPERATION = '55555555-5555-4555-8555-555555555555';

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { assertAppRole, createPool, listAccounts, migrate, type Pool, ScopeError, setAccountRights, signIn, type Transaction, withScope } from '@mandu/db';
 import { appDb, migratorDb, superuserDb } from './env.js';
@@ -347,4 +347,41 @@ test('업무 함수는 형식이 어긋난 인자를 받지 않는다', async ()
   for (const [text, params] of calls) {
     await expect(withScope(app, { userId: f.alice, access: 'write' }, (tx) => tx.query(text, params)), `${text} ${String(params[1]).slice(0, 30)}`).rejects.toMatchObject({ code: 'MD400' });
   }
+});
+
+test('다른 계정이나 늦게 끝난 확인은 세션을 바꾸거나 되살릴 수 없다', async () => {
+  const userId = await addUser(owner, '재확인 대상');
+  const otherId = await addUser(owner, '다른 계정');
+  const hash = randomBytes(32);
+  const sealed = randomBytes(64);
+  const begin = (who: string, check: string) => withScope(app, { userId: who, access: 'write' }, async (tx) =>
+    (await tx.query('select mandu.begin_session_refresh($1, $2) is not null as claimed', [hash, check])).rows[0]!.claimed);
+  const finish = (who: string, check: string, value: Buffer | null) => withScope(app, { userId: who, access: 'write' }, (tx) =>
+    tx.query('select mandu.finish_session_refresh($1, $2, $3)', [hash, check, value]));
+  const first = randomUUID();
+  const second = randomUUID();
+  await owner.query("select mandu.create_session($1, $2, interval '1 hour', $3)", [hash, userId, sealed]);
+  await expect(app.query('select mandu.begin_session_refresh($1, $2)', [hash, first])).rejects.toMatchObject({ code: 'MD403' });
+  await expect(app.query('select oidc_refresh from mandu.sessions')).rejects.toMatchObject({ code: '42501' });
+  expect(await begin(userId, first)).toBe(false);
+  await owner.query("update mandu.sessions set oidc_checked_at = now() - interval '1 minute' where token_hash = $1", [hash]);
+  expect(await begin(otherId, first)).toBe(false);
+  expect(await begin(userId, first)).toBe(true);
+  expect(await begin(userId, second)).toBe(false);
+  await owner.query("update mandu.sessions set oidc_started_at = now() - interval '11 seconds' where token_hash = $1", [hash]);
+  expect(await begin(userId, second)).toBe(true);
+  await finish(otherId, second, null);
+  await finish(userId, first, randomBytes(64));
+  const stored = await owner.query('select oidc_refresh = $2 as unchanged, oidc_check_id = $3 as current from mandu.sessions where token_hash = $1', [hash, sealed, second]);
+  expect(stored.rows).toEqual([{ unchanged: true, current: true }]);
+  await finish(userId, second, null);
+  await finish(userId, first, sealed);
+  expect((await app.query('select 1 from mandu.find_session($1)', [hash])).rows).toEqual([]);
+});
+
+test('갱신 정보가 없는 기존 사람 세션은 수명이 남아 있어도 다시 로그인해야 한다', async () => {
+  const userId = await addUser(owner, '이전 로그인');
+  const hash = randomBytes(32);
+  await owner.query("select mandu.create_session($1, $2, interval '1 hour')", [hash, userId]);
+  expect((await app.query('select 1 from mandu.find_session($1)', [hash])).rows).toEqual([]);
 });

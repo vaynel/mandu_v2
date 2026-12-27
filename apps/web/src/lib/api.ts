@@ -529,6 +529,8 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_ENDED = 'mandu:session-ended';
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -536,6 +538,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'network', 'Network error');
   }
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED));
   const text = await response.text();
   let body: unknown;
   try {

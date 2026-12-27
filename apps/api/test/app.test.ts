@@ -25,6 +25,7 @@ const config = loadConfig(env);
 const pool = new Proxy({}, { get: () => () => Promise.reject(new Error('db password=hunter2 unreachable')) }) as unknown as Pool;
 const brokenOidc: Oidc = {
   start: () => Promise.reject(new Error('issuer secret=hunter2 unreachable')),
+  refresh: () => Promise.reject(new Error('unused')),
   finish: () => Promise.reject(new Error('unused')),
   logoutUrl: () => 'https://login.example/realms/mandu/protocol/openid-connect/logout?client_id=mandu-web',
 };
