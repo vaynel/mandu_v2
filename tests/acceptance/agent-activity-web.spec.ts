@@ -162,6 +162,32 @@ for (const size of [PHONE, DESK]) {
   });
 }
 
+test('켜 둔 화면은 1분마다 지난 시간을 다시 계산해 확인 필요로 바꾸고, 5분마다 새로 읽는다', async ({ browser }) => {
+  const { lead, project, here, begin, age, dispose } = await seed();
+  const task = await begin(here, '하는 업무');
+  await age(task.id, 28);
+  const { context, page, errors } = await open(browser, lead, PHONE);
+  let reads = 0;
+  page.on('request', (request) => (request.url().endsWith('/agent-work') ? (reads += 1) : undefined));
+  // 보는 쪽의 시계가 두 시간 어긋나 있어도 서버의 시각으로 계산한다.
+  await page.clock.install({ time: Date.now() + 2 * 3_600_000 });
+  await page.goto(`/projects/${project.publicId}/dashboard`);
+  const row = page.getByRole('region', { name: 'AI 작업 현황' }).getByRole('listitem');
+  await expect(row).toContainText('작업 중');
+  await expect(row).toContainText('28분 전 활동');
+  await page.clock.runFor(3 * 60_000);
+  await expect(row).toContainText('확인 필요');
+  await expect(row).toContainText('31분 전부터 활동 없음');
+  expect(reads).toBe(1);
+  await task.signal('activity');
+  await page.clock.runFor(2 * 60_000 + 1000);
+  await expect(row).toContainText('방금 활동');
+  expect(reads).toBe(2);
+  expect(errors).toEqual([]);
+  await context.close();
+  await dispose();
+});
+
 test('칸반 카드에는 확인이 필요한 것만 표시하고, 영어로도 보이며, AI 작업이 없으면 그 자리를 그리지 않는다', async ({ browser }) => {
   const { lead, project, here, begin, age, dispose } = await seed();
   const stuck = await begin(here, '멈춘 업무');

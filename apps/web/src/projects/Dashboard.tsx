@@ -1,9 +1,9 @@
 import { LoadState } from '../feedback.js';
-import { progressLine, WORK_TONE } from '../lib/activity.js';
+import { progressLine, refreshed, WORK_REFRESH_MS, WORK_TONE } from '../lib/activity.js';
 import { api, type ProjectDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { useKeptLoad } from '../lib/load.js';
-import { useRevisit } from '../lib/revisit.js';
+import { useRevisit, useServerClock } from '../lib/revisit.js';
 import { onLinkClick } from '../lib/router.js';
 import { useWorkMeta } from '../tasks/AgentWork.js';
 import { EmptyNote } from '../ui/Note.js';
@@ -19,7 +19,8 @@ export function Dashboard({ project }: { project: ProjectDetail }) {
   const meta = useWorkMeta();
   // 다시 읽지 못해도 앞서 읽은 현황을 그대로 둔다.
   const { data, result, reload } = useKeptLoad(() => api.projectAgentWork(project.id), project.id);
-  useRevisit(() => void reload());
+  useRevisit(() => void reload(), WORK_REFRESH_MS);
+  const now = useServerClock(data?.now ?? null);
 
   return (
     <>
@@ -32,7 +33,7 @@ export function Dashboard({ project }: { project: ProjectDetail }) {
             <EmptyNote>{t('work.empty')}</EmptyNote>
           ) : (
             <Rows>
-              {data.items.map((item) => {
+              {refreshed(data.items, now).map((item) => {
                 const line = progressLine(item.state, item.progress);
                 return (
                   <Row
@@ -49,7 +50,7 @@ export function Dashboard({ project }: { project: ProjectDetail }) {
                     sub={
                       <span className="flex flex-col gap-1">
                         <Text tone={item.progress === null ? 'faint' : 'text'}>{t(line.key, line.vars)}</Text>
-                        <span>{meta(item)}</span>
+                        <span>{meta(item, now)}</span>
                       </span>
                     }
                   />

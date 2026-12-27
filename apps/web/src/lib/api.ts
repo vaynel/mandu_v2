@@ -410,11 +410,14 @@ export interface Progress {
 }
 
 export interface ProjectAgentWork {
+  /** 서버의 지금 시각. */
+  now: string;
   total: number;
   items: Array<AgentWork & { task: { id: string; title: string }; progress: Progress | null }>;
 }
 
 export interface TaskAgentWork {
+  now: string;
   /** 지금 이어진 대화. 없으면 마지막에 끝난 것 하나. */
   sessions: AgentWork[];
   progress: Progress | null;

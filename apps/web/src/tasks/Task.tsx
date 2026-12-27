@@ -2,6 +2,7 @@ import { ChevronLeft, Ellipsis } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
 import { api, ApiError, type Priority, type ProjectDetail, type TaskChanges, type TaskDetail } from '../lib/api.js';
+import { WORK_REFRESH_MS } from '../lib/activity.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
@@ -107,9 +108,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   // 좁은 화면에서 세부 정보와 덜 쓰는 동작을 담은 창이 떠 있는지.
   const [more, setMore] = useState(false);
   const { result, reload: reloadTask } = useLoad(() => api.task(taskId), taskId);
-  // AI의 작업 상태는 업무와 따로 읽는다. 탭을 다시 볼 때 이것만 다시 읽어 적던 글을 건드리지 않고, 읽지 못해도 업무는 그대로 보인다.
+  // AI의 작업 상태는 업무와 따로 읽는다. 탭을 다시 볼 때와 보이는 동안 5분마다 이것만 다시 읽어 적던 글을 건드리지 않고, 읽지 못해도 업무는 그대로 보인다.
   const { data: work, reload: reloadWork } = useKeptLoad(() => api.taskAgentWork(taskId), taskId);
-  useRevisit(() => void reloadWork());
+  useRevisit(() => void reloadWork(), WORK_REFRESH_MS);
   const reload = async () => {
     await Promise.all([reloadTask(), reloadWork()]);
   };

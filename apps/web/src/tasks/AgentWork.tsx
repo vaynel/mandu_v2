@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { agoOf, WORK_TONE } from '../lib/activity.js';
+import { agoOf, refreshed, WORK_TONE } from '../lib/activity.js';
 import type { AgentWork, TaskAgentWork } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
+import { useServerClock } from '../lib/revisit.js';
 import { Button } from '../ui/Button.js';
 import { Panel } from '../ui/Panel.js';
 import { Row, Rows } from '../ui/Rows.js';
@@ -15,10 +16,10 @@ import { Text } from '../ui/Text.js';
 const LOG_SHOWN = 5;
 
 /** "Claude, dev-host 서버, 3분 전 활동"처럼 누가 어디서 언제 일했는지. */
-export function useWorkMeta(): (work: AgentWork) => string {
+export function useWorkMeta(): (work: AgentWork, now: number) => string {
   const { t, dateTime } = useI18n();
-  return (work) => {
-    const ago = agoOf(work.activeAt);
+  return (work, now) => {
+    const ago = agoOf(work.activeAt, now);
     const when = work.state === 'ended' ? t('work.at.ended', { at: dateTime(work.endedAt ?? work.activeAt) }) : t(`work.at.${work.state}`, { ago: t(ago.key, ago.vars) });
     return t('work.meta', { name: work.agent?.displayName ?? '', device: work.device ?? '', when });
   };
@@ -28,7 +29,8 @@ export function useWorkMeta(): (work: AgentWork) => string {
 export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolean }) {
   const { t, dateTime } = useI18n();
   const meta = useWorkMeta();
-  const sessions = work.sessions.filter((item) => open || item.state !== 'ended');
+  const now = useServerClock(work.now);
+  const sessions = refreshed(work.sessions, now).filter((item) => open || item.state !== 'ended');
   const { progress } = work;
   return (
     <>
@@ -43,7 +45,7 @@ export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolea
                 sub={
                   <span className="flex flex-col gap-1">
                     {item.state === 'attention' || item.state === 'waiting' ? <Text tone="text">{t(`work.guide.${item.state}`, { device: item.device ?? '' })}</Text> : null}
-                    <span>{meta(item)}</span>
+                    <span>{meta(item, now)}</span>
                   </span>
                 }
               />

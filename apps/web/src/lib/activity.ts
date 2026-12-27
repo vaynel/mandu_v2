@@ -3,13 +3,28 @@ import type { Vars } from './i18n-core.js';
 import type { MessageKey } from './messages.js';
 import type { TagTone } from '../ui/Tag.js';
 
-/* AI 작업의 상태를 화면의 말로 바꾼다. 상태는 서버가 조회할 때 계산해 준 것을 그대로 쓴다. */
+/* AI 작업의 상태를 화면의 말로 바꾼다. 서버가 조회할 때 계산한 상태에서 출발하고, 켜 둔 동안 지난 시간만 화면이 더 계산한다. */
 
 /** 상태 칩의 색. 사람이 확인할 것만 주황이다. */
 export const WORK_TONE: Record<AgentWorkState, TagTone> = { attention: 'turn', working: 'ok', waiting: 'line', ended: 'neutral' };
 
+/** 활동이 없으면 확인이 필요하다고 보는 시간. 서버(mandu_private.agent_idle_limit)와 함께 고친다. */
+const IDLE_MS = 30 * 60_000;
+/** 켜 둔 화면이 현황을 다시 읽는 간격. 이어진 대화가 활동을 알리는 간격과 같다. */
+export const WORK_REFRESH_MS = 5 * 60_000;
+const STATE_ORDER: AgentWorkState[] = ['attention', 'working', 'waiting', 'ended'];
+
+/** 지금의 상태. 읽은 뒤에 30분을 넘겼으면 다시 읽지 않아도 확인 필요다. */
+export const stateAt = (work: Pick<AgentWork, 'state' | 'activeAt'>, now: number): AgentWorkState =>
+  work.state === 'working' && now - new Date(work.activeAt).getTime() >= IDLE_MS ? 'attention' : work.state;
+
+/** 지금의 상태로 바꾸고 확인 필요가 먼저 오게 다시 놓는다. 같은 상태 안의 순서는 서버가 준 그대로다. */
+export function refreshed<T extends AgentWork>(items: T[], now: number): T[] {
+  return items.map((item) => ({ ...item, state: stateAt(item, now) })).sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state));
+}
+
 /** 지난 시간을 적을 말. 1분이 안 됐거나 시계가 조금 어긋나 앞선 시각이면 방금이다. */
-export function agoOf(iso: string, now: number = Date.now()): { key: MessageKey; vars: Vars } {
+export function agoOf(iso: string, now: number): { key: MessageKey; vars: Vars } {
   const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return { key: 'ago.now', vars: {} };
   if (minutes < 60) return { key: 'ago.minutes', vars: { count: minutes } };

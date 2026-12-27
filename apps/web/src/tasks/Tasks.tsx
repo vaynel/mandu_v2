@@ -2,12 +2,13 @@ import { CalendarDays, ChevronDown, ChevronRight, CircleAlert, CircleQuestionMar
 import { type DragEvent, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, type Me, type Priority, type ProjectDetail, type TaskCard } from '../lib/api.js';
+import { stateAt, WORK_REFRESH_MS } from '../lib/activity.js';
 import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
 import { useKeptLoad, useLoad } from '../lib/load.js';
 import type { MessageKey } from '../lib/messages.js';
-import { useRevisit } from '../lib/revisit.js';
+import { useRevisit, useServerClock } from '../lib/revisit.js';
 import { navigate, onLinkClick, useSearch } from '../lib/router.js';
 import { Who } from '../ui/Avatar.js';
 import { Board, BoardColumn, BoardLegend, BoardStack, BoardSwitch } from '../ui/Board.js';
@@ -70,8 +71,9 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
   const { result, reload } = useLoad(() => api.tasks(project.id), project.id);
   // 카드에는 확인이 필요한 AI 작업만 표시한다. 읽지 못하면 표시하지 않고 업무는 그대로 보인다.
   const { data: work, reload: reloadWork } = useKeptLoad(() => api.projectAgentWork(project.id), project.id);
-  useRevisit(() => void reloadWork());
-  const stuck = useMemo(() => new Set(work?.items.filter((item) => item.state === 'attention').map((item) => item.task.id)), [work]);
+  useRevisit(() => void reloadWork(), WORK_REFRESH_MS);
+  const now = useServerClock(work?.now ?? null);
+  const stuck = useMemo(() => new Set(work?.items.filter((item) => stateAt(item, now) === 'attention').map((item) => item.task.id)), [work, now]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<Movable | null>(null);
