@@ -175,6 +175,7 @@
 | GET /api/v1/document-requests/{request}, POST /api/v1/document-requests/{request}/approve, POST /api/v1/document-requests/{request}/reject | (구현) AI의 변경 요청과 그때의 원문, 승인, 사유가 있는 반려 | 변경 전후의 내용, 원문이 바뀌었는지, 결정할 수 있는지 |
 | GET, POST /worker/v1/projects/{project}/documents, GET, PATCH /worker/v1/documents/{document} | (구현) 문서 목록과 내용, 참고 문서의 등록과 수정 | 제목과 버전, 바로 고칠 수 있는지 |
 | POST /worker/v1/projects/{project}/document-requests, POST /worker/v1/common-rules/requests, POST /worker/v1/documents/{document}/requests, POST /worker/v1/document-requests/{request}/withdraw | (구현) 새 문서, 공통 규칙, 변경과 폐지의 요청과 거두기. 승인과 반려 경로는 워커 주소에 없음 | 요청의 id |
+| GET /api/v1/projects/{project}/dashboard | (구현) 대시보드의 요약(마이그레이션 030). 구성원이 조회하며 처리할 사항은 내 결정함과 같은 판단으로 고름 | 처리할 사항 3건과 전체 건수, 상위 업무의 상태별 건수, 최근 완료와 결정 기록 3건씩, 주의할 업무 50건까지와 이유 |
 | GET /api/v1/projects/{project}/agent-work | (구현) 프로젝트의 AI 작업 현황. 구성원이 조회 | 확인 필요가 먼저인 50건까지와 전체 건수, 업무 제목, 상태, 서버, 최근 진행 상황 |
 | GET /api/v1/tasks/{task}/agent-work | (구현) 업무 하나의 AI 작업 상태, 진행 상황, 작업 기록 | 이어진 대화(없으면 마지막에 끝난 것), 기록 50건과 전체 건수 |
 | POST /worker/v1/agent-signals | (구현) 훅의 신호(연결, 활동, 입력 대기, 종료). 요청 번호 없음 | 지금 이어진 업무의 식별자(없으면 null), 진행 상황을 요청할 때인지 |
