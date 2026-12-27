@@ -417,6 +417,34 @@ export interface ProjectAgentWork {
   items: Array<AgentWork & { task: { id: string; title: string }; progress: Progress | null }>;
 }
 
+/** 대시보드의 요약. 처리할 사항은 내 결정함에서 이 프로젝트의 것만 고른 것이다. */
+export interface ProjectDashboard {
+  /** id는 눌러서 갈 곳의 식별자다: 결정 요청, 문서 변경 요청, 업무(리뷰와 수정 요청). 3건까지. */
+  inbox: { total: number; items: Array<{ kind: 'decision' | 'document' | 'review' | 'request'; id: string; title: string }> };
+  /** 상위 업무의 상태별 건수. 취소한 것은 세지 않는다. */
+  tasks: Record<'todo' | 'active' | 'review' | 'done', number>;
+  recentDone: RecentItem[];
+  recentDecisions: RecentItem[];
+  /** 주의할 업무. 급한 것부터 50건까지. */
+  watch: { total: number; items: WatchedTask[] };
+}
+
+export interface RecentItem {
+  id: string;
+  title: string;
+  at: string;
+}
+
+export interface WatchedTask {
+  id: string;
+  title: string;
+  /** 마감까지 남은 날. 지났으면 음수, 3일보다 멀거나 마감이 없으면 null. */
+  dueIn: number | null;
+  onHold: boolean;
+  /** 끝나지 않은 선행 업무의 수. 시작 전일 때만 센다. */
+  waitingOn: number;
+}
+
 export interface TaskAgentWork {
   now: string;
   /** 지금 이어진 대화. 없으면 마지막에 끝난 것 하나. */
@@ -566,6 +594,7 @@ export const api = {
 
   tasks: (projectId: string) => request<{ tasks: TaskCard[] }>(`${project(projectId)}/tasks`).then((body) => body.tasks),
   task: (id: string) => request<{ task: TaskDetail }>(task(id)).then((body) => body.task),
+  projectDashboard: (projectId: string) => request<{ dashboard: ProjectDashboard }>(`${project(projectId)}/dashboard`).then((body) => body.dashboard),
   projectAgentWork: (projectId: string) => request<{ work: ProjectAgentWork }>(`${project(projectId)}/agent-work`).then((body) => body.work),
   taskAgentWork: (id: string) => request<{ work: TaskAgentWork }>(`${task(id)}/agent-work`).then((body) => body.work),
   createTask: (projectId: string, params: { title: string; parentId?: string }) =>
