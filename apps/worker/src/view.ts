@@ -108,6 +108,10 @@ const detail = z.object({
 });
 export type Detail = z.infer<typeof detail>;
 
+/** AI가 남긴 진행 상황 한 건. */
+const progress = z.object({ done: z.string(), remaining: z.string(), next: z.string(), by: person.nullable(), device: z.string().nullable(), at: z.string() });
+export type Progress = z.infer<typeof progress>;
+
 const ref = z.object({ id: z.string(), name: z.string() });
 const documentKind = z.enum(['rule', 'decision', 'reference', 'common']);
 /** 전체 내용이 실린 규칙이나 결정 한 건. approvedByManager는 승인한 사람이 이 AI를 지금 책임지는 사람인지로, 서버가 확인한 값이다. */
@@ -160,7 +164,9 @@ export const responses = {
   taskPage: z.object({ tasks: z.array(card), total: z.number(), limit: z.number(), offset: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable() }),
   task: z.object({ task: detail }),
   // 규칙과 결정 기록은 027 전의 Mandu 서버는 싣지 않는다.
-  context: z.object({ task: detail, guidance: guidance.optional() }),
+  // 진행 상황은 028 전의 Mandu 서버는 싣지 않는다.
+  context: z.object({ task: detail, guidance: guidance.optional(), progress: progress.nullable().optional() }),
+  recordedProgress: z.object({ progress }),
   documentPage: z.object({ documents: z.array(documentSummary), total: z.number(), limit: z.number(), offset: z.number() }),
   document: z.object({ document: z.object({ ...documentShape, body: z.string(), approvedByManager: z.boolean(), project: ref.nullable(), canEdit: z.boolean() }) }),
   documentRequested: z.object({ requestId: z.string() }),
@@ -496,6 +502,8 @@ export interface ContextOptions {
   textLimit?: number;
   /** 규칙, 결정 기록과 참고 문서. 이전 서버는 싣지 않는다. */
   guidance?: Guidance | undefined;
+  /** 가장 최근의 진행 상황. 이어받는 데 필요하므로 include와 상관없이 싣는다. */
+  progress?: Progress | null;
   /** 결정 기록과 참고 문서를 묶음마다 몇 건까지 실을지. 규칙은 줄이지 않는다. */
   maxGuides?: number;
   /** 사유(상태와 보류)의 길이, 그림 이름의 수, 할 수 있는 것의 수. 결과가 아주 길 때만 줄인다. */
@@ -539,7 +547,7 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
   if (task.canAdvance && !blockedByDecision(task)) {
     actions.push(atGate(task) ? { tool: 'mandu_review_task', why: '남의 업무의 판단 단계를 통과시키거나 되돌릴 수 있음' } : { tool: 'mandu_advance_task', why: '다음 단계로 넘길 수 있음' });
   }
-  if ((task.status === 'active' || task.status === 'review') && stepOf(task)?.shape === 'step' && myId !== null && task.owner?.id === myId) actions.push({ tool: 'mandu_request_decision', why: '사람이 정해야 할 것을 책임지는 사람에게 물을 수 있음' });
+  if ((task.status === 'active' || task.status === 'review') && stepOf(task)?.shape === 'step' && myId !== null && task.owner?.id === myId) actions.push({ tool: 'mandu_record_progress', why: '진행 상황을 남길 수 있음' }, { tool: 'mandu_request_decision', why: '사람이 정해야 할 것을 책임지는 사람에게 물을 수 있음' });
   if (task.canEdit) actions.push({ tool: 'mandu_record_decision', why: '스스로 정한 내용과 사유를 남길 수 있음' });
   for (const item of task.decisions ?? []) {
     if (item.requestedBy?.id !== myId || (item.state !== 'open' && item.state !== 'clarify')) continue;
@@ -582,6 +590,10 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const guides = options.guidance;
   const guided = guides === undefined || focused ? null : guidanceView(fence, guides, options.maxGuides ?? 30);
 
+  const latest = options.progress ?? null;
+  // 한 칸이 2천 자까지라 자리가 모자라면 다른 긴 칸과 함께 줄인다. 한 칸에 집중할 때도 짧게 싣는다.
+  const progressLimit = focused ? SNIPPET_LIMIT : (options.textLimit ?? TEXT_LIMIT);
+
   const data: Record<string, unknown> = {
     id: task.id,
     project_id: task.projectId,
@@ -602,6 +614,10 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     goal: long.goal,
     criteria: long.criteria,
     result: long.result,
+    progress:
+      latest === null
+        ? null
+        : { done: quote(latest.done, progressLimit), remaining: quote(latest.remaining, progressLimit), next: quote(latest.next, progressLimit), by: personData(latest.by), device: latest.device === null ? null : quote(latest.device, SNIPPET_LIMIT), at: latest.at },
     hold: task.hold === null ? null : { reason: quote(task.hold.reason, reasonLimit), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
     files: files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
     files_omitted: task.files.length - files.length,
@@ -682,6 +698,10 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   for (const field of ['goal', 'criteria', 'result'] as const) {
     lines.push(`${FIELD_LABEL[field]}: ${long[field].text === '' ? '(비어 있음)' : fence.wrap(long[field])}`);
     if (long[field].truncated === true && !focused) lines.push(`  전체를 보려면 full=${field}로 다시 호출하세요.`);
+  }
+  if (latest !== null) {
+    const part = (value: string) => (value === '' ? '없음' : fence.wrap(quote(value, progressLimit)));
+    lines.push(`진행 상황(${latest.at}, ${personText(fence, latest.by)}${latest.device === null ? '' : `, ${fence.wrap(quote(latest.device, SNIPPET_LIMIT))} 서버`}): 완료한 작업 ${part(latest.done)} | 남은 작업 ${part(latest.remaining)} | 다음 작업 ${part(latest.next)}`);
   }
   if (task.files.length > 0) lines.push(`붙은 그림 ${task.files.length}장${files.length === 0 ? '' : `: ${files.map((file) => fence.wrap(quote(file.name, SNIPPET_LIMIT))).join(', ')}`}${files.length < task.files.length ? ` (이름 ${task.files.length - files.length}개를 싣지 않음)` : ''}`);
   if (decisions.length > 0) {

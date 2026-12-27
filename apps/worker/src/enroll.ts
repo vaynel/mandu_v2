@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 import * as z from 'zod/v4';
 import { errorOf, ManduApiError, readJson } from './client.js';
 import { ConfigError, defaultTokenFile, parseOrigin } from './config.js';
+import { hooksInstallCommand } from './hooks.js';
 import { readSecretLine } from './secret-input.js';
 import { newToken, stageTokenFile, tokenHashText } from './token-file.js';
 import { CLIENT_VERSION } from './version.js';
@@ -184,6 +185,9 @@ export async function runEnroll(args: readonly string[], print: (line: string) =
   print('');
   print('Claude Code에 업무 도구를 등록하려면 아래 한 줄을 실행하세요(이 서버의 모든 폴더에서 보입니다):');
   print(mcpAddCommand(parsed, process.execPath, scriptPath()));
+  print('');
+  print('작업 과정을 Mandu에 자동으로 기록하려면 아래 한 줄을 실행하세요(바뀔 설정을 먼저 보이고 확인을 받습니다):');
+  print(hooksInstallCommand(parsed, process.execPath, scriptPath()));
   print('');
   print('확인: mandu status   등록 확인: claude mcp list');
 }

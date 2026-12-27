@@ -225,6 +225,9 @@ describe('입력 스키마', () => {
       ['mandu_explain_decision', { decision_id: REQUEST, explanation: '  ' }],
       ['mandu_withdraw_decision', { decision_id: REQUEST, answer: 1 }],
       ['mandu_record_decision', { task_id: TASK, content: '사유가 없음' }],
+      ['mandu_record_progress', { task_id: TASK, done: ' ', remaining: '', next: '' }],
+      ['mandu_record_progress', { task_id: TASK, done: '연결' }],
+      ['mandu_record_progress', { task_id: TASK, done: '연결', remaining: '', next: '', version: 5 }],
     ];
     for (const [name, args] of rejected) {
       const result = await call(name, args);
@@ -829,6 +832,26 @@ describe('글 자르기', () => {
     expect(result.data).toMatchObject({ total: 50, has_more: true, next_offset: count });
     expect(result.text).toContain(`offset=${count}`);
     expect(result.text).not.toContain('[잘림]');
+  });
+});
+
+describe('진행 상황', () => {
+  const progress = { done: '저장소 연결', remaining: '비교 화면', next: '', by: { id: OTHER, displayName: 'Codex', kind: 'agent' }, device: 'dev3', at: '2026-12-27T01:00:00Z' };
+
+  it('세 칸을 새로 쌓는 경로로 보내고, 업무의 버전은 그대로라고 알린다', async () => {
+    const { call, calls } = await connect(() => ({ progress }));
+    const seen = await call('mandu_record_progress', { task_id: TASK, done: ' 저장소 연결 ', remaining: '비교 화면', next: '' });
+    expect(calls).toMatchObject([{ method: 'POST', path: `/worker/v1/tasks/${TASK}/progress`, expectedVersion: 0, params: { done: '저장소 연결', remaining: '비교 화면', next: '' } }]);
+    expect(seen.data).toEqual({ task_id: TASK, recorded_at: progress.at });
+  });
+
+  it('업무 맥락에 가장 최근의 진행 상황을 자료 경계 안에 싣고, 이전 서버의 응답도 읽는다', async () => {
+    const read = async (body: object) => (await connect((request) => (request.path === '/worker/v1/me' ? account : { task: detail(), ...body }))).call('mandu_get_context', { task_id: TASK, include: [] });
+    const seen = await read({ progress });
+    expect(seen.text).toMatch(/완료한 작업 <자료 [\w-]+>저장소 연결<\/자료 [\w-]+> \| 남은 작업 <자료 [\w-]+>비교 화면<\/자료 [\w-]+> \| 다음 작업 없음/);
+    expect(seen.data).toMatchObject({ progress: { done: { text: '저장소 연결', untrusted: true }, device: { text: 'dev3', untrusted: true } } });
+    expect((await read({ progress: null })).data!.progress).toBeNull();
+    expect((await read({})).data!.progress).toBeNull();
   });
 });
 

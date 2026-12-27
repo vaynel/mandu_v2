@@ -46,6 +46,7 @@ export const TOOL_NAMES = [
   'mandu_update_task',
   'mandu_start_task',
   'mandu_report_progress',
+  'mandu_record_progress',
   'mandu_attach_image',
   'mandu_advance_task',
   'mandu_review_task',
@@ -71,6 +72,7 @@ export const INSTRUCTIONS = [
   '문서: 업무를 정하기 전에는 mandu_list_documents와 mandu_get_document로 읽습니다. 다시 쓸 절차나 설명은 mandu_create_document로 참고 문서에 남깁니다. 작업 규칙, 결정 기록, 공통 규칙은 mandu_request_document_change로 요청하고 사람이 승인해야 적용됩니다.',
   '글쓰기: 사람이 읽는 글(질문, 작업 결과, 요청 사유)에서 업무를 번호로만 부르지 말고 무엇을 하는 업무인지로 적습니다.',
   '일하는 순서: mandu_list_projects와 mandu_list_tasks로 업무를 찾고, mandu_get_context로 목표와 완료 조건, 버전을 읽습니다. 새 일은 mandu_create_task로 등록하고 mandu_start_task로 시작합니다. 작업 결과는 mandu_report_progress로 적고 mandu_advance_task로 다음 단계나 리뷰로 넘깁니다.',
+  '진행 상황: 작업을 멈추거나 오래 이어질 때 mandu_record_progress로 완료한 작업, 남은 작업, 다음 작업을 남깁니다. 다음에 이 업무를 이어받는 AI와 사람이 읽습니다. 업무를 마칠 때 적는 작업 결과(mandu_report_progress)와 다른 칸입니다. 이어받은 업무는 mandu_get_context의 진행 상황부터 읽습니다.',
   '버전: 쓰기 도구는 마지막으로 읽은 version을 받습니다. 그사이 바뀌었으면 version_conflict가 납니다. 같은 인수로 다시 보내지 말고 mandu_get_context로 다시 읽고 판단합니다.',
   '판단: 자기가 만들었거나 맡았거나 넘긴 업무의 리뷰는 스스로 통과시킬 수 없습니다. 남의 일반 리뷰와 문서 리뷰는 mandu_review_task로, 자기 업무에 온 수정 요청의 승인은 mandu_decide_request로 합니다. 반려, 최종 승인, 삭제, 보류, 취소, 구성원과 권한에 관한 일은 도구가 없습니다. 사람이 합니다.',
   '결정: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 것은 스스로 정하지 말고 mandu_request_decision으로 책임지는 사람에게 묻습니다. 그 밖의 세부는 스스로 정하고 mandu_record_decision으로 내용과 사유를 남깁니다. 답변은 mandu_list_waiting이나 mandu_get_context로 확인합니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
@@ -273,7 +275,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 맥락',
       description:
-        '업무 하나의 맥락을 돌려줍니다: 이 프로젝트의 작업 규칙과 책임지는 사람의 공통 규칙(언제나 전체 내용), 결정 기록(최근 것부터), 참고 문서의 제목, 그리고 업무의 제목, 목표, 완료 조건, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 규칙은 자르지 않습니다. 업무의 긴 글은 4천 자에서(자리가 모자라면 더 짧게) 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
+        '업무 하나의 맥락을 돌려줍니다: 이 프로젝트의 작업 규칙과 책임지는 사람의 공통 규칙(언제나 전체 내용), 결정 기록(최근 것부터), 참고 문서의 제목, 그리고 업무의 제목, 목표, 완료 조건, 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 규칙은 자르지 않습니다. 업무의 긴 글은 4천 자에서(자리가 모자라면 더 짧게) 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
       inputSchema: z.strictObject({
         task_id: id('업무 id(mandu_list_tasks의 id)'),
         include: z
@@ -289,12 +291,12 @@ export function createServer(client: ManduClient): McpServer {
     guard('read', async (args, signal) => {
       const include = new Set(args.include);
       const wantsHistory = include.has('history') && args.full === undefined;
-      const { task, guidance } = responses.context.parse(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: wantsHistory ? args.history_limit : 0 }, signal));
+      const { task, guidance, progress } = responses.context.parse(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: wantsHistory ? args.history_limit : 0 }, signal));
       // 책임자가 나인지 표시하려고 내 계정을 읽는다. 읽지 못해도 맥락은 돌려준다.
       const me = await myAccount(signal).catch(() => null);
       // 결과가 상한을 넘으면 정한 순서로 줄여 다시 만든다. 규칙은 줄이지 않는다. 구조화한 값도 함께 줄어든다.
       const fence = new Fence();
-      const options = { include, full: args.full ?? null, myId: me?.id ?? null, guidance };
+      const options = { include, full: args.full ?? null, myId: me?.id ?? null, guidance, progress: progress ?? null };
       let view = contextView(fence, task, { ...options, ...CONTEXT_STEPS[0]! });
       for (const step of CONTEXT_STEPS.slice(1)) {
         if (view.text.length <= RESULT_LIMIT && JSON.stringify(view.data).length <= 2 * RESULT_LIMIT) break;
@@ -412,6 +414,28 @@ export function createServer(client: ManduClient): McpServer {
       annotations: overwrite,
     },
     guard('write', async (args, signal) => result(writtenView('작업 결과를 적었습니다.', await patch(args.task_id, args.version, { result: args.result }, signal)))),
+  );
+
+  server.registerTool(
+    'mandu_record_progress',
+    {
+      title: '진행 상황 기록',
+      description:
+        '진행 중인 내 업무에 완료한 작업, 남은 작업, 다음 작업을 남깁니다. 대화가 끊기거나 다른 AI가 이어받을 때 어디부터 할지 알 수 있게 하는 기록입니다. 작업을 멈추기 전, 큰 단위를 마쳤을 때, 기록을 요청받았을 때 씁니다. 부를 때마다 새로 쌓이고 가장 최근 것이 보이므로 세 칸 모두 지금 기준으로 적습니다. ' +
+        '사람도 읽으므로 업무 용어로 짧게 쓰고, 코드, 명령, 파일 이름, 비밀값은 적지 않습니다. 버전이 필요 없고 업무의 버전을 올리지 않습니다. 리뷰하는 사람이 볼 최종 결과는 여기가 아니라 mandu_report_progress에 적습니다.',
+      inputSchema: z.strictObject({
+        task_id: id('내가 책임자이고 지금 작업 단계에 있는 업무의 id'),
+        done: z.string().trim().max(2000).describe('완료한 작업. 예: 저장소 연결, 변경 내용 조회. 없으면 빈 글'),
+        remaining: z.string().trim().max(2000).describe('남은 작업. 예: 변경 내용 비교 화면, 전체 시험. 없으면 빈 글'),
+        next: z.string().trim().max(1000).describe('바로 다음에 할 작업 하나. 예: 비교 화면의 목록 구현. 없으면 빈 글'),
+      }),
+      annotations: add,
+    },
+    guard('write', async (args, signal) => {
+      if (args.done === '' && args.remaining === '' && args.next === '') throw new LocalError('세 칸이 모두 비어 있습니다. 하나 이상 적으세요.');
+      const { progress } = responses.recordedProgress.parse(await client.write('POST', `/worker/v1/tasks/${args.task_id}/progress`, 0, { done: args.done, remaining: args.remaining, next: args.next }, signal));
+      return result({ text: `진행 상황을 기록했습니다(${progress.at}). 업무의 버전은 그대로입니다.`, data: { task_id: args.task_id, recorded_at: progress.at } });
+    }),
   );
 
   server.registerTool(
