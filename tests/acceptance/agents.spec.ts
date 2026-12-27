@@ -745,6 +745,7 @@ test('운영자는 세션 없이 AI 팀원 계정만 만든다. 같은 이름, �
   await expect(createAgentAccount(migratorDb, name, '다른 이름', boss.user.publicId)).rejects.toThrow(/이미 있습니다/);
   expect((await listAccounts(migratorDb)).find((account) => account.id === id)!.displayName).toBe('Codex');
   for (const manager of [id, randomUUID(), 'not-a-code']) await expect(createAgentAccount(migratorDb, `${name}x`, 'Codex', manager), manager).rejects.toThrow(/책임지는 사람/);
+  for (const label of ['Co\u200bdex', '\u202eCodex', 'Codex\u2066', 'Co\ndex']) await expect((async () => createAgentAccount(migratorDb, `${name}v`, label, boss.user.publicId))(), JSON.stringify(label)).rejects.toThrow(/표시 이름/);
   await expect((async () => createAgentAccount(migratorDb, '../x', 'Codex', boss.user.publicId))()).rejects.toThrow(/이름은/);
   // 앱 계정에는 사람 계정도 보이지 않고 계정을 만들 권한도 없다.
   await expect(createAgentAccount(appDb, `${name}y`, 'Codex', boss.user.publicId)).rejects.toThrow();

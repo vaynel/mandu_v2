@@ -109,6 +109,9 @@ export function createAgentAccount(connection: pg.ClientConfig, name: string, di
   const label = displayName.trim();
   if (label === '' || label.length > 80 || /[\u0000-\u001f\u007f]/.test(label)) throw new Error('표시 이름은 1자에서 80자로 적습니다.');
   return connected(connection, async (client) => {
+    // 화면에서 다른 이름과 구분되지 않는 이름을 만들지 못하게, 보이지 않는 문자가 있으면 거절한다. 목록은 문서와 결정 요청의 것과 같다.
+    const { rows: seen } = await client.query<{ hidden: boolean }>('select mandu_private.strip_hidden($1) <> $1 as hidden', [label]);
+    if (seen[0]!.hidden) throw new Error('표시 이름에 보이지 않는 문자가 있습니다. 직접 입력해 주세요.');
     const { rows: managers } = await client.query<{ id: string }>("select id from mandu.users where public_id::text = $1 and kind = 'human' and disabled_at is null", [managerId]);
     if (managers[0] === undefined) throw new Error('책임지는 사람의 계정 코드가 맞지 않습니다. 정지되지 않은 사람 계정이어야 합니다.');
     const { rows } = await client.query<{ public_id: string }>(
