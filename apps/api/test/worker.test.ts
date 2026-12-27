@@ -370,6 +370,36 @@ describe('AI 팀원의 브라우저 세션', () => {
   });
 });
 
+describe('구성원 목록', () => {
+  const url = `/worker/v1/projects/${PROJECT}/members`;
+
+  it('계정 id, 이름, 종류, 역할, 나인지만 싣고, 책임지는 사람과 이메일은 싣지 않는다', async () => {
+    const rows = [
+      { id: PROJECT, displayName: '소유자', role: 'owner', kind: 'human', managedBy: null, email: 'leak@example.com' },
+      { id: AGENT_PUBLIC_ID, displayName: '시험 AI', role: 'member', kind: 'agent', managedBy: { displayName: '책임지는 사람' } },
+    ];
+    const seen: string[] = [];
+    const db = fakePool((text, params) => (text.includes('mandu.project_members') && params[0] === PROJECT ? [{ members: rows }] : undefined), seen);
+    const response = await (await app({}, db)).inject({ method: 'GET', url, headers: bearer(newAgentToken()) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      members: [
+        { id: PROJECT, displayName: '소유자', kind: 'human', role: 'owner', isMe: false },
+        { id: AGENT_PUBLIC_ID, displayName: '시험 AI', kind: 'agent', role: 'member', isMe: true },
+      ],
+    });
+    expect(seen).toContain('begin read only');
+  });
+
+  it('DB 함수가 거절하면 403이고, 토큰이 없으면 401, 질의 값이 있으면 400이다', async () => {
+    const instance = await app({}, fakePool((text) => { if (text.includes('mandu.project_members')) throw dbError('MD403', 'Not found or not allowed'); return undefined; }));
+    const refused = await instance.inject({ method: 'GET', url, headers: bearer(newAgentToken()) });
+    expect([refused.statusCode, refused.json().code]).toEqual([403, 'forbidden']);
+    expect((await instance.inject({ method: 'GET', url })).statusCode).toBe(401);
+    expect((await instance.inject({ method: 'GET', url: `${url}?role=owner`, headers: bearer(newAgentToken()) })).statusCode).toBe(400);
+  });
+});
+
 describe('토큰이 묶인 서버', () => {
   /** 조회문과 넘긴 값을 함께 남기는 DB. */
   function recordingDb(sent: Array<[string, readonly unknown[]]>): Pool {
@@ -639,6 +669,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'GET /worker/v1/me',
     'GET /worker/v1/projects',
     'GET /worker/v1/projects/{project}/documents',
+    'GET /worker/v1/projects/{project}/members',
     'GET /worker/v1/projects/{project}/tasks',
     'GET /worker/v1/tasks/{task}',
     'GET /worker/v1/waiting',
