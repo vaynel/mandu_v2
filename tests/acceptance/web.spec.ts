@@ -302,14 +302,14 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   // 상단에는 로그아웃 버튼을 두지 않는다.
   await expect(page.getByRole('banner').getByRole('button', { name: '로그아웃' })).toHaveCount(0);
 
-  // 상단: 내 결정함이 열리고(내용은 아래의 결정함 시험에서 따로 확인한다. 이 계정은 다른 시험과 함께 쓴다), 검색은 준비 중이고, 알림은 비어 있다.
+  // 상단: 내 결정함이 열리고(내용은 아래의 결정함 시험에서 따로 확인한다. 이 계정은 다른 시험과 함께 쓴다), 검색은 준비 중이고, 알림 창은 Esc로 닫힌다. 빈 알림은 아래 전용 계정으로 확인한다.
   await page.getByRole('link', { name: '내 결정함' }).click();
   await expect(page.getByRole('heading', { name: '내 결정함', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: '내 결정함' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('button', { name: '알림' }).click();
-  await expect(page.getByRole('dialog', { name: '알림' })).toContainText('새 알림이 없습니다');
+  await expect(page.getByRole('dialog', { name: /알림/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: '알림' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /알림/ })).toHaveCount(0);
   await page.getByRole('link', { name: '업무, 문서, 단계 검색' }).click();
   await expect(page.getByRole('heading', { name: '검색', level: 1 })).toBeVisible();
 
@@ -2448,11 +2448,11 @@ const DECISION = {
   blocking: true,
 };
 
-async function seedDecisions() {
+async function seedDecisions(projectName = unique('결정 화면')) {
   const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
   const user = await addSignedInAgent(owner, 'Claude', apiServerEnv.MANDU_SESSION_SECRET!, lead.user.id);
   const ai: InboxPerson = { user, base: '/worker/v1', api: await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${user.agentToken!}` } }) };
-  const project = await addProject(owner, unique('결정 화면'), lead.user.id, { [carol.user.id]: 'member', [user.id]: 'member' });
+  const project = await addProject(owner, projectName, lead.user.id, { [carol.user.id]: 'member', [user.id]: 'member' });
   let task = await seedTask(ai, project.publicId, { title: '둘째 개발 서버 붙이기', goal: '둘째 서버에서도 AI가 일한다', ownerId: user.publicId });
   for (const params of [{ status: 'active' }, { step: 'next' }]) {
     const response = await ai.api.patch(`/worker/v1/tasks/${task.id}`, { data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params } });
@@ -2648,4 +2648,134 @@ test('결정을 보내지 못하고 다시 읽지도 못하면 알림으로 알�
   await expect(page.getByRole('region', { name: '결정 내용' })).toContainText('120일');
   await opened.context.close();
   await t.dispose();
+});
+
+for (const width of [390, 1280]) {
+  test(`${width}px 앱 알림에서 새 소식을 열어도 처리할 건수는 그대로이고 재접속하면 안 읽은 것만 남는다`, async ({ browser }) => {
+    const t = await seedDecisions('만두 개발');
+    const opened = await inboxPage(browser, t.lead, { viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+    const { page } = opened;
+    try {
+      await page.goto(`/projects/${t.project.publicId}/dashboard`);
+      const bell = page.getByRole('button', { name: /^알림/ });
+      const inbox = page.getByRole('link', { name: /^내 결정함/ }).first();
+      await bell.click();
+      const dialog = page.getByRole('dialog', { name: /알림/ });
+      await expect(dialog).toContainText('새 알림이 없습니다');
+      await page.keyboard.press('Escape');
+      await expect(bell).toBeFocused();
+
+      const target = await seedTask(t.lead, t.project.publicId, { title: '초대 링크 유효 기간 변경', ownerId: t.lead.user.publicId });
+      await seedRequest(t.carol, target, { priority: 'high' });
+      for (const title of ['작업 결과에 화면 그림 첨부', '휴대전화에서 일정 보기', '검색 결과에 프로젝트 이름 표시', '프로젝트 참여 안내 문구 수정']) {
+        await seedReview(t.carol, await seedTask(t.carol, t.project.publicId, { title, ownerId: t.carol.user.publicId }));
+      }
+      const decision = await t.ask();
+      await page.evaluate("window.dispatchEvent(new Event('online'))");
+      await expect(bell).toHaveAccessibleName('알림, 읽지 않은 6건');
+      await page.reload();
+      await expect(inbox).toHaveAccessibleName('내 결정함, 6건');
+      await expect(bell).toContainText('6');
+      await bell.click();
+      const links = dialog.getByRole('link');
+      await expect(links).toHaveCount(6);
+      await expect(links.first()).toContainText(DECISION.question);
+      await expect(links.last()).toContainText('수정 승인 대기');
+      await expect(links.last()).toContainText('우선순위');
+      await expect(links.last()).toBeInViewport({ ratio: 1 });
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
+      for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await shots(page, 'notifications');
+      await links.first().focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(`${apiUrl}/decisions/${decision}`);
+      await expect(page.getByRole('heading', { name: DECISION.question })).toBeVisible();
+      await expect(page.getByRole('main')).toBeFocused();
+      await expect(bell).toHaveAccessibleName('알림, 읽지 않은 5건');
+      await expect(inbox).toHaveAccessibleName('내 결정함, 6건');
+      await page.reload();
+      await bell.click();
+      await expect(links).toHaveCount(5);
+      await expect(dialog).not.toContainText(DECISION.question);
+      const review = links.filter({ hasText: '휴대전화에서 일정 보기' });
+      if (width === 390) await review.tap();
+      else await review.click();
+      await expect(page.getByRole('heading', { name: '휴대전화에서 일정 보기', level: 1 })).toBeVisible();
+      await expect(bell).toHaveAccessibleName('알림, 읽지 않은 4건');
+      await expect(inbox).toHaveAccessibleName('내 결정함, 6건');
+      expect(opened.errors).toEqual([]);
+    } finally {
+      await opened.context.close();
+      await t.dispose();
+    }
+  });
+}
+
+test('열어 둔 결정과 같은 알림을 누르면 작성하던 의견이 남는다', async ({ browser }) => {
+  const t = await seedDecisions();
+  const id = await t.ask();
+  const opened = await inboxPage(browser, t.lead);
+  try {
+    const { page } = opened;
+    await page.goto(`/decisions/${id}`);
+    await page.getByLabel('의견 (선택)').fill('몇 대인가요?');
+    await page.getByRole('button', { name: '추가 설명 요청' }).click();
+    await expect(page.getByRole('note').filter({ hasText: '추가 설명을 기다리고 있습니다' })).toBeVisible();
+    await page.getByLabel('의견 (선택)').fill('작성 중인 답변');
+    expect((await write(t.ai.api, `/worker/v1/decision-requests/${id}/explain`, { text: '두 대입니다.' })).status()).toBe(200);
+    await page.evaluate("window.dispatchEvent(new Event('online'))");
+    await page.getByRole('button', { name: /알림, 읽지 않은 1건/ }).click();
+    await page.getByRole('dialog').getByRole('link').click();
+    await expect(page.getByRole('button', { name: '알림', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: '추가 설명' })).toContainText('두 대입니다.');
+    await expect(page.getByLabel('의견 (선택)')).toHaveValue('작성 중인 답변');
+  } finally {
+    await opened.context.close();
+    await t.dispose();
+  }
+});
+
+test('마지막 쪽의 알림을 다른 탭에서 읽으면 남은 쪽으로 돌아온다', async ({ browser }) => {
+  const lead = await inboxPerson('담당자');
+  const opened = await inboxPage(browser, lead);
+  try {
+    const { page } = opened;
+    let count = 51;
+    let offline = false;
+    await page.route('**/api/v1/notifications**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/count') && offline) return route.fulfill({ status: 503 });
+      if (route.request().method() === 'POST') {
+        count = 0;
+        return route.fulfill({ status: 403, json: { code: 'forbidden' } });
+      }
+      const offset = Number(url.searchParams.get('offset'));
+      const items = Array.from({ length: Math.min(50, count - offset) }, (_, i) => ({
+        kind: 'review', title: `검토할 문서 ${offset + i + 1}`, id: randomUUID(), taskId: randomUUID(),
+        project: '만두 개발', projectId: randomUUID(), decisionId: null, at: new Date().toISOString(),
+      }));
+      await route.fulfill({ json: url.pathname.endsWith('/count') ? { count } : { count, items } });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /알림, 읽지 않은 51건/ }).click();
+    await page.getByRole('button', { name: '다음 알림' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('link')).toHaveCount(1);
+    count = 50;
+    await page.evaluate("window.dispatchEvent(new Event('online'))");
+    await expect(dialog.getByRole('link')).toHaveCount(50);
+    await expect(dialog).toHaveAccessibleName('읽지 않은 알림 50건');
+    offline = true;
+    const failedCount = page.waitForResponse('**/api/v1/notifications/count');
+    await page.keyboard.press('Escape');
+    await failedCount;
+    await page.getByRole('button', { name: /알림, 읽지 않은 50건/ }).click();
+    await dialog.getByRole('link').last().click();
+    await expect(dialog.getByRole('link')).toHaveCount(0);
+    await expect(dialog.getByText('이미 처리됐거나 더 이상 볼 수 없는 알림입니다')).toBeInViewport();
+  } finally {
+    await opened.context.close();
+    await lead.api.dispose();
+  }
 });

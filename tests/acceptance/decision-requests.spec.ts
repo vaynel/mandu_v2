@@ -1,3 +1,4 @@
+import { notices, markRead } from './notifications.js';
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { createPool, type Pool, setAgentManager, withScope } from '@mandu/db';
@@ -521,4 +522,58 @@ test('AI가 스스로 정한 사항은 업무에 남고 누구의 처리할 것�
   expect(await reasonOf(await post(t.ai, `/tasks/${task.id}/agent-decisions`, { content: ' ', reason: '사유' }))).toBe('decision.text_required');
   // 사람은 AI가 정한 사항을 대신 적지 못한다.
   await expect(withScope(appPool, { userId: t.lead.user.id, access: 'write' }, (tx) => tx.query("select mandu.record_agent_decision($1, '내용', '사유')", [task.id]))).rejects.toMatchObject({ code: 'MD403' });
+});
+
+test('결정 요청의 재전송, 읽음, 추가 설명과 답변자 변경을 알림에 반영한다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  const operation = randomUUID();
+  const send = () => post(t.ai, `/tasks/${task.id}/decision-requests`, QUESTION, operation);
+  const id = (await (await send()).json()).decisionId;
+  expect((await (await send()).json()).decisionId).toBe(id);
+  const mine = await notices(t.carol);
+  expect(mine).toMatchObject([{ kind: 'decision', decisionId: id, title: QUESTION.question }]);
+  expect(await notices(t.lead)).toEqual([]);
+  await expectError(await t.ai.browser.get('/api/v1/notifications'), 403, 'forbidden');
+  expect((await markRead(t.carol, mine[0]!.id)).status()).toBe(200);
+  expect(await notices(t.carol)).toEqual([]);
+  expect(await decisionOf(t.carol, id)).toMatchObject({ state: 'open', version: 1 });
+  expect(await count(t.carol)).toBe(1);
+  expect((await clarify(t.carol.context, id, 1)).status()).toBe(200);
+  expect(await notices(t.carol)).toEqual([]);
+  await taskOf(await post(t.ai, `/decision-requests/${id}/explain`, { text: '두 대입니다' }));
+  const again = await notices(t.carol);
+  expect(again).toHaveLength(1);
+  expect(again[0]!.id).not.toBe(mine[0]!.id);
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.bob.user.publicId);
+  expect(await notices(t.carol)).toEqual([]);
+  await expectError(await markRead(t.carol, again[0]!.id), 403, 'forbidden');
+  expect(await notices(t.bob)).toMatchObject([{ decisionId: id }]);
+  expect((await answer(t.bob.context, id, 3, { option: 1 })).status()).toBe(200);
+  expect(await notices(t.bob)).toEqual([]);
+});
+
+test('답변을 위해 업무를 잠근 동안에도 담당자 변경은 업무 잠금을 기다리지 않는다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  const id = await ask(t.ai, task);
+  const first = (await notices(t.carol))[0]!;
+  expect((await markRead(t.carol, first.id)).status()).toBe(200);
+  const review = await working(t.ai, t.project, '먼저 온 리뷰');
+  await taskOf(await patch(t.ai, review, { step: 'next' }));
+  const client = await owner.connect();
+  try {
+    await client.query('begin');
+    await client.query('select 1 from mandu.tasks where public_id = $1 for update', [task.id]);
+    await setAgentManager({ ...migratorDb, lock_timeout: 1500 }, t.ai.user.publicId, t.bob.user.publicId);
+  } finally {
+    await client.query('rollback');
+    client.release();
+  }
+  const next = await notices(t.bob);
+  expect(next).toMatchObject([{ decisionId: id }, { taskId: review.id }]);
+  expect(next[0]!.id).not.toBe(first.id);
+  await expectError(await markRead(t.carol, first.id), 403, 'forbidden');
+  await expectError(await answer(t.carol.context, id, 1, { option: 1 }), 403, 'forbidden');
+  expect((await decisionOf(t.bob, id)).state).toBe('open');
 });

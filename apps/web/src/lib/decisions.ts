@@ -21,9 +21,13 @@ export function decisionsChanged(): void {
   for (const listener of listeners) listener();
 }
 
+export function useDecisionVersion(): number {
+  return useSyncExternalStore(subscribe, () => version);
+}
+
 /** 내가 처리할 것의 개수. 읽지 못했으면 앞서 읽은 값을 그대로 둔다. at은 지금 화면의 주소다. */
 export function useDecisionCount(at: string): number {
-  const changed = useSyncExternalStore(subscribe, () => version);
+  const changed = useDecisionVersion();
   const [count, setCount] = useState(0);
   // 다른 탭이나 다른 사람이 처리했을 수 있으므로, 가려 둔 탭이 다시 보이면 한 번 다시 읽는다.
   useRevisit(decisionsChanged);
@@ -40,4 +44,20 @@ export function useDecisionCount(at: string): number {
     };
   }, [at, changed]);
   return count;
+}
+
+// 알림을 누른 곳이 이미 열린 화면이면 주소가 바뀌지 않는다. 입력란을 유지한 채 내용을 다시 읽는다.
+const currentNotice = new EventTarget();
+
+export function reopenNotice(): void {
+  currentNotice.dispatchEvent(new Event('open'));
+}
+
+export function useNoticeRefresh(reload: () => Promise<void>, editing = false): void {
+  useEffect(() => {
+    if (editing) return;
+    const refresh = () => void reload();
+    currentNotice.addEventListener('open', refresh);
+    return () => currentNotice.removeEventListener('open', refresh);
+  }, [editing, reload]);
 }

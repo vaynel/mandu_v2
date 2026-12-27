@@ -15,6 +15,18 @@ export interface Me {
   canCreateProjects: boolean;
 }
 
+export interface TaskNotice {
+  changeFields: string[];
+  id: string;
+  kind: 'review' | 'approval' | 'returned' | 'request' | 'decision';
+  projectId: string;
+  project: string;
+  taskId: string;
+  decisionId: string | null;
+  title: string;
+  at: string;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -654,6 +666,10 @@ export const api = {
   documentRequest: (id: string) => request<{ request: DocumentRequestDetail }>(documentRequest(id)).then((body) => body.request),
   approveDocumentRequest: (id: string) => write<{ request: DocumentRequestDetail }>(`${documentRequest(id)}/approve`).then((body) => body.request),
   rejectDocumentRequest: (id: string, note: string) => write<{ request: DocumentRequestDetail }>(`${documentRequest(id)}/reject`, { note }).then((body) => body.request),
+
+  notificationCount: () => request<{ count: number }>('/api/v1/notifications/count').then((body) => body.count),
+  notifications: (offset: number) => request<{ count: number; items: TaskNotice[] }>(`/api/v1/notifications?offset=${offset}`),
+  readNotification: (id: string) => write<{ read: true }>(`/api/v1/notifications/${encodeURIComponent(id)}/read`),
 
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
   decision: (id: string) => request<{ decision: DecisionPage }>(decision(id)).then((body) => body.decision),

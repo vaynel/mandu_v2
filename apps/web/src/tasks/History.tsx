@@ -9,35 +9,8 @@ import { Textarea } from '../ui/Input.js';
 import { EmptyNote } from '../ui/Note.js';
 import { Panel } from '../ui/Panel.js';
 import { Tag } from '../ui/Tag.js';
+import { FIELD } from './fields.js';
 import { useStepName } from './steps.js';
-
-/** 이력과 요청에 나오는 항목의 이름. */
-const FIELD: Record<string, MessageKey> = {
-  title: 'task.field.title',
-  goal: 'task.field.goal',
-  criteria: 'task.field.criteria',
-  owner: 'task.field.owner',
-  ownerId: 'task.field.owner',
-  priority: 'task.field.priority',
-  start: 'task.field.start',
-  due: 'task.field.due',
-  reviewRequired: 'task.field.review',
-  docsRequired: 'task.field.docs',
-  status: 'history.field.status',
-  step: 'history.field.step',
-  hold: 'history.field.hold',
-  predecessor: 'history.field.predecessor',
-  file: 'history.field.file',
-  result: 'history.field.result',
-  created: 'history.field.created',
-  decisionRequested: 'history.field.decisionRequested',
-  decisionAnswered: 'history.field.decisionAnswered',
-  decisionClarify: 'history.field.decisionClarify',
-  decisionExplained: 'history.field.decisionExplained',
-  decisionWithdrawn: 'history.field.decisionWithdrawn',
-  decisionClosed: 'history.field.decisionClosed',
-  agentDecision: 'history.field.agentDecision',
-};
 
 /** 값 하나를 사람이 읽는 말로 바꾼다. 비어 있으면 '없음'. */
 function useValueText(): (field: string, value: unknown) => string {
