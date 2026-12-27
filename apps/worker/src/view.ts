@@ -889,11 +889,11 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   return { text: lines.join('\n'), data };
 }
 
-/** 쓰기 뒤의 결과. 남이 쓴 글은 싣지 않는다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
 /** 책임자를 지정한 뒤의 안내. 이름 대신 서버의 값(종류와 계정 id)만 적어 자료 경계가 필요 없다. */
 export const ownerText = (task: Detail): string =>
   task.owner === null ? '책임자가 없습니다. 정할 때까지 시작할 수 없습니다.' : `책임자는 ${kindLabel(task.owner.kind)}(id=${task.owner.id})입니다. 책임자가 시작하고 진행합니다.`;
 
+/** 쓰기 뒤의 결과. 남이 쓴 글은 싣지 않는다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
 export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}): View {
   const step = stepOf(task);
   const waitingOnOthers = step?.shape === 'gate' && !task.canAdvance;
