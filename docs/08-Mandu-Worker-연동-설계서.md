@@ -140,7 +140,7 @@
 | `mandu_withdraw_decision` | 구현 | `decision_id` | 답변이 오기 전에 자기 요청을 거둠. POST `/worker/v1/decision-requests/{decision}/withdraw` |
 | `mandu_record_decision` | 구현 | `task_id`, `content`, `reason` | 스스로 정한 내용과 사유의 기록. 답변이 필요 없음. POST `/worker/v1/tasks/{task}/agent-decisions` |
 | `mandu_list_documents` | 구현 | `project_id`, `kind`(rule, common, decision, reference), `limit`, `offset` | 업무를 정하기 전에도 읽는 문서의 제목, 종류, 버전, 승인한 사람. 폐지한 문서는 제외. GET `/worker/v1/projects/{project}/documents` |
-| `mandu_get_document` | 구현 | `document_id` | 문서 하나의 전체 내용, 버전, 승인한 사람과 때, 바로 고칠 수 있는지. GET `/worker/v1/documents/{document}` |
+| `mandu_get_document` | 구현 | `document_id`, `offset`(이어 읽을 자리) | 문서 하나의 전체 내용, 버전, 승인한 사람과 때, 바로 고칠 수 있는지. GET `/worker/v1/documents/{document}` |
 | `mandu_create_document` | 구현 | `project_id`, `title`, `body` | 승인 없이 등록한 참고 문서의 id와 버전. "AI 작성"으로 표시. POST `/worker/v1/projects/{project}/documents` |
 | `mandu_update_document` | 구현 | `document_id`, `version`, `title`, `body`, `reason` | AI가 쓴 참고 문서의 새 버전. 사람이 쓰거나 승인한 문서는 거절. PATCH `/worker/v1/documents/{document}` |
 | `mandu_request_document_change` | 구현 | `action`(create, edit, retire), `kind`, `project_id`, `document_id`, `version`, `title`, `body`, `reason` | 올린 변경 요청의 id. 승인 전에는 적용되지 않음. POST `/worker/v1/projects/{project}/document-requests`, `/worker/v1/common-rules/requests`, `/worker/v1/documents/{document}/requests` |
@@ -181,13 +181,13 @@
 
 - **설정** — `MANDU_URL`(https만 허용. 로컬 개발의 `http://127.0.0.1`과 `http://localhost`는 예외)과 `MANDU_TOKEN_FILE`(절대 경로)만 사용. 토큰 파일이 본인만 읽는 파일(0600)이 아니거나 형식이 다르면 시작하지 않고, 호출마다 다시 읽어 다시 붙이기와 교체 발급에 대응
 - **등록** — 저장소에 `.mcp.json`을 두지 않음. Mandu가 도는 개발 서버는 `infra/dev-host/dev-host.sh mcp <이름> [도구]`가 출력하는 명령으로, 그 밖의 서버는 `mandu enroll`이 출력하는 명령으로 등록. Claude Code는 `claude mcp add --scope user mandu -e MANDU_URL=... -e MANDU_TOKEN_FILE=... -- <node의 절대 경로> <mandu.mjs의 절대 경로> mcp` 한 줄. 토큰의 값은 명령과 설정 파일에 적지 않음
-- **도구별 등록** — `mandu mcp install --tool codex`는 확인을 받은 뒤 정식 명령 `codex mcp add`를 실행하고, `--tool antigravity`는 `~/.gemini/config/mcp_config.json`에 추가. 다른 서버의 등록은 유지하고, 같은 이름의 다른 등록이 있거나 파일에 주석이 있으면 변경하지 않고 중단. `--print`는 내용만 표시하고 `mandu mcp remove`가 되돌림
-- **도구마다 다른 AI 팀원** — Codex와 Antigravity는 Claude와 다른 AI 팀원 계정을 사용(2026-12-27 확정). 누가 한 일인지 구분하고, 자기 작업을 스스로 통과시키지 못하는 규칙이 계정 기준이기 때문. `mandu enroll --tool codex`는 `codex.token`에, `--tool antigravity`는 `antigravity.token`에 토큰을 저장. 순서는 [도구를 더하는 순서](#445-도구를-더하는-순서)가 기준
+- **도구별 등록** — `mandu mcp install --tool codex`는 확인을 받은 뒤 정식 명령 `codex mcp add`를 실행하고, `--tool antigravity`는 `~/.gemini/config/mcp_config.json`에 추가. 다른 서버의 등록은 유지하고, 같은 이름의 다른 등록이 있거나 파일에 주석이 있으면 변경하지 않고 중단. Codex의 등록은 `codex mcp get mandu --json`의 응답으로 판단하고 읽을 수 없으면 중단. 명령, 인수, 켜짐까지 같을 때만 이미 등록된 것으로 처리. `--print`는 내용만 표시하고 `mandu mcp remove`가 되돌림
+- **도구마다 다른 AI 팀원** — Codex와 Antigravity는 Claude와 다른 AI 팀원 계정을 사용(2026-12-27 확정). 누가 한 일인지 구분하고, 자기 작업을 스스로 통과시키지 못하는 규칙이 계정 기준이기 때문. `mandu enroll --tool codex`는 `codex.token`에, `--tool antigravity`는 `antigravity.token`에 토큰을 저장. 환경 변수가 다른 도구의 토큰 파일을 가리키면 설치를 중단하고, `--token-file`로 직접 고른 것이면 경고. 다시 붙일 때 그 자리의 살아 있는 토큰이 다른 AI 팀원의 것이면 파일을 보존. 화면이 만든 명령은 `--account`로 대상을 알려 등록 코드를 쓰기 전에 중단하고, 없으면 새 토큰을 다른 이름으로 저장하고 안내. 순서는 [도구를 더하는 순서](#445-도구를-더하는-순서)가 기준
 - **서버 붙이기** — `mandu enroll --url <Mandu 주소>`가 등록 코드를 숨김 입력으로 받아 토큰 파일(`~/.config/mandu/<Mandu 호스트>/agent.token`, 0600)을 생성. 코드를 인수로 주면 거절하고 실패하면 파일을 남기지 않음. `mandu status`는 계정, 책임지는 사람, 서버 이름, 만료, 받은 파일이 서버의 것과 같은지와 도구마다 MCP 등록, 훅 설치 여부를 표시. 두 도구가 같은 AI 팀원으로 등록돼 있으면 알림
 - **토큰 교체** — 떠 있는 `mandu mcp`가 만료 10일 전부터 스스로 교체. 토큰 파일 옆의 잠금 파일(`<토큰 파일>.lock`, 2분이 지나면 낡은 것으로 보고 지움) 안에서 진행하고, 잠근 뒤 파일을 다시 읽어 이미 바뀌었으면 중단. 새 토큰은 임시 파일(0600)에 쓴 뒤 서버가 받아 준 다음에 이름을 바꿔 교체
 - **교체 실패** — 도구 호출을 막지 않고 종류만 표준 오류에 기록한 뒤 다음 확인에서 재시도. 어느 순간에 멈춰도 토큰 파일에는 쓸 수 있는 토큰이 남음. 401을 받았을 때 토큰 파일이 그사이 바뀌었으면 새 토큰으로 한 번만 재전송
 - **결과** — 모델이 읽을 짧은 글과 구조화한 값을 함께 반환. 글 칸은 4천 자에서 자르고 잘랐다고 표시. 결과 하나는 2만 5천 자를 넘지 않게 목록, 이력, 요청의 건수를 줄이고 줄인 수와 다음 쪽의 시작을 알림
-- **Codex의 결과** — Codex는 구조화한 값이 있으면 그것만 모델에 전달하고, 결과를 기본 1만 토큰(UTF-8 4만 바이트)에서 자름(0.172.0에서 확인). 접속한 도구가 Codex이면 조회 결과는 자료 경계가 든 글만 주고 3만 2천 바이트에 맞춰 건수를 줄임. 줄일 수 없는 규칙과 긴 문서는 그대로 주고 나눠 읽도록 안내. Antigravity는 긴 결과를 파일로 저장하고 앞뒤를 보여 주므로 그대로 전달
+- **Codex의 결과** — Codex는 구조화한 값이 있으면 그것만 모델에 전달하고, 결과를 기본 1만 토큰(UTF-8 4만 바이트)에서 자름(0.172.0에서 확인). 접속한 도구가 Codex이면 조회 결과는 자료 경계가 든 글만 주고 3만 2천 바이트에 맞춰 건수를 줄임. 규칙 본문은 1만 8천 바이트까지 싣고, 싣지 못한 규칙은 자르지 않고 빼서 맨 앞에 `[규칙 불완전]`과 문서 id를 기재. 긴 문서는 `mandu_get_document`가 2만 4천 바이트씩 나눠 주고 맨 앞에 이어 읽을 `offset`을 표시. Antigravity는 긴 결과를 파일로 저장하고 앞뒤를 보여 주므로 그대로 전달
 - **자료 경계** — 사람이나 다른 AI가 적은 글(제목, 목표, 결과, 요청의 글, 이름)은 호출마다 새로 만든 표식의 경계 안에 넣고 구조화한 값에서는 `untrusted: true`로 표시. 경계는 속임을 막지 못하며 실제 방어는 서버의 권한 판단과 도구 목록의 제한
 - **결정 요청의 답변** — 책임지는 사람의 답변임은 서버가 확인한 값(`answered_by_manager`, 고른 선택지의 번호)으로 경계 밖에 표시하고, 업무를 이어받은 AI에게는 앞 AI의 요청에 온 답변이라고 구분(`requested_by_me`)하며, 답변의 글과 의견은 경계 안에 유지. 답변이 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않는다는 안내를 결과에 함께 기재
 - **규칙의 표시** — 작업 규칙과 공통 규칙은 사람이 승인한 규칙이라는 것을 서버가 확인한 값(`approved_rule`, 승인한 사람, 승인 시각)으로 경계 밖에 표시하고 일하는 기준으로 지키도록 안내. 규칙의 글은 경계 안에 유지. 규칙은 병합, 배포, 삭제, 권한 확대, 비밀값 공개의 허가를 대신하지 않으며 대화의 사용자 지시와 어긋나면 사용자 지시를 우선
@@ -277,7 +277,7 @@
 #### 4.4.3 실패와 설치
 
 - **실패** — 서버가 응답하지 않거나 토큰 파일이 없어도 훅은 아무것도 출력하지 않고 0으로 종료. 보내지 못한 활동은 1분 뒤에, 보내지 못한 연결은 다음 신호 때 다시 전송
-- **설치** — `mandu hooks install [--tool codex 또는 antigravity]`가 바뀔 내용을 먼저 보이고 확인을 받은 뒤 도구의 사용자 설정(Claude Code는 `~/.claude/settings.json`)에 추가. `--print`는 내용만 표시하고 `--yes`는 확인을 생략. 원본을 같은 폴더에 복사하고 다른 설정과 훅, 링크와 권한을 유지. 두 번 실행해도 겹치지 않고 JSON이 깨져 있으면 중단
+- **설치** — `mandu hooks install [--tool codex 또는 antigravity]`가 바뀔 내용을 먼저 보이고 확인을 받은 뒤 도구의 사용자 설정(Claude Code는 `~/.claude/settings.json`)에 추가. `--print`는 내용만 표시하고 `--yes`는 확인을 생략. 원본을 같은 폴더에 본인만 읽는 파일(0600)로 복사하고(복사하지 못하면 중단) 다른 설정과 훅, 링크와 권한을 유지. 두 번 실행해도 겹치지 않고 JSON이 깨져 있으면 중단
 - **제거와 확인** — `mandu hooks remove`는 자기가 더한 것만 제거. `mandu status`가 설치 여부와, 훅이 부르는 Node와 명령 파일이 남아 있는지를 표시. nvm에서 그 Node 버전을 지우면 훅이 실행되지 않으므로 다시 설치. 훅의 명령에는 토큰 파일의 경로만 들어가고 값은 들어가지 않음
 - **Mandu가 도는 서버** — 토큰 파일이 기본 자리에 없으므로 `infra/dev-host/dev-host.sh hooks <이름> [도구]`가 경로를 채운 설치 명령을 출력
 - **한계** — SSH가 끊기거나 프로세스가 강제로 끝나면 종료 신호가 오지 않음. 작업 중이었으면 30분 뒤 확인 필요로 표시되고, 입력 대기였으면 다른 대화가 이어받거나 업무가 끝날 때까지 입력 대기로 남음. 사용자가 작업을 중단한(Esc) 뒤에도 `Stop`이 오지 않아 30분 뒤 확인 필요로 표시
@@ -303,7 +303,7 @@
 | 종료 | `SessionEnd` | `SessionEnd`. 대화를 닫고 약 1분 뒤 도착 | 없음. 입력 대기로 유지 |
 | 비대화형 구분 | 환경 변수 | 띄운 명령(`codex exec`). 볼 수 없으면 대화 파일의 첫 줄 | 띄운 명령(`agy -p`). 실제 실행은 미확인 |
 
-- **Codex의 신뢰** — Codex는 사용자가 훅을 읽고 신뢰해야 실행. 설치 명령은 이 확인을 대신하지 않고 할 일로 안내하며, 훅의 내용이 바뀌면 다시 신뢰해야 함. 신뢰는 훅의 순서로 기억되므로 다른 훅의 뒤에 추가
+- **Codex의 신뢰** — Codex는 사용자가 훅을 읽고 신뢰해야 실행. 설치 명령은 이 확인을 대신하지 않고 할 일로 안내하며, 훅의 내용이 바뀌면 다시 신뢰해야 함. 신뢰는 훅의 순서로 기억되므로 다른 훅의 뒤에 추가하고, 다시 설치할 때는 있던 자리에서 교체
 - **Codex의 백그라운드 서비스** — 대화형 Codex는 따로 떠 있는 `codex app-server`가 훅을 실행하므로 터미널에서 준 `MANDU_HOOKS_QUIET`가 적용되지 않을 수 있음
 - **Antigravity의 종료** — 대화를 닫아도 신호가 없어 입력 대기로 유지. 30분이 지나면 화면에 종료 여부를 알 수 없다고 표시하고, 다른 대화가 이어받거나 업무가 끝나면 종료
 - **Antigravity의 하위 에이전트** — `rootConversationId`로 본 대화를 찾음. 내장 안내에는 이 칸이 없어 보내지 않는 버전에서는 하위 에이전트가 별도의 대화로 기록될 수 있음
