@@ -30,7 +30,7 @@ import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
    - 인증은 Authorization 헤더의 AI 팀원 토큰뿐이다. 쿠키는 읽지 않는다. 반대로 /api/v1은 토큰을 받지 않는다. 두 길은 섞이지 않는다.
    - 하나만 예외다. 새 서버를 붙이는 등록 경로(POST /worker/v1/enrollments)는 아직 토큰이 없어 일회용 등록 코드로 인증한다.
      이 경로는 토큰 범위 밖의 따로 둔 범위에 혼자 등록한다(registerEnrollmentRoute). 코드를 만드는 경로는 워커 주소에 없다(사람의 세션으로만 만든다).
-   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 결정 요청의 답변, 문서 변경 요청의 승인, 반려, 삭제, 보류, 취소, 초대와 구성원에 관한 경로는 두지 않는다.
+   - 여기 등록한 경로가 AI가 닿을 수 있는 전부다(허용 목록). 결정 요청의 답변, 문서 변경 요청의 승인, 반려, 삭제, 보류, 취소, 초대와 구성원을 바꾸는 경로는 두지 않는다. 구성원은 목록만 읽는다.
    - 허용 여부는 /api/v1과 같은 DB 함수가 판단한다. 여기서는 형식을 확인해 넘길 뿐이고 역할을 비교하지 않는다.
    - 사람이 적은 글(제목, 목표, 결과, 요청의 글)은 그대로 준다. 자료임을 표시해 모델에 넘기는 것은 MCP 쪽이 한다. */
 
@@ -143,6 +143,14 @@ export async function registerEnrollmentRoute(app: FastifyInstance, deps: { conf
     );
   });
 }
+
+// 프로젝트의 구성원. 업무를 누구에게 할당할지 고르는 데 필요한 것만 싣는다. AI 팀원을 책임지는 사람은 싣지 않는다.
+const memberSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: [...person.required, 'role', 'isMe'],
+  properties: { ...person.properties, role: { enum: ['owner', 'admin', 'member'] }, isMe: { type: 'boolean' } },
+} as const;
 
 // 쪽을 나눈 업무 목록. 전체 건수와 다음 쪽의 시작을 함께 알린다.
 const taskPageSchema = {
@@ -365,6 +373,21 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     worker.get('/worker/v1/projects', { schema: { querystring: noQuery, response: { 200: wrap('projects', { type: 'array', items: projectSummarySchema }) } } }, async (request) => {
       return { projects: await read(request, myProjects) };
     });
+
+    // 한 프로젝트의 구성원. 구성원이 아니면 DB 함수가 없는 프로젝트와 같은 답으로 거절한다.
+    worker.get(
+      '/worker/v1/projects/:project/members',
+      { schema: { params: projectParams, querystring: noQuery, response: { 200: wrap('members', { type: 'array', items: memberSchema }) } } },
+      async (request) => {
+        const { project } = request.params as { project: string };
+        const me = agentOf(request).publicId;
+        const members = await read(request, async (tx) => {
+          const { rows } = await tx.query<{ members: Array<{ id: string; displayName: string; kind: string; role: string }> }>('select mandu.project_members($1) as members', [project]);
+          return rows[0]!.members;
+        });
+        return { members: members.map(({ id, displayName, kind, role }) => ({ id, displayName, kind, role, isMe: id === me })) };
+      },
+    );
 
     // 한 프로젝트의 업무. 내가 맡은 것만 보기가 기본이다. 한 번에 많아야 50건.
     worker.get(

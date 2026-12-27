@@ -161,6 +161,7 @@ export const responses = {
     device: z.object({ id: z.string(), name: z.string() }).optional(),
   }),
   projects: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string(), timeZone: z.string(), role: z.string(), state: z.string() })) }),
+  members: z.object({ members: z.array(z.object({ ...person.shape, role: z.string(), isMe: z.boolean() })) }),
   taskPage: z.object({ tasks: z.array(card), total: z.number(), limit: z.number(), offset: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable() }),
   task: z.object({ task: detail }),
   // 규칙과 결정 기록은 027 전의 Mandu 서버는 싣지 않는다.
@@ -190,6 +191,7 @@ export const responses = {
 export type Account = z.infer<typeof responses.account>['account'];
 export type DeviceRef = NonNullable<z.infer<typeof responses.account>['device']>;
 export type Projects = z.infer<typeof responses.projects>['projects'];
+export type Members = z.infer<typeof responses.members>['members'];
 export type TaskPage = z.infer<typeof responses.taskPage>;
 export type DocumentPage = z.infer<typeof responses.documentPage>;
 export type Document = z.infer<typeof responses.document>['document'];
@@ -317,6 +319,16 @@ export function projectsView(fence: Fence, projects: Projects): View {
   const lines = [fence.notice, `내가 구성원인 프로젝트 ${projects.length}개.`];
   for (const p of projects) lines.push(`- id=${p.id} | 이름 ${fence.wrap(quote(p.name, SNIPPET_LIMIT))} | 상태 ${p.state}`);
   if (projects.length === 0) lines.push('참여한 프로젝트가 없습니다. 책임지는 사람이 초대를 수락해야 보입니다.');
+  return { text: lines.join('\n'), data };
+}
+
+const ROLE_LABEL: Record<string, string> = { owner: '소유자', admin: '팀장', member: '팀원' };
+
+/** 프로젝트의 구성원. 이름은 남이 적은 글이라 자료로 싼다. */
+export function membersView(fence: Fence, projectId: string, members: Members): View {
+  const data = { project_id: projectId, count: members.length, members: members.map((m) => ({ id: m.id, name: quote(m.displayName, SNIPPET_LIMIT), kind: m.kind, role: m.role, is_me: m.isMe })) };
+  const lines = [fence.notice, `프로젝트 ${projectId}의 구성원 ${members.length}명.`];
+  for (const m of members) lines.push(`- id=${m.id} | 이름 ${fence.wrap(quote(m.displayName, SNIPPET_LIMIT))} | ${kindLabel(m.kind)} | 역할 ${ROLE_LABEL[m.role] ?? '알 수 없음'}${m.isMe ? ' | [나]' : ''}`);
   return { text: lines.join('\n'), data };
 }
 
@@ -587,8 +599,9 @@ const FIELD_LABEL: Record<LongField, string> = { goal: '목표', criteria: '완�
 function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why: string }> {
   const actions: Array<{ tool: string; why: string }> = [];
   if (task.canEdit) {
-    if (task.status === 'todo') actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
-    actions.push({ tool: 'mandu_update_task', why: '내가 고칠 수 있는 업무' }, { tool: 'mandu_report_progress', why: '작업 결과를 적을 수 있음' });
+    // 내가 만들어 다른 구성원에게 할당했거나 책임자가 없는 업무는 시작하라고 권하지 않는다. 내 계정을 읽지 못했으면 가리지 않는다.
+    if (task.status === 'todo' && (myId === null || task.owner?.id === myId)) actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
+    actions.push({ tool: 'mandu_update_task', why: task.status === 'todo' ? '내가 고칠 수 있는 업무. 시작 전이라 책임자도 바꿀 수 있음' : '내가 고칠 수 있는 업무' }, { tool: 'mandu_report_progress', why: '작업 결과를 적을 수 있음' });
   }
   if (task.canAttach) actions.push({ tool: 'mandu_attach_image', why: '그림을 붙일 수 있음' });
   if (task.canAdvance && !blockedByDecision(task)) {
@@ -875,6 +888,10 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   for (const i of waiting.reviewed.items) lines.push(`- 업무 ${title(i.task)} | ${i.outcome === 'passed' ? '통과' : '되돌림'}${i.step === null ? '' : ` | 단계 ${i.step.label}`} | ${personText(fence, i.by)} | ${i.at}`);
   return { text: lines.join('\n'), data };
 }
+
+/** 책임자를 지정한 뒤의 안내. 이름 대신 서버의 값(종류와 계정 id)만 적어 자료 경계가 필요 없다. */
+export const ownerText = (task: Detail): string =>
+  task.owner === null ? '책임자가 없습니다. 정할 때까지 시작할 수 없습니다.' : `책임자는 ${kindLabel(task.owner.kind)}(id=${task.owner.id})입니다. 책임자가 시작하고 진행합니다.`;
 
 /** 쓰기 뒤의 결과. 남이 쓴 글은 싣지 않는다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
 export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}): View {

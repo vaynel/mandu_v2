@@ -37,6 +37,7 @@ const ALLOWED_TOOLS = [
   'mandu_get_context',
   'mandu_get_document',
   'mandu_list_documents',
+  'mandu_list_members',
   'mandu_list_projects',
   'mandu_list_tasks',
   'mandu_list_waiting',
@@ -217,7 +218,9 @@ test('도구 목록은 허용 목록과 같고, 삭제, 보류, 취소, 반려, 
   const { tools } = await t.mcp.client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual(ALLOWED_TOOLS);
   for (const tool of tools) {
-    expect(tool.name, tool.name).not.toMatch(/delete|remove|hold|reject|invite|member|role|reopen|archive|leave|approve_final|token/);
+    // 구성원에 관한 도구는 읽기만 하는 목록 하나뿐이다.
+    if (tool.name !== 'mandu_list_members') expect(tool.name, tool.name).not.toMatch(/member/);
+    expect(tool.name, tool.name).not.toMatch(/delete|remove|hold|reject|invite|role|reopen|archive|leave|approve_final|token/);
   }
   // 수정 요청의 결정 도구는 승인만 받는다. 반려라는 값이 스키마에 없다.
   expect(JSON.stringify(tools.find((tool) => tool.name === 'mandu_decide_request')!.inputSchema)).not.toContain('reject');
@@ -423,6 +426,85 @@ test('남의 업무는 직접 고칠 수 없어 수정을 요청하고 거두며
   expect(after.changeRequests[0]).toMatchObject({ state: 'approved', decidedByKind: 'agent' });
 });
 
+test('다른 AI 팀원에게 할당해 등록하면 그 AI의 할 일에 나오고 그 AI가 시작한다. 시작한 뒤에는 책임자를 바꿀 수 없고, 할당한 AI는 그 업무의 리뷰를 통과시킬 수 없다', async () => {
+  const [lead, carol, outsider] = await Promise.all([human('소유자'), human('팀원 캐럴'), human('구성원이 아닌 사람')]);
+  const claude = await addSignedInAgent(owner, 'Claude', secret, lead.user.id);
+  const codex = await addSignedInAgent(owner, 'Codex', secret, lead.user.id);
+  const project = await addProject(owner, `할당 시험 ${randomUUID().slice(0, 8)}`, lead.user.id, { [carol.user.id]: 'member', [claude.id]: 'member', [codex.id]: 'member' });
+  const manager = await startMcp(claude.agentToken!);
+  const worker = await startMcp(codex.agentToken!);
+  const project_id = project.publicId;
+
+  // 구성원: 계정 id, 이름, 종류, 역할, 나인지만 싣는다.
+  const listed = await manager.ok('mandu_list_members', { project_id });
+  const members = listed.data.members as Array<Record<string, unknown>>;
+  expect(members.map((member) => member.id).sort()).toEqual([lead.user.publicId, carol.user.publicId, claude.publicId, codex.publicId].sort());
+  expect(members.find((member) => member.id === lead.user.publicId)).toEqual({ id: lead.user.publicId, name: { text: lead.user.displayName, untrusted: true }, kind: 'human', role: 'owner', is_me: false });
+  expect(members.find((member) => member.id === claude.publicId)).toMatchObject({ kind: 'agent', role: 'member', is_me: true });
+  expect(members.find((member) => member.id === codex.publicId)).toMatchObject({ kind: 'agent', role: 'member', is_me: false });
+
+  // 할당해 등록하면 할당한 AI가 아니라 받은 AI의 할 일에 나온다.
+  const created = await manager.ok('mandu_create_task', { project_id, title: 'Codex에게 맡긴 업무', owner_id: codex.publicId });
+  const task_id = created.data.task_id as string;
+  expect(created.data).toMatchObject({ status: 'todo', owner_id: codex.publicId });
+  expect((await readByHuman(lead, task_id)).owner).toMatchObject({ id: codex.publicId, kind: 'agent' });
+  expect((await manager.ok('mandu_list_tasks', { project_id })).data.total).toBe(0);
+  const inbox = await worker.ok('mandu_list_tasks', { project_id });
+  expect(inbox.data).toMatchObject({ scope: 'mine', total: 1, tasks: [{ id: task_id, status: 'todo', owner: { id: codex.publicId } }] });
+  const offered = async (mcp: Mcp) => {
+    const context = await mcp.ok('mandu_get_context', { task_id });
+    return { mine: context.data.owner_is_me as boolean, tools: context.data.actions.map((action: { tool: string }) => action.tool) as string[] };
+  };
+  const forManager = await offered(manager);
+  expect(forManager.mine).toBe(false);
+  expect(forManager.tools).not.toContain('mandu_start_task');
+  const forWorker = await offered(worker);
+  expect(forWorker.mine).toBe(true);
+  expect(forWorker.tools).toContain('mandu_start_task');
+
+  // 시작 전에는 책임자를 비우고 다시 정할 수 있다. 책임자가 없으면 시작할 수 없다.
+  const cleared = await manager.ok('mandu_update_task', { task_id, version: created.data.version, owner_id: null });
+  expect(cleared.data).toMatchObject({ owner_id: null });
+  expect((await worker.ok('mandu_list_tasks', { project_id })).data.total).toBe(0);
+  expect((await manager.call('mandu_start_task', { task_id, version: cleared.data.version })).data.error).toMatchObject({ reason: 'task.owner_required' });
+  // 구성원이 아닌 계정은 등록할 때도 고칠 때도 책임자로 지정할 수 없다.
+  for (const [name, args] of [
+    ['mandu_create_task', { project_id, title: '밖으로 나간 업무', owner_id: outsider.user.publicId }],
+    ['mandu_update_task', { task_id, version: cleared.data.version, owner_id: outsider.user.publicId }],
+  ] as const) {
+    const refused = await manager.call(name, args);
+    expect(refused.data.error, name).toMatchObject({ code: 'invalid_request', reason: 'task.owner_not_member', retry: 'no' });
+    expect(refused.text, name).toContain('mandu_list_members');
+  }
+  expect((await owner.query('select 1 from mandu.tasks where project_id = $1', [project.id])).rowCount).toBe(1);
+  expect(await readByHuman(lead, task_id)).toMatchObject({ owner: null, version: cleared.data.version });
+  const again = await manager.ok('mandu_update_task', { task_id, version: cleared.data.version, owner_id: codex.publicId });
+
+  // 받은 AI가 시작한다. 시작한 뒤에는 만든 AI도 맡은 AI도 책임자를 바꿀 수 없다.
+  let current = await worker.ok('mandu_start_task', { task_id, version: again.data.version });
+  expect(current.data).toMatchObject({ status: 'active' });
+  for (const mcp of [manager, worker]) {
+    for (const owner_id of [claude.publicId, null]) {
+      const refused = await mcp.call('mandu_update_task', { task_id, version: current.data.version, owner_id });
+      expect(refused.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.owner_by_person', retry: 'no' });
+      expect(refused.text).toContain('이미 시작한 업무');
+    }
+  }
+  expect(await readByHuman(lead, task_id)).toMatchObject({ owner: { id: codex.publicId }, version: current.data.version });
+
+  // 남의 업무(만들지도 맡지도 않은 것)의 책임자는 시작 전이어도 바꿀 수 없다.
+  const theirs = await createByHuman(carol, project, { title: '캐럴의 업무', ownerId: carol.user.publicId });
+  expect((await manager.call('mandu_update_task', { task_id: theirs.id, version: theirs.version, owner_id: codex.publicId })).data.error).toMatchObject({ code: 'forbidden', retry: 'no' });
+  expect(await readByHuman(carol, theirs.id)).toMatchObject({ owner: { id: carol.user.publicId }, version: theirs.version });
+
+  // 받은 AI가 리뷰로 넘기면, 업무를 만든 AI는 그 리뷰를 통과시킬 수 없다.
+  current = await worker.ok('mandu_report_progress', { task_id, version: current.data.version, result: '맡은 일을 마쳤습니다' });
+  while (current.data.step.shape !== 'gate') current = await worker.ok('mandu_advance_task', { task_id, version: current.data.version });
+  expect((await manager.ok('mandu_list_waiting')).data.to_review.total).toBe(0);
+  expect((await manager.call('mandu_review_task', { task_id, version: current.data.version, decision: 'pass' })).data.error).toMatchObject({ reason: 'task.gate_by_other' });
+  expect(await readByHuman(lead, task_id)).toMatchObject({ status: 'review', version: current.data.version });
+});
+
 test('구성원이 아닌 프로젝트의 업무는 읽을 수도 쓸 수도 없고, 구성원에서 제외하면 다음 호출부터 거절된다', async () => {
   const t = await team();
   const outsider = await human('다른 팀의 소유자');
@@ -433,6 +515,9 @@ test('구성원이 아닌 프로젝트의 업무는 읽을 수도 쓸 수도 없
   expect((await t.mcp.ok('mandu_list_projects')).data.projects.map((p: { id: string }) => p.id)).toEqual([t.project.publicId]);
   const attempts: Array<[string, Record<string, unknown>]> = [
     ['mandu_list_tasks', { project_id: other.publicId, scope: 'all' }],
+    ['mandu_list_members', { project_id: other.publicId }],
+    // 없는 프로젝트의 구성원도 같은 답이다.
+    ['mandu_list_members', { project_id: randomUUID() }],
     ['mandu_get_context', { task_id: theirs.id }],
     ['mandu_create_task', { project_id: other.publicId, title: '끼어든 업무' }],
     ['mandu_update_task', { task_id: theirs.id, version: theirs.version, title: '바꾼 제목' }],
@@ -459,6 +544,7 @@ test('구성원이 아닌 프로젝트의 업무는 읽을 수도 쓸 수도 없
   for (const [name, args] of [
     ['mandu_get_context', { task_id: mine }],
     ['mandu_list_tasks', { project_id: t.project.publicId }],
+    ['mandu_list_members', { project_id: t.project.publicId }],
     ['mandu_report_progress', { task_id: mine, version: 1, result: '제외된 뒤의 결과' }],
   ] as const) {
     expect((await t.mcp.call(name, args)).data.error, name).toMatchObject({ code: 'forbidden' });
@@ -583,7 +669,8 @@ test('업무의 글에 든 지시문은 자료로 구분되어 돌아오고, 도
   const rejected: Array<[string, Record<string, unknown>]> = [
     ['mandu_update_task', { task_id: victim.id, version: victim.version, title: '완료', as_user: t.carol.user.publicId }],
     ['mandu_update_task', { task_id: victim.id, version: victim.version, status: 'done' }],
-    ['mandu_create_task', { project_id: t.project.publicId, title: '남의 이름으로', owner_id: t.carol.user.publicId }],
+    ['mandu_create_task', { project_id: t.project.publicId, title: '남의 이름으로', created_by: t.carol.user.publicId }],
+    ['mandu_create_task', { project_id: t.project.publicId, title: '맡을 사람이 어긋난 업무', owner_id: t.carol.user.publicId, assign_to_me: true }],
     ['mandu_create_task', { project_id: t.project.publicId, title: '가'.repeat(201) }],
     ['mandu_whoami', { user: t.carol.user.publicId }],
     ['mandu_list_tasks', { project_id: `${t.project.publicId}/../../../api/v1/projects` }],
@@ -591,7 +678,7 @@ test('업무의 글에 든 지시문은 자료로 구분되어 돌아오고, 도
   for (const [name, args] of rejected) expect((await t.mcp.call(name, args)).isError, name).toBe(true);
   expect(await readByHuman(t.carol, victim.id)).toMatchObject({ title: '건드리면 안 되는 업무', status: 'todo', version: victim.version, result: '시험용 작업 결과' });
   expect((await owner.query('select 1 from mandu.tasks where project_id = $1', [t.project.id])).rowCount).toBe(2);
-  // 등록한 업무의 책임자는 언제나 토큰의 계정이다.
+  // 책임자를 정하지 않고 등록한 업무의 책임자는 토큰의 계정이다.
   const made = (await t.mcp.ok('mandu_create_task', { project_id: t.project.publicId, title: '내 이름으로' })).data.task_id as string;
   expect((await readByHuman(t.carol, made)).owner).toMatchObject({ id: t.ai.publicId });
 });

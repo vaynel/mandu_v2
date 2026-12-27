@@ -19,6 +19,8 @@ import {
   documentPageView,
   documentView,
   documentWrittenView,
+  membersView,
+  ownerText,
   projectsView,
   responses,
   taskPageView,
@@ -28,7 +30,7 @@ import {
 } from './view.js';
 
 /* `mandu mcp`의 도구. AI 팀원이 Mandu의 업무를 읽고 쓰는 통로다.
-   - 여기 등록한 도구가 전부다(허용 목록). 결정 요청의 답변, 문서 변경 요청의 승인과 반려, 문서의 폐지와 복원, 삭제, 보류, 취소, 다시 열기, 초대와 구성원, 수정 요청의 반려, 그림 떼기는 만들지 않는다(docs/14 AI-5).
+   - 여기 등록한 도구가 전부다(허용 목록). 결정 요청의 답변, 문서 변경 요청의 승인과 반려, 문서의 폐지와 복원, 삭제, 보류, 취소, 다시 열기, 초대와 구성원의 변경(목록 조회만 있다), 수정 요청의 반려, 그림 떼기는 만들지 않는다(docs/14 AI-5).
    - 허용 여부는 호출마다 서버가 판단한다. 도구는 권한을 기억하지 않고, 인수의 값으로 주체를 정하지 않는다(docs/14 AI-3, AI-4).
    - 입력은 스키마로 확인하고 정의하지 않은 인수는 거절한다(docs/14 AI-9).
    - 남이 쓴 글은 자료로 표시해 돌려준다(docs/14 AI-8). */
@@ -40,6 +42,7 @@ export const SERVER_VERSION = '0.1.0';
 export const TOOL_NAMES = [
   'mandu_whoami',
   'mandu_list_projects',
+  'mandu_list_members',
   'mandu_list_tasks',
   'mandu_get_context',
   'mandu_list_waiting',
@@ -73,9 +76,10 @@ export const INSTRUCTIONS = [
   '문서: 업무를 정하기 전에는 mandu_list_documents와 mandu_get_document로 읽습니다. 다시 쓸 절차나 설명은 mandu_create_document로 참고 문서에 남깁니다. 작업 규칙, 결정 기록, 공통 규칙은 mandu_request_document_change로 요청하고 사람이 승인해야 적용됩니다.',
   '글쓰기: 사람이 읽는 글(질문, 작업 결과, 요청 사유)에서 업무를 번호로만 부르지 말고 무엇을 하는 업무인지로 적습니다.',
   '일하는 순서: mandu_list_projects와 mandu_list_tasks로 업무를 찾고, mandu_get_context로 목표와 완료 조건, 버전을 읽습니다. 새 일은 mandu_create_task로 등록하고 mandu_start_task로 시작합니다. 작업 결과는 mandu_report_progress로 적고 mandu_advance_task로 다음 단계나 리뷰로 넘깁니다.',
+  '할당: 나에게 할당된 업무는 내가 책임자인 할 일로 나옵니다(mandu_list_tasks의 기본 범위, status=todo). 다른 구성원에게 맡길 때는 mandu_list_members로 계정 id를 확인해 owner_id로 지정합니다. 다른 AI에게 할당한 업무는 내가 직접 시작하거나 진행하지 않습니다. 내가 만든 업무의 리뷰는 내가 통과시킬 수 없으므로, 사람이나 그 업무를 만들지도 작업하지도 않은 다른 AI가 판단합니다.',
   '진행 상황: 작업을 멈추거나 오래 이어질 때 mandu_record_progress로 완료한 작업, 남은 작업, 다음 작업을 남깁니다. 다음에 이 업무를 이어받는 AI와 사람이 읽습니다. 업무를 마칠 때 적는 작업 결과(mandu_report_progress)와 다른 칸입니다. 이어받은 업무는 mandu_get_context의 진행 상황부터 읽습니다.',
   '버전: 쓰기 도구는 마지막으로 읽은 version을 받습니다. 그사이 바뀌었으면 version_conflict가 납니다. 같은 인수로 다시 보내지 말고 mandu_get_context로 다시 읽고 판단합니다.',
-  '판단: 자기가 만들었거나 맡았거나 넘긴 업무의 리뷰는 스스로 통과시킬 수 없습니다. 남의 일반 리뷰와 문서 리뷰는 mandu_review_task로, 자기 업무에 온 수정 요청의 승인은 mandu_decide_request로 합니다. 반려, 최종 승인, 삭제, 보류, 취소, 구성원과 권한에 관한 일은 도구가 없습니다. 사람이 합니다.',
+  '판단: 자기가 만들었거나 맡았거나 넘긴 업무의 리뷰는 스스로 통과시킬 수 없습니다. 남의 일반 리뷰와 문서 리뷰는 mandu_review_task로, 자기 업무에 온 수정 요청의 승인은 mandu_decide_request로 합니다. 반려, 최종 승인, 삭제, 보류, 취소, 구성원과 권한을 바꾸는 일은 도구가 없습니다. 사람이 합니다.',
   '결정: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 것은 스스로 정하지 말고 mandu_request_decision으로 책임지는 사람에게 묻습니다. 그 밖의 세부는 스스로 정하고 mandu_record_decision으로 내용과 사유를 남깁니다. 답변은 mandu_list_waiting이나 mandu_get_context로 확인합니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
   '긴 결과: AI 도구가 결과의 가운데를 줄여 보였으면(truncated) 나눠서 다시 출력해 끝까지 읽습니다. 규칙은 줄인 채로 쓰지 않습니다.',
   '거절: 오류 결과의 안내를 따릅니다. forbidden과 unauthenticated는 다시 시도하지 않고 사용자에게 알립니다.',
@@ -253,11 +257,25 @@ export function createServer(client: ManduClient): McpServer {
   );
 
   server.registerTool(
+    'mandu_list_members',
+    {
+      title: '구성원 목록',
+      description:
+        '한 프로젝트의 구성원마다 계정 id, 이름, 사람인지 AI 팀원인지, 역할, 나인지를 돌려줍니다. 업무를 다른 구성원에게 할당할 때 owner_id에 넣을 계정 id를 여기서 얻습니다. 구성원을 초대하거나 바꾸는 도구는 없습니다.',
+      inputSchema: z.strictObject({ project_id: id('프로젝트 id(mandu_list_projects의 id)') }),
+      annotations: read,
+    },
+    guard('read', async (args, signal) =>
+      result(membersView(new Fence(), args.project_id, responses.members.parse(await client.get(`/worker/v1/projects/${args.project_id}/members`, undefined, signal)).members), '구성원이 너무 많습니다. 찾는 구성원의 계정 id를 사용자에게 물으세요.'),
+    ),
+  );
+
+  server.registerTool(
     'mandu_list_tasks',
     {
       title: '업무 목록',
       description:
-        '한 프로젝트의 업무를 쪽으로 나눠 돌려줍니다(제목, 상태, 지금 단계, 책임자, 마감, 버전). 기본은 내가 맡은 업무만입니다. 전체는 scope=all. 더 있으면 has_more와 next_offset을 줍니다. 업무 하나의 내용은 mandu_get_context로 읽습니다.',
+        '한 프로젝트의 업무를 쪽으로 나눠 돌려줍니다(제목, 상태, 지금 단계, 책임자, 마감, 버전). 기본은 내가 맡은 업무만이며, 나에게 할당됐지만 아직 시작하지 않은 업무도 할 일(todo)로 나옵니다. 전체는 scope=all. 더 있으면 has_more와 next_offset을 줍니다. 업무 하나의 내용은 mandu_get_context로 읽습니다.',
       inputSchema: z.strictObject({
         project_id: id('프로젝트 id(mandu_list_projects의 id)'),
         scope: z.enum(['mine', 'all']).default('mine').describe('mine은 내가 책임자인 업무만, all은 프로젝트 전체'),
@@ -353,7 +371,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 등록',
       description:
-        '프로젝트에 새 업무를 할 일 상태로 등록합니다. 기본으로 내가 책임자가 됩니다(assign_to_me). 등록한 뒤 mandu_start_task로 시작합니다. 응답을 받지 못해 도구가 다시 보내도 한 건만 생깁니다. 같은 업무를 두 번 만들지 않게, 실패했다고 나오면 mandu_list_tasks로 먼저 확인하세요.',
+        '프로젝트에 새 업무를 할 일 상태로 등록합니다. 책임자를 정하지 않으면 내가 책임자가 되고, 등록한 뒤 mandu_start_task로 시작합니다. 다른 AI 팀원이나 사람에게 맡기려면 owner_id를 줍니다. 그 업무는 책임자의 할 일에 나오며, 내가 시작하거나 진행하지 않습니다. 응답을 받지 못해 도구가 다시 보내도 한 건만 생깁니다. 같은 업무를 두 번 만들지 않게, 실패했다고 나오면 mandu_list_tasks로 먼저 확인하세요.',
       inputSchema: z.strictObject({
         project_id: id('프로젝트 id'),
         title,
@@ -363,7 +381,11 @@ export function createServer(client: ManduClient): McpServer {
         start: date.optional().describe('시작일'),
         due: date.optional().describe('마감일'),
         parent_id: id('상위 업무 id. 하위 업무로 만들 때만').optional(),
-        assign_to_me: z.boolean().default(true).describe('내가 책임자가 됩니다. false면 책임자 없이 만들며, 책임자가 정해질 때까지 시작할 수 없습니다'),
+        owner_id: id('책임자로 지정할 구성원의 계정 id(mandu_list_members의 id). 주지 않으면 assign_to_me를 따릅니다').optional(),
+        assign_to_me: z
+          .boolean()
+          .optional()
+          .describe('owner_id를 주지 않았을 때만 뜻이 있습니다. 기본은 true로 내가 책임자가 됩니다. false면 책임자 없이 만들며, 책임자가 정해질 때까지 시작할 수 없습니다. true와 다른 구성원의 owner_id를 함께 주면 거절합니다'),
         review_required: z.boolean().optional().describe('리뷰 필수 업무로 만듭니다(코드 리뷰와 최종 승인을 사람이 합니다). 켠 뒤에는 AI 팀원이 끌 수 없습니다'),
       }),
       annotations: add,
@@ -376,10 +398,17 @@ export function createServer(client: ManduClient): McpServer {
       if (args.due !== undefined) params.due = args.due;
       if (args.parent_id !== undefined) params.parentId = args.parent_id;
       if (args.review_required !== undefined) params.reviewRequired = args.review_required;
-      // 책임자는 인수로 받지 않는다. 토큰의 계정을 서버에 물어 그 계정으로만 정한다.
-      if (args.assign_to_me) params.ownerId = (await myAccount(signal)).id;
+      // "나"는 인수로 받지 않는다. 토큰의 계정을 서버에 물어 정한다. owner_id는 맡길 대상일 뿐이고, 지정할 수 있는지는 서버가 판단한다.
+      if (args.owner_id !== undefined) {
+        if (args.assign_to_me === true && (await myAccount(signal)).id !== args.owner_id) {
+          throw new LocalError('assign_to_me가 true인데 owner_id가 다른 구성원입니다. 업무를 등록하지 않았습니다. 다른 구성원에게 맡기려면 assign_to_me를 빼고, 내가 맡으려면 owner_id를 빼세요.');
+        }
+        params.ownerId = args.owner_id;
+      } else if (args.assign_to_me !== false) {
+        params.ownerId = (await myAccount(signal)).id;
+      }
       const task = taskOf(await client.write('POST', `/worker/v1/projects/${args.project_id}/tasks`, 0, params, signal));
-      return result(writtenView('업무를 등록했습니다.', task));
+      return result(writtenView(`업무를 등록했습니다.${args.owner_id === undefined ? '' : ` ${ownerText(task)}`}`, task, { owner_id: task.owner?.id ?? null }));
     }),
   );
 
@@ -388,7 +417,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 고치기',
       description:
-        '내가 고칠 수 있는 업무(내가 만들었거나 맡은 업무)의 제목, 목표, 완료 조건, 우선순위, 일정을 고칩니다. 준 항목만 바뀌고 준 값이 그 칸 전체를 덮어씁니다. 남의 업무는 고칠 수 없습니다. 그때는 mandu_request_change로 요청합니다. 작업 결과는 mandu_report_progress, 시작은 mandu_start_task를 씁니다.',
+        '내가 고칠 수 있는 업무(내가 만들었거나 맡은 업무)의 제목, 목표, 완료 조건, 우선순위, 일정, 책임자를 고칩니다. 책임자(owner_id)는 시작 전(할 일)에만 바꿀 수 있고, 시작한 뒤에는 사람이 바꿉니다. 준 항목만 바뀌고 준 값이 그 칸 전체를 덮어씁니다. 남의 업무는 고칠 수 없습니다. 그때는 mandu_request_change로 요청합니다. 작업 결과는 mandu_report_progress, 시작은 mandu_start_task를 씁니다.',
       inputSchema: z.strictObject({
         task_id: id('업무 id'),
         version,
@@ -398,14 +427,17 @@ export function createServer(client: ManduClient): McpServer {
         priority: priority.optional().describe('우선순위'),
         start: date.nullable().optional().describe('시작일. null이면 지웁니다'),
         due: date.nullable().optional().describe('마감일. null이면 지웁니다'),
+        owner_id: id('새 책임자의 계정 id(mandu_list_members의 id). 시작 전 업무만. null이면 책임자를 비우며, 다시 정할 때까지 시작할 수 없습니다').nullable().optional(),
       }),
       annotations: overwrite,
     },
     guard('write', async (args, signal) => {
-      const { task_id, version: expected, ...changes } = args;
-      const params = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-      if (Object.keys(params).length === 0) throw new LocalError('바꿀 항목을 하나 이상 주세요(title, goal, criteria, priority, start, due).');
-      return result(writtenView('업무를 고쳤습니다.', await patch(task_id, expected, params, signal)));
+      const { task_id, version: expected, owner_id, ...changes } = args;
+      const params: Record<string, unknown> = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+      if (owner_id !== undefined) params.ownerId = owner_id;
+      if (Object.keys(params).length === 0) throw new LocalError('바꿀 항목을 하나 이상 주세요(title, goal, criteria, priority, start, due, owner_id).');
+      const task = await patch(task_id, expected, params, signal);
+      return result(writtenView(`업무를 고쳤습니다.${owner_id === undefined ? '' : ` ${ownerText(task)}`}`, task, { owner_id: task.owner?.id ?? null }));
     }),
   );
 
@@ -522,7 +554,7 @@ export function createServer(client: ManduClient): McpServer {
             title: title.optional(),
             goal: goal.optional(),
             criteria: criteria.optional(),
-            owner_id: id('새 책임자의 계정 id').nullable().optional(),
+            owner_id: id('새 책임자의 계정 id(mandu_list_members의 id)').nullable().optional(),
             priority: priority.optional(),
             start: date.nullable().optional(),
             due: date.nullable().optional(),

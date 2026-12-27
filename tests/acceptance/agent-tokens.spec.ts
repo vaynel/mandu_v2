@@ -661,6 +661,7 @@ test('토큰으로는 구성원이 아닌 프로젝트의 업무와 맥락을 �
   };
   // 읽기: 목록과 맥락.
   await sameAnswer(await t.ai.worker.get(`/worker/v1/projects/${other.publicId}/tasks`, { params: { scope: 'all' } }), await t.ai.worker.get(`/worker/v1/projects/${none}/tasks`));
+  await sameAnswer(await t.ai.worker.get(`/worker/v1/projects/${other.publicId}/members`), await t.ai.worker.get(`/worker/v1/projects/${none}/members`));
   await sameAnswer(await t.ai.worker.get(`/worker/v1/tasks/${hidden.id}`), await t.ai.worker.get(`/worker/v1/tasks/${none}`));
   // 쓰기: 등록, 고치기, 시작, 넘기기, 수정 요청, 그림.
   await sameAnswer(
@@ -700,6 +701,7 @@ test('토큰으로는 구성원이 아닌 프로젝트의 업무와 맥락을 �
   expect((await (await t.ai.worker.get('/worker/v1/projects')).json()).projects).toEqual([]);
   await expectError(await t.ai.worker.get(`/worker/v1/tasks/${mine.id}`), 403, 'forbidden');
   await expectError(await t.ai.worker.get(`/worker/v1/projects/${t.project.publicId}/tasks`), 403, 'forbidden');
+  await expectError(await t.ai.worker.get(`/worker/v1/projects/${t.project.publicId}/members`), 403, 'forbidden');
   await expectError(await patchByAgent(t.ai, mine, { title: '제외된 뒤에 고친 제목' }), 403, 'forbidden');
   // 제외되기 전에 처리한 요청의 번호를 다시 보내도 예전 결과를 돌려주지 않는다.
   const op = randomUUID();
