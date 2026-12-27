@@ -8,6 +8,7 @@
 #   infra/dev-host/dev-host.sh accounts   로그인한 적 있는 계정과 권한
 #   infra/dev-host/dev-host.sh grant <계정 코드> <항목>...   계정 권한 변경
 #       항목: create-projects, no-create-projects, install-admin, no-install-admin, disable, enable
+#   infra/dev-host/dev-host.sh agent-create <이름> <표시 이름> <책임지는 사람의 계정 코드>   AI 팀원 계정만 만든다(세션과 토큰은 만들지 않는다). 계정 코드는 accounts 로 본다
 #   infra/dev-host/dev-host.sh agent-session <이름> [표시 이름] [책임지는 사람의 계정 코드]   AI 팀원 계정을 만들고, 화면을 보는 데만 쓰는 8시간짜리 읽기 전용 세션 발급
 #   infra/dev-host/dev-host.sh agent-manager <AI 계정 코드> <책임지는 사람의 계정 코드>   AI 팀원 계정을 책임지는 사람 지정
 #   infra/dev-host/dev-host.sh agent-token issue <이름> [메모]    AI 팀원 토큰 발급(30일, 14일 동안 쓰지 않으면 끝남). 본인만 읽는 파일에만 쓴다
@@ -20,8 +21,8 @@
 #   infra/dev-host/dev-host.sh agent-device disconnect <이름> <서버 번호나 이름>   서버 하나를 끊는다(그 서버의 토큰만 끝난다)
 #   infra/dev-host/dev-host.sh agent-enroll-code <이름> new <새 서버의 이름>        다른 서버를 붙이는 일회용 등록 코드(10분, 한 번)를 한 번만 보여 준다
 #   infra/dev-host/dev-host.sh agent-enroll-code <이름> reattach <서버 번호나 이름>  붙어 있는 서버를 다시 붙이는 코드
-#   infra/dev-host/dev-host.sh mcp <이름>                         AI 도구에 MCP 업무 도구(mandu mcp)를 등록하는 명령을 보여 준다(실행하지 않는다)
-#   infra/dev-host/dev-host.sh hooks <이름>                       이 서버의 Claude Code에 작업 과정 기록(훅)을 설치하는 명령을 보여 준다(설치하지 않는다)
+#   infra/dev-host/dev-host.sh mcp <이름> [claude|codex|antigravity]     AI 도구에 MCP 업무 도구(mandu mcp)를 등록하는 명령을 보여 준다(실행하지 않는다)
+#   infra/dev-host/dev-host.sh hooks <이름> [claude|codex|antigravity]   이 서버의 AI 도구에 작업 과정 기록(훅)을 설치하는 명령을 보여 준다(설치하지 않는다)
 #
 # MCP 업무 도구의 등록(Claude Code). AI 팀원은 이 도구로만 Mandu의 업무를 읽고 쓴다. DB 함수나 DB를 직접 다루지 않는다.
 #   1. npm run build -w @mandu/worker             apps/worker/dist/cli.js 를 만든다
@@ -37,11 +38,20 @@
 #   명령과 설정에는 토큰 파일의 경로만 적는다. 토큰의 값은 어디에도 적지 않는다(프로세스 목록과 설정 파일에 남는다).
 #   mandu mcp 는 주소가 https 가 아니거나 토큰 파일의 권한이 600 이 아니면 시작하지 않는다.
 #
+# Codex 와 Antigravity 를 이 서버에 붙이는 순서. 도구마다 다른 AI 팀원 계정을 쓴다. 누가 한 일인지 구분되고, 자기 작업을 스스로 승인하지 못한다.
+#   1. dev-host.sh accounts                                             책임지는 사람의 계정 코드를 본다
+#   2. dev-host.sh agent-create codex Codex <책임지는 사람의 계정 코드>    계정을 만들고 계정 코드를 보여 준다
+#   3. 화면에서 소유자나 팀장이 그 계정 코드로 프로젝트에 초대하고, 책임지는 사람이 받은 초대에서 수락한다
+#   4. dev-host.sh agent-token issue codex                              토큰 파일을 만든다
+#   5. dev-host.sh mcp codex codex  과  dev-host.sh hooks codex codex    나온 명령을 실행한다. 앞이 계정의 이름, 뒤가 도구다
+#   6. Codex 는 훅을 신뢰해야 켜진다. codex 를 열어 /hooks 에서 확인한다
+#
 # 다른 서버를 붙이는 순서. 그 서버에는 저장소도 DB 계정도 필요 없고 Node(20.19 이상)만 있으면 된다.
 #   1. (이 서버) dev-host.sh agent-enroll-code <이름> new <새 서버의 이름>     등록 코드가 한 번 나온다
 #   2. (새 서버) mkdir -p ~/.local/share/mandu && curl -fsS https://<Mandu 주소>/cli/mandu.mjs -o ~/.local/share/mandu/mandu.mjs
 #   3. (새 서버) node ~/.local/share/mandu/mandu.mjs enroll --url https://<Mandu 주소>   코드는 물어볼 때 붙여 넣는다(인수로 주지 않는다)
-#   4. (새 서버) 출력된 claude mcp add --scope user ... 한 줄을 실행한다. 확인은 node ~/.local/share/mandu/mandu.mjs status --url https://<Mandu 주소>
+#      Codex 나 Antigravity 를 붙일 때는 enroll 에 --tool codex 나 --tool antigravity 를 더한다
+#   4. (새 서버) 출력된 두 줄(업무 도구 등록, 작업 과정 기록)을 실행한다. 확인은 node ~/.local/share/mandu/mandu.mjs status --url https://<Mandu 주소>
 #   끊을 때는 dev-host.sh agent-device disconnect <이름> <서버 이름>. 다음 요청부터 그 서버만 거절된다.
 #
 # 서버마다 다른 값(도메인, 포트, Keycloak 위치)은 저장소에 두지 않고
@@ -357,15 +367,30 @@ cmd_agent_enroll_code() {
   echo "붙일 서버에서(Node 20.19 이상):"
   echo "  mkdir -p ~/.local/share/mandu && curl -fsS https://${MANDU_HOST}/cli/mandu.mjs -o ~/.local/share/mandu/mandu.mjs"
   echo "  node ~/.local/share/mandu/mandu.mjs enroll --url https://${MANDU_HOST}"
+  echo "Codex 나 Antigravity 에서 쓸 AI 팀원이면 끝에 --tool codex 나 --tool antigravity 를 더하세요."
 }
 
-# MCP 업무 도구(mandu mcp)를 Claude Code 에 등록하는 명령을 보여 준다. 등록을 대신 하지 않고, 토큰 파일을 읽지도 않는다.
+# 도구의 이름을 확인한다. 주지 않으면 Claude Code 다.
+tool_of() {
+  case "${1:-claude}" in
+    claude|codex|antigravity) printf '%s' "${1:-claude}" ;;
+    *) die "도구는 claude, codex, antigravity 가운데 하나입니다." ;;
+  esac
+}
+
+# MCP 업무 도구(mandu mcp)를 AI 도구에 등록하는 명령을 보여 준다. 등록을 대신 하지 않고, 토큰 파일을 읽지도 않는다.
 # 명령에는 토큰 파일의 경로만 들어간다. node 는 저장소의 .nvmrc 에 맞는 것의 절대 경로를 적는다(AI 도구가 띄울 때의 PATH 와 무관하게).
+# Codex 와 Antigravity 는 mandu mcp install 이 도구의 정식 자리에 등록한다. 저장소를 다시 빌드해도 끊기지 않게 setup 이 복사해 둔 사본을 부른다.
 cmd_mcp() {
-  local name=${1:-}
+  local name=${1:-} tool
+  tool=$(tool_of "${2:-}")
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: mcp claude"
   load_site
   use_project_node
+  if [ "$tool" != claude ]; then
+    show_install mcp "$name" "$tool"
+    return
+  fi
   local file="$CONFIG/agent-$name.token" cli="$REPO/apps/worker/dist/cli.js"
   [ -f "$file" ] || echo "아직 $file 이 없습니다. 먼저 agent-token issue $name 을 실행하세요." >&2
   [ -f "$cli" ] || echo "아직 $cli 이 없습니다. 저장소에서 npm run build -w @mandu/worker 를 실행하세요." >&2
@@ -377,29 +402,42 @@ cmd_mcp() {
   echo "확인: claude mcp list   지우기: claude mcp remove mandu"
 }
 
-# 작업 과정 기록(mandu hook)을 Claude Code 의 사용자 설정에 더하는 명령을 보여 준다. 설정을 대신 바꾸지 않고, 토큰 파일을 읽지도 않는다.
+# 작업 과정 기록(mandu hook)을 AI 도구의 사용자 설정에 더하는 명령을 보여 준다. 설정을 대신 바꾸지 않고, 토큰 파일을 읽지도 않는다.
 # 훅은 도구를 쓸 때마다 불리므로 저장소의 빌드 결과가 아니라 setup 이 복사해 둔 사본을 부른다. 개발 중에 다시 빌드해도 끊기지 않는다.
 # 이 서버의 토큰 파일은 mandu enroll 의 기본 자리가 아니라서 경로를 함께 적는다. 훅의 명령에도 이 경로가 들어간다(값은 들어가지 않는다).
 cmd_hooks() {
-  local name=${1:-}
+  local name=${1:-} tool
+  tool=$(tool_of "${2:-}")
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,35}$ ]] || die "이름이나 AI 계정 코드를 주세요. 예: hooks claude"
   load_site
   use_project_node
+  show_install hooks "$name" "$tool"
+}
+
+# 사본의 mandu.mjs 로 설치하고 되돌리는 명령을 적는다. $1 은 mcp 나 hooks.
+show_install() {
+  local what=$1 name=$2 tool=$3 option=
   local file="$CONFIG/agent-$name.token" cli="$STATE/cli/mandu.mjs"
+  [ "$tool" = claude ] || option=" --tool $tool"
   [ -f "$file" ] || echo "아직 $file 이 없습니다. 먼저 agent-token issue $name 을 실행하세요." >&2
   [ -f "$cli" ] || echo "아직 $cli 이 없습니다. 먼저 setup 을 실행하세요." >&2
-  echo "아래 명령을 실행하세요. 바뀔 설정(~/.claude/settings.json)을 먼저 보이고 확인을 받습니다:"
+  echo "아래 명령을 실행하세요. 바뀔 설정을 먼저 보이고 확인을 받습니다:"
   echo
-  printf '%q %q hooks install --url https://%s --token-file %q\n' "$(command -v node)" "$cli" "$MANDU_HOST" "$file"
+  printf '%q %q %s install%s --url https://%s --token-file %q\n' "$(command -v node)" "$cli" "$what" "$option" "$MANDU_HOST" "$file"
   echo
   echo "되돌리기:"
-  printf '%q %q hooks remove\n' "$(command -v node)" "$cli"
+  printf '%q %q %s remove%s\n' "$(command -v node)" "$cli" "$what" "$option"
+  if [ "$tool" = codex ] && [ "$what" = hooks ]; then
+    echo
+    echo "설치한 뒤 codex 를 열어 훅 확인 화면이나 /hooks 에서 신뢰해야 켜집니다."
+  fi
 }
 
 case "${1:-}" in
   setup) cmd_setup ;;
   mcp) shift; cmd_mcp "$@" ;;
   hooks) shift; cmd_hooks "$@" ;;
+  agent-create) shift; admin agent create "$@" ;;
   agent-session) shift; cmd_agent_session "$@" ;;
   agent-token) shift; cmd_agent_token "$@" ;;
   agent-device) shift; cmd_agent_device "$@" ;;
@@ -410,5 +448,5 @@ case "${1:-}" in
   switch) cmd_switch ;;
   rollback) cmd_rollback ;;
   status) cmd_status ;;
-  *) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,55p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

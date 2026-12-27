@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
-import { createPool, listAccounts, type Pool, setAccountRights, setAgentManager, signIn } from '@mandu/db';
+import { createAgentAccount, createPool, listAccounts, type Pool, setAccountRights, setAgentManager, signIn } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
 import { addProject, addSignedInAgent, addSignedInUser, AGENT_ISSUER, bearer, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, projectDetail, write } from './http.js';
@@ -733,4 +733,21 @@ test('책임지는 사람이 정지되거나 없으면 AI 팀원의 요청이 �
   expect((await (await orphan.browser.get('/api/v1/me')).json()).user).toMatchObject({ id: orphan.user.publicId, kind: 'agent' });
   expect((await (await orphan.context.get('/worker/v1/me')).json()).account).toEqual({ id: orphan.user.publicId, displayName: orphan.user.displayName, kind: 'agent', managedBy: { displayName: boss.user.displayName } });
   expect((await listAccounts(migratorDb)).find((account) => account.id === orphan.user.publicId)).toMatchObject({ managedBy: boss.user.displayName });
+});
+
+test('운영자는 세션 없이 AI 팀원 계정만 만든다. 같은 이름, 틀린 책임자, 앱 계정으로는 만들 수 없고 초대받기 전에는 아무 프로젝트도 보이지 않는다', async () => {
+  const boss = await person('책임지는 사람');
+  const name = `codex-${randomUUID().slice(0, 8)}`;
+  const id = await createAgentAccount(migratorDb, name, 'Codex', boss.user.publicId);
+  expect((await listAccounts(migratorDb)).find((account) => account.id === id)).toMatchObject({ displayName: 'Codex', kind: 'agent', managedBy: boss.user.displayName, lastLoginAt: null });
+  const { rows } = await owner.query('select (select count(*)::int from mandu.sessions s where s.user_id = u.id) as sessions, (select count(*)::int from mandu.agent_devices d where d.user_id = u.id) as devices, (select count(*)::int from mandu.memberships m where m.user_id = u.id) as projects from mandu.users u where u.public_id = $1', [id]);
+  expect(rows[0]).toEqual({ sessions: 0, devices: 0, projects: 0 });
+  await expect(createAgentAccount(migratorDb, name, '다른 이름', boss.user.publicId)).rejects.toThrow(/이미 있습니다/);
+  expect((await listAccounts(migratorDb)).find((account) => account.id === id)!.displayName).toBe('Codex');
+  for (const manager of [id, randomUUID(), 'not-a-code']) await expect(createAgentAccount(migratorDb, `${name}x`, 'Codex', manager), manager).rejects.toThrow(/책임지는 사람/);
+  await expect((async () => createAgentAccount(migratorDb, '../x', 'Codex', boss.user.publicId))()).rejects.toThrow(/이름은/);
+  // 앱 계정에는 사람 계정도 보이지 않고 계정을 만들 권한도 없다.
+  await expect(createAgentAccount(appDb, `${name}y`, 'Codex', boss.user.publicId)).rejects.toThrow();
+  await expect(app.query("insert into mandu.users (issuer, subject, display_name, kind) values ($1, $2, 'x', 'agent')", [AGENT_ISSUER, `${name}z`])).rejects.toThrow(/permission denied/);
+  expect((await owner.query('select 1 from mandu.users where subject like $1', [`${name}_`])).rows).toEqual([]);
 });
