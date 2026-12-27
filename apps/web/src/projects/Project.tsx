@@ -81,6 +81,14 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
     if (agents.result.data.length === 0) return null;
     if (available.length === 0) return <Text tone="faint">{t('members.noAgent')}</Text>;
 
+    // 이미 추가한 계정과도 이름이 겹칠 수 있어 내가 책임지는 전체 목록에서 센다.
+    const counts = new Map<string, number>();
+    for (const agent of agents.result.data) counts.set(agent.displayName, (counts.get(agent.displayName) ?? 0) + 1);
+    const label = (agent: { id: string; displayName: string }) => {
+      const name = personName(agent.displayName, 'agent');
+      return counts.get(agent.displayName) === 1 ? name : `${name} [${agent.id.slice(0, 8)}]`;
+    };
+
     return (
       <Field label={t('members.addAgent')} htmlFor={selectId} hint={t('members.addAgentHint')}>
         <div className="flex w-full items-center gap-3">
@@ -89,7 +97,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
               <option value="">{t('members.pickAgent')}</option>
               {available.map((agent) => (
                 <option key={agent.id} value={agent.id}>
-                  {personName(agent.displayName, 'agent')}
+                  {label(agent)}
                 </option>
               ))}
             </Select>
@@ -99,7 +107,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
             onClick={() => {
               if (!chosen) return;
               setSelected('');
-              void change(() => api.addMyAgent(project.id, chosen.id, project.version), t('members.agentAdded', { name: personName(chosen.displayName, 'agent') }));
+              void change(() => api.addMyAgent(project.id, chosen.id, project.version), t('members.agentAdded', { name: label(chosen) }));
             }}
           >
             {t('members.add')}

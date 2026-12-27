@@ -1972,6 +1972,27 @@ test('구성원에서 내 AI만 골라 바로 추가하고 휴대전화에서도
   await Promise.all([lead, member, first, second, other, disabled].map((who) => who.api.dispose()));
 });
 
+test('팀장이 휴대전화에서 이름이 같은 내 AI를 계정 코드 앞자리로 구분해 선택한다', async ({ browser }) => {
+  const [lead, admin] = await Promise.all([inboxPerson('소유자'), inboxPerson('팀장')]);
+  const [first, second] = await Promise.all([inboxAgent('개발', admin), inboxAgent('개발', admin)]);
+  await owner.query("update mandu.users set display_name = '개발' where id in ($1, $2)", [first.user.id, second.user.id]);
+  const project = await addProject(owner, '같은 이름 구분', lead.user.id, { [admin.user.id]: 'admin' });
+  const { page, context, errors } = await inboxPage(browser, admin, PHONE);
+  await page.goto(`/projects/${project.publicId}/settings/members`);
+  const pick = page.getByRole('combobox', { name: '내 AI 팀원 추가' });
+  await expect(pick.locator('option')).toHaveCount(3);
+  for (const ai of [first, second]) {
+    await expect(pick.getByRole('option', { name: `개발(AI) [${ai.user.publicId.slice(0, 8)}]` })).toHaveCount(1);
+  }
+  await pick.selectOption({ label: `개발(AI) [${second.user.publicId.slice(0, 8)}]` });
+  await page.getByRole('button', { name: '추가', exact: true }).tap();
+  await expect(pick.locator('option')).toHaveCount(2);
+  await expect(pick.locator('option').last()).toHaveAttribute('value', first.user.publicId);
+  expect(errors).toEqual([]);
+  await context.close();
+  await Promise.all([lead, admin, first, second].map((who) => who.api.dispose()));
+});
+
 test('구성원 표에서 AI 팀원은 둥근 사각형 아바타와 AI 표시, 책임지는 사람과 함께 보이고 역할을 고르거나 소유권을 넘길 수 없다', async ({ browser }) => {
   const [lead, carol] = await Promise.all([inboxPerson('소유자'), inboxPerson('캐럴')]);
   const ai = await inboxAgent('Claude', lead);

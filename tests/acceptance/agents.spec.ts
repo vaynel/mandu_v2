@@ -603,6 +603,7 @@ test('내 AI 바로 추가는 초대 권한이 있는 사람만 활성 프로젝
   await expectError(await write(t.bob.context, addAgentPath(t, t.ai), {}, options), 403, 'forbidden');
   await expectError(await write(t.ai.browser, path, {}, options), 400, 'invalid_request');
   await expect(inDb(t.ai, 'select mandu.add_my_agent($1, $2, $3)', [t.project.publicId, mine.user.publicId, before.version])).rejects.toMatchObject(DENIED);
+  await expectError(await write(t.lead.context, `${path}?role=admin`, {}, options), 400, 'invalid_request');
   await expectError(await write(t.lead.context, path, { role: 'admin' }, options), 400, 'invalid_request');
   await expectError(await write(t.lead.context, path, {}, { expectedVersion: before.version + 1 }), 409, 'version_conflict');
   expect(await projectDetail(t.lead.context, t.project.publicId)).toEqual(before);
