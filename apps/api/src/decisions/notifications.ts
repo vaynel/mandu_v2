@@ -9,7 +9,7 @@ const id = { type: 'string', pattern: UUID } as const;
 const count = { type: 'integer' } as const;
 const fields = {
   id, projectId: id, taskId: id, decisionId: { anyOf: [id, { type: 'null' }] },
-  kind: { enum: ['review', 'approval', 'returned', 'request', 'decision'] },
+  kind: { enum: ['review', 'approval', 'returned', 'reinspect', 'request', 'decision'] },
   changeFields: { type: 'array', items: { type: 'string' } },
   project: { type: 'string' }, title: { type: 'string' }, at: { type: 'string' },
 };

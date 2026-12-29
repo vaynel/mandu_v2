@@ -4,7 +4,7 @@ import { buildApp, Github, loadConfig } from '@mandu/api';
 import { createPool } from '@mandu/db';
 import { expect, test } from '@playwright/test';
 import { apiServerEnv, appDb, migratorDb } from './env.js';
-import { addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
 const permissions = { metadata: 'read', pull_requests: 'read', checks: 'read', statuses: 'read' };
@@ -24,7 +24,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
   const project = await addProject(db, '만두 개발', owner.id, { [member.id]: 'member', [admin.id]: 'admin', [ai.id]: 'member' });
   const approval = { project: project.publicId, owner: owner.publicId, ownerId: mode === 'wrong' ? other.id : owner.id,
     name: 'example/private', installation: 123, repository: 456 };
-  const state = { repo: 456, base: 456, head: '6ac45d21'.repeat(5), merged: false, fail: false, revoked: false, unavailable: false,
+  const state = { repo: 456, base: 456, head: '6ac45d21'.repeat(5), merged: false, checkError: 0, fail: false, revoked: false, unavailable: false,
     afterRead: async () => {}, title: '알림을 읽으면 읽지 않은 개수 갱신', unchanged: false };
   const calls: string[] = [];
   const github = new Github({ key, appId: 10, approvals: [approval] }, async (url, init) => {
@@ -49,6 +49,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
       return ok({ html_url: 'https://invalid.test/pull/99', number: Number(path.pathname.split('/').at(-1)), title: state.title, state: state.merged ? 'closed' : 'open', merged: state.merged,
       head: { sha: state.head }, base: { repo: { id: state.base, full_name: approval.name } } });
     }
+    if (state.checkError && path.pathname.endsWith('/check-runs')) return new Response(null, { status: state.checkError });
     if (path.pathname === repo + '/commits/' + state.head + '/check-runs') return ok({ total_count: 1,
       check_runs: [{ head_sha: state.head, status: 'completed', conclusion: state.fail ? 'failure' : 'success' }] });
     if (path.pathname === repo + '/commits/' + state.head + '/status') return ok({ sha: state.head, state: 'pending', total_count: 0 });
@@ -60,9 +61,9 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     ...(mode !== 'disabled' && { github }), logStream: { write: (line) => logs.push(line) } });
   const origin = await app.listen({ host: '127.0.0.1', port: 0 });
   config.publicUrl = new URL(origin);
-  const call = async (who: SeededUser | null, url: string, params?: object, expectedVersion = 1, operationId = randomUUID()) => {
+  const call = async (who: SeededUser | null, url: string, params?: object, expectedVersion = 1, operationId = randomUUID(), patch = false) => {
     const headers = who === null ? {} : url.startsWith('/worker/') ? bearer(who.agentToken!) : { cookie: SESSION_COOKIE + '=' + who.sessionToken };
-    return app.inject({ url, method: params ? 'POST' : 'GET', headers: { ...headers, origin },
+    return app.inject({ url, method: patch ? 'PATCH' : params ? 'POST' : 'GET', headers: { ...headers, origin },
       ...(params && { payload: { params, update: { operationId, expectedVersion } } }) });
   };
   const root = '/api/v1/projects/' + project.publicId;
@@ -438,4 +439,309 @@ test('접근이 회수된 저장소를 해제해도 설정에 이름이 다시 �
     expect((await t.call(t.owner, t.settings, { connect: false }, 2)).statusCode).toBe(200);
     expect((await t.call(t.owner, t.settings)).json().name).toBeNull();
   } finally { await t.close(); }
+});
+
+const criteria = '1. 알림을 읽으면 개수가 줄어든다\n2. 다른 사람의 개수는 그대로다';
+const opinion = '두 계정으로 확인했습니다. 읽은 사람의 개수만 줄었습니다.';
+const inspect = (head: string, numbers = [42]) => ({ heads: numbers.map((number) => ({ number, head })), results: ['pass','pass'], verdict: 'pass', opinion });
+
+async function reviewTeam(required = false, result = '') {
+  const t = await team();
+  const manager = await addSignedInAgent(t.db, 'Claude', secret, t.admin.id);
+  await t.db.query("insert into mandu.memberships(project_id,user_id,role) values($1,$2,'member')", [t.project.id, manager.id]);
+  await t.connect();
+  const created = await t.call(manager, '/worker/v1/projects/' + t.project.publicId + '/tasks',
+    { title: '알림 개수 갱신', criteria, result, ownerId: t.ai.publicId }, 0);
+  expect(created.statusCode,created.body).toBe(201);
+  const task = created.json().task.id;
+  const path = '/api/v1/tasks/' + task;
+  const urlOf = (who: SeededUser | null) => who?.agentToken ? path.replace('/api/', '/worker/') : path;
+  let version = 1;
+  async function change(who: SeededUser | null, params: object, status = 200, reason?: string, versionOf = version) {
+    const saved = async () => (await t.db.query(`select k.version,k.status,k.step_position,k.revision,
+      (select count(*) from mandu.inspections i where i.task_id=k.id) as inspections
+      from mandu.tasks k where public_id=$1`, [task])).rows[0];
+    const before = await saved();
+    const response = await t.call(who,urlOf(who),params,versionOf,randomUUID(),true);
+    expect(response.statusCode, response.body.slice(0,500) + t.logs.filter((line) => line.includes('request failed'))).toBe(status);
+    if (status === 200) version = response.json().task.version;
+    else {
+      expect(response.json().code).toBe(({400:'invalid_request',401:'unauthenticated',403:'forbidden',409:'version_conflict'} as Record<number,string>)[status]);
+      if (reason) expect(response.json().message).toBe(reason);
+      expect(await saved()).toEqual(before);
+    }
+    return response.json().task;
+  }
+  async function attach(number: number, link = true) {
+    const result = await t.call(t.ai,urlOf(t.ai)+'/pulls',{number,link},version);
+    expect(result.statusCode,result.body).toBe(200);
+    version = result.json().version;
+  }
+  const history = async (who: SeededUser = manager) => (await t.call(who,urlOf(who)+'/inspections')).json();
+  if (required) await change(t.owner,{reviewRequired:true});
+  await change(t.ai,{status:'active'});
+  await change(t.ai,{step:'next',result:'읽은 알림을 뺀 개수를 표시합니다.'});
+  if (required) await change(t.ai,{step:'next'});
+  await attach(42);
+  return { ...t, manager, task, path, change, attach, history, current: () => version };
+}
+
+test('관리 AI 등록부터 작업 중 검수와 수정, 병합 뒤 사람 승인까지 검수 이력만 남고 GitHub 쓰기는 없다', async () => {
+  const t = await reviewTeam();
+  try {
+    const initial = inspect(t.state.head);
+    await t.change(t.manager,{inspection:{ ...initial, results:['pass','changes'], verdict:'changes', opinion:'다른 사람의 개수도 확인해 주세요.' }});
+    await t.change(t.ai,{result:'다른 계정의 개수가 유지되는 것을 확인했습니다.'});
+    await t.change(t.manager,{inspection:initial});
+    const context = (await t.call(t.manager,t.path.replace('/api/', '/worker/'))).json().task;
+    expect(context.inspections.items).toMatchObject([{ creator:true, opinion, verdict:'pass', reason:null, heads:initial.heads, revision:1,
+      results:initial.results, by:{id:t.manager.publicId,kind:'agent'} }, {verdict:'changes',reason:'superseded'}]);
+    t.state.merged = true;
+    await t.change(t.ai,{step:'next'});
+    await t.change(t.manager,{step:'next'},400,'task.gate_by_other');
+    const count = t.calls.length;
+    expect((await t.change(t.owner,{step:'next'})).status).toBe('done');
+    expect(t.calls.slice(count).filter((p) => p.endsWith('/pulls/42'))).toHaveLength(1);
+    expect(t.calls.join(' ')).not.toMatch(/\/merge|deploy/);
+    expect((await t.history()).total).toBe(2);
+    await t.change(t.ai,{inspection:initial},403);
+  } finally { await t.close(); }
+});
+
+test('로그인하지 않은 사람, 외부인, 작업자, 보관한 프로젝트와 다른 서버의 이전 책임자는 검수를 통과시키지 못한다', async () => {
+  const t = await reviewTeam();
+  try {
+    const inspection = inspect(t.state.head);
+    await t.change(null,{inspection},401);
+    await t.change(t.other,{inspection},403);
+    await t.change(t.ai,{inspection},400,'inspection.self');
+    await t.change(t.owner,{ownerId:t.member.publicId});
+    await t.change(t.member,{inspection},400,'inspection.self');
+    await t.change(t.owner,{ownerId:t.admin.publicId});
+    await t.change(t.member,{inspection},400,'inspection.self');
+    await t.change({...t.ai,agentToken:await addAgentToken(t.db,t.ai.id,'second')},{inspection},400,'inspection.self');
+    await t.change(t.owner,{inspection},400,'inspection.self');
+    await t.db.query("update mandu.projects set state='archived' where id=$1",[t.project.id]);
+    await t.change(t.manager,{inspection},403);
+    expect((await t.history()).total).toBe(0);
+  } finally { await t.close(); }
+});
+
+test('병합된 여러 PR도 즉시 대조하고 변경이 되돌아와도 다시 검수하며 양쪽에 알린다', async () => {
+  const t = await reviewTeam();
+  try {
+    const initial = inspect(t.state.head);
+    await t.change(t.manager,{inspection:initial});
+    await t.attach(43);
+    expect((await t.history()).items[0].reason).toBe('linked');
+    await t.change(t.manager,{inspection:initial},400,'inspection.changed');
+    const inspection = inspect(t.state.head,[42,43]);
+    await t.change(t.manager,{inspection:{ ...inspection,results:['pass'] }},400,'inspection.invalid');
+    await t.change(t.manager,{inspection:{ ...inspection,results:['pass','changes'] }},400,'inspection.invalid');
+    await t.change(t.manager,{inspection});
+    await t.attach(43,false);
+    expect((await t.history()).items[0].reason).toBe('unlinked');
+    await t.change(t.manager,{inspection:initial});
+    await t.change(t.ai,{goal:'목표 추가'});
+    expect((await t.history()).items[0].reason).toBe('goal');
+    await t.change(t.manager,{inspection:initial});
+    await t.change(t.ai,{criteria:criteria+' 변경'});
+    expect((await t.history()).items[0].reason).toBe('criteria');
+    t.state.merged = true;
+    await t.refresh();
+    t.state.head = 'b'.repeat(40);
+    await t.change(t.manager,{inspection:initial},400,'inspection.changed');
+    await t.change(t.manager,{inspection:inspect(t.state.head)});
+    await t.change(t.ai,{step:'next'});
+    t.state.head = 'c'.repeat(40);
+    await t.change(t.owner,{step:'next'},400,'inspection.required');
+    expect((await t.history()).items[0].reason).toBe('commit');
+    for (const who of [t.owner,t.admin]) {
+      expect((await t.call(who,'/api/v1/notifications')).json().items).toContainEqual(expect.objectContaining({taskId:t.task,kind:'reinspect'}));
+    }
+    t.state.head = 'b'.repeat(40);
+    await t.change(t.owner,{step:'next'},400,'inspection.required');
+    expect((await t.change(t.member,{step:'next',inspection:inspect(t.state.head)})).status).toBe('done');
+  } finally { await t.close(); }
+});
+
+test('최신 상태를 모르면 이전 검수를 쓰지 않고 사람만 이유와 함께 예외를 남긴다', async () => {
+  const t = await reviewTeam();
+  try {
+    const inspection = inspect(t.state.head);
+    await t.change(t.manager,{inspection});
+    await t.change(t.ai,{step:'next'});
+    const skip = {step:'next',exceptionReason:'GitHub 점검 중 별도 확인'};
+    await t.change(t.owner,skip,400,'inspection.required');
+    t.state.unavailable = true;
+    await t.change(t.manager,skip,400);
+    await t.change(t.owner,{step:'next'},400,'inspection.unavailable');
+    expect((await t.history()).items[0].reason).toBe('unavailable');
+    await t.change(t.owner,{...skip,exceptionReason:'  '},400);
+    await t.change(t.member,{inspection},400,'inspection.unavailable');
+    expect((await t.change(t.owner,skip)).status).toBe('done');
+    expect((await t.history()).items).toMatchObject([{verdict:'exception',opinion:skip.exceptionReason,by:{id:t.owner.publicId},heads:[]},{reason:'exception'}]);
+  } finally { await t.close(); }
+});
+
+test('리뷰 필수 업무는 문서 리뷰와 최종 승인에서도 최신 검수와 기존 권한을 모두 확인한다', async () => {
+  const t = await reviewTeam(true);
+  try {
+    await t.change(t.ai,{step:'next'});
+    await t.change(t.manager,{inspection:inspect(t.state.head)});
+    await t.change(t.manager,{step:'next'},400,'task.gate_by_person');
+    await t.change(t.member,{step:'next'});
+    await t.change(t.ai,{step:'next'});
+    await t.change(t.member,{step:'next'});
+    await t.change(t.member,{step:'next',inspection:inspect(t.state.head)},400,'task.approve_by_owner');
+    await t.change(t.member,{step:'next'},400,'task.approve_by_owner');
+    t.state.head='e'.repeat(40);
+    await t.change(t.owner,{step:'next'},400,'inspection.required');
+    await t.change(t.member,{inspection:inspect(t.state.head)});
+    expect((await t.change(t.owner,{step:'next'})).status).toBe('done');
+  } finally { await t.close(); }
+});
+
+test('작업 결과에서 검수자와 항목별 결과를 읽고 이전 판단을 펼친 뒤 한 번에 검수하고 통과한다', async ({page}, testInfo) => {
+  const t = await reviewTeam();
+  try {
+    const inspection = inspect(t.state.head);
+    await t.change(t.manager,{ inspection: { ...inspection, verdict:'changes', results:['pass','changes'], opinion:'두 번째 계정으로도 확인해 주세요.' } });
+    await t.change(t.manager,{ inspection });
+    await t.change(t.ai,{step:'next'});
+    await page.context().addCookies([{name:SESSION_COOKIE,value:t.member.sessionToken,url:t.origin}]);
+    await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
+    for (const [name,width,height] of [['desktop',1366,960],['mobile',390,844]] as const) {
+      await page.setViewportSize({width,height});
+      const panel = page.getByRole('region',{name:'독립 검수'});
+      await expect(panel.getByText('업무 등록자')).toBeVisible();
+      await expect(panel.getByText('유효한 검수')).toBeVisible();
+      await panel.getByRole('button',{name:'자세히'}).click();
+      await expect(panel.getByText(inspection.heads[0]!.head,{exact:false})).toBeVisible();
+      await expect(panel.getByText(criteria.split('\n')[1]!)).toBeVisible();
+      expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
+      await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
+      await page.screenshot({path:testInfo.outputPath('inspection-'+name+'.png')});
+      await panel.getByRole('button',{name:'접기'}).click();
+      await panel.getByRole('button',{name:'이전 검수 1건'}).click();
+      await expect(panel.getByText('수정 필요')).toBeVisible();
+      await panel.getByRole('button',{name:'이전 검수 1건'}).click();
+    }
+    await page.evaluate(() => localStorage.setItem('mandu-lang','en'));
+    await page.reload();
+    await page.getByRole('button',{name:'Record inspection'}).click();
+    for (const line of criteria.split('\n')) await page.getByLabel(line).selectOption('pass');
+    await page.getByLabel('Verdict').selectOption('pass');
+    await page.getByLabel('Overall comment').fill('Checked both accounts');
+    await page.getByRole('button',{name:'Record and advance'}).click();
+    await expect(page.getByRole('button',{name:'Review (decision step): Finished'})).toBeVisible();
+    expect((await t.call(t.member,t.path)).json().task.status).toBe('done');
+    expect((await t.history()).items[0].by.id).toBe(t.member.publicId);
+  } finally { await page.close(); await t.close(); }
+});
+
+test('GitHub를 설정하지 않았거나 PR이 없으면 추가 검수 없이 원래 단계를 통과한다', async () => {
+  for (const mode of ['approved','disabled'] as const) {
+    const t = await team(mode);
+    try {
+      if (mode === 'approved') await t.connect();
+      for (const [i,params] of [{status:'active',result:'작업 결과'},{step:'next'},{step:'next'},{step:'next'}].entries()) {
+        const res = await t.call(t.owner,t.pulls.slice(0,-6),params,i+1,randomUUID(),true);
+        expect(res.statusCode,res.body).toBe(200);
+        if (i===3) expect(res.json().task.status).toBe('done');
+      }
+    } finally { await t.close(); }
+  }
+});
+
+test('등록과 함께 결과를 쓴 계정은 결과가 바뀌어도 독립 검수를 통과시킬 수 없다', async () => {
+  const t = await reviewTeam(false,'내가 작성한 결과');
+  try {
+    await t.change(t.manager,{inspection:inspect(t.state.head)},400,'inspection.self');
+  } finally { await t.close(); }
+});
+
+test('이전 연결의 검수는 저장소를 다시 연결해도 양쪽에서 커밋을 감춘다', async () => {
+  const t = await reviewTeam();
+  try {
+    await t.change(t.manager,{inspection:inspect(t.state.head)});
+    expect((await t.call(t.owner,t.settings,{connect:false},2)).statusCode).toBe(200);
+    expect((await t.call(t.owner,t.settings,{connect:true},3)).statusCode).toBe(200);
+    await t.attach(43);
+    for (const who of [t.manager,t.owner]) expect((await t.history(who)).items[0]).toMatchObject({reason:'unlinked',heads:[]});
+  } finally { await t.close(); }
+});
+
+test('눈에 보이지 않는 검수 의견과 예외 사유는 기록하지 않는다', async () => {
+  const t = await reviewTeam();
+  try {
+    const hidden = '\u200b\u2060';
+    await t.change(t.manager,{inspection:{...inspect(t.state.head),opinion:hidden}},400,'inspection.invalid');
+    await t.change(t.ai,{step:'next'});
+    t.state.unavailable = true;
+    await t.change(t.owner,{step:'next',exceptionReason:hidden},400,'inspection.unavailable');
+  } finally { await t.close(); }
+});
+
+for (const checkError of [401,403,503]) for (const periodic of [false,true]) test((periodic ? '주기' : '승인')+' 조회에서 커밋 확인 뒤 검사 조회만 실패해도 이전 검수를 무효화한다 '+checkError, async () => {
+  const t = await reviewTeam();
+  try {
+    const first = t.state.head;
+    await t.change(t.manager,{inspection:inspect(first)});
+    await t.change(t.ai,{step:'next'});
+    t.state.head='f'.repeat(40);
+    t.state.checkError=checkError;
+    if (periodic) await t.refresh();
+    else await t.change(t.owner,{step:'next'},400,'inspection.unavailable');
+    expect((await t.history()).items[0].reason).toBe('commit');
+    if (checkError === 401 || checkError === 403) expect((await t.history()).items[0].heads).toEqual([]);
+    t.state.checkError=0;
+    t.state.head=first;
+    await t.change(t.owner,{step:'next'},400,'inspection.required');
+  } finally { await t.close(); }
+});
+
+test('섞인 목록의 완료 조건도 빠짐없이 검수하고 조회 중 목표가 바뀌면 기록하지 않는다', async () => {
+  const t = await reviewTeam();
+  try {
+    const body = criteria+'\n다른 화면도 확인';
+    await t.change(t.ai,{criteria:body});
+    expect((await t.history()).criteria).toEqual(body.split('\n'));
+    await t.change(t.manager,{inspection:inspect(t.state.head)},400,'inspection.invalid');
+    t.state.afterRead=async () => { await t.change(t.ai,{goal:'다시 확인'}); };
+    const response=await t.call(t.member,t.path,{inspection:{ ...inspect(t.state.head), results:['pass','pass','pass'] }},t.current(),randomUUID(),true);
+    expect(response.statusCode).toBe(409);
+    expect((await t.history()).total).toBe(0);
+  } finally { await t.close(); }
+});
+
+test('이전에 작업한 세션만 남아 있는 AI도 다른 서버에서 통과 검수를 기록하지 못한다', async () => {
+  const t = await reviewTeam();
+  try {
+    await t.db.query(`insert into mandu.agent_work(task_id,user_id,device_id,tool,session_key,resumed,state,signal_at,ended_at,end_reason)
+      select k.id,d.user_id,d.id,'claude-code',$3,false,'ended',now(),now(),'session'
+      from mandu.tasks k, mandu.agent_devices d where k.public_id=$1 and d.user_id=$2`,[t.task,t.manager.id,Buffer.alloc(32)]);
+    const another = {...t.manager,agentToken:await addAgentToken(t.db,t.manager.id,'second')};
+    await t.change(another,{inspection:inspect(t.state.head)},400,'inspection.self');
+  } finally { await t.close(); }
+});
+
+test('이미 리뷰 중인 PR 업무는 현재 단계에서 검수하고 설정이 없는 서버는 기존 승인 경로를 쓴다', async () => {
+  const t = await reviewTeam();
+  const pool = createPool(appDb);
+  const config = loadConfig({ ...apiServerEnv, MANDU_WEB_DIR: webDir });
+  config.publicUrl = new URL(t.origin);
+  const disabled = await buildApp({ pool, config, oidc: { start: unused, finish: unused, refresh: unused, logoutUrl: () => '/' } });
+  try {
+    await t.change(t.ai,{step:'next'});
+    await t.change(t.owner,{step:'next'},400,'inspection.required');
+    expect((await t.call(t.other,t.path+'/inspections')).statusCode).toBe(403);
+    await t.change(t.manager,{step:'next',inspection:inspect(t.state.head)},400,'task.gate_by_other');
+    const result = await disabled.inject({ method:'PATCH',url:t.path,
+      headers:{ cookie: SESSION_COOKIE+'='+t.owner.sessionToken, origin: t.origin },
+      payload:{ params:{step:'next'},update:{expectedVersion:t.current(),operationId:randomUUID()} } });
+    expect(result.statusCode,result.body).toBe(200);
+    expect(result.json().task.status).toBe('done');
+    expect((await t.history()).total).toBe(0);
+  } finally { await disabled.close(); await pool.end(); await t.close(); }
 });

@@ -20,12 +20,12 @@ function fixture(extra: number[] = []) {
   let fingerprint = '';
   const query = async (sql: string, args: string[]) => {
     if (sql.includes('mandu.github_settings')) return { rows: [{ ok: true }] };
-    if (sql.includes('mandu.github_schedule')) {
+    if (sql.includes('mandu.scheduled_pulls')) {
       if (args[0] !== approval.project) return { rows: [rows[0]] };
       fingerprint = args[2]!;
       return { rows: args[3] ? rows.filter((item) => item.link === args[3]) : rows };
     }
-    if (sql.includes('mandu.observe_github_pull')) {
+    if (sql.includes('mandu.observe_current_pull')) {
       saved.set(args[3]!, { head: args[4]!, checkedAt: new Date().toISOString() });
       return { rows: [{ ok: true }] };
     }
@@ -116,7 +116,10 @@ it('15분째 느린 조회가 겹쳐도 열린 PR이 먼저 갱신되고 각 주
   await vi.advanceTimersByTimeAsync(2_801);
   expect(f.pulls.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, i) => i + 281));
   expect((await f.read(300)).current?.head).toBe(f.state.head);
-  expect(await f.read(1)).toEqual(slow);
+  // 느린 PR의 새 커밋이 먼저 확인됐다. 후속 검사가 끝나기 전에는 이전 통과를 노출하지 않는다.
+  const pending = await f.read(1);
+  expect(pending.current).toBeNull();
+  expect(Date.parse(pending.checkedAt)).toBeGreaterThan(Date.parse(slow.checkedAt));
   await vi.advanceTimersByTimeAsync(32_000);
   expect((await f.read(1)).current?.head).toBe(f.state.head);
   await stop();

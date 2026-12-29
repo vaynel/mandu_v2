@@ -18,7 +18,7 @@ export interface Me {
 export interface TaskNotice {
   changeFields: string[];
   id: string;
-  kind: 'review' | 'approval' | 'returned' | 'request' | 'decision';
+  kind: 'review' | 'approval' | 'returned' | 'reinspect' | 'request' | 'decision';
   projectId: string;
   project: string;
   taskId: string;
@@ -581,6 +581,28 @@ const document = (id: string) => `/api/v1/documents/${encodeURIComponent(id)}`;
 const documentRequest = (id: string) => `/api/v1/document-requests/${encodeURIComponent(id)}`;
 const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
+export type Verdict = 'pass' | 'changes';
+export interface InspectionInput {
+  verdict: Verdict;
+  opinion: string;
+  results: Verdict[];
+  heads: Array<{ number: number; head: string }>;
+}
+export interface Inspection extends Omit<InspectionInput, 'verdict'> {
+  verdict: Verdict | 'exception';
+  reason: 'commit' | 'linked' | 'unlinked' | 'goal' | 'criteria' | 'participated' | 'reopened' | 'superseded' | 'exception' | 'unavailable' | null;
+  creator: boolean;
+  by: Person;
+  at: string;
+  step: string;
+  criteria: string[];
+  revision: number;
+}
+export interface Inspections {
+  version: number; revision: number; total: number; canPass: boolean; canRecord: boolean; canMove: boolean;
+  criteria: string[]; items: Inspection[];
+}
+
 export interface Pulls {
   editable: boolean;
   items: Array<{ number: number; url: string | null; checkedAt: string; current: null | {
@@ -591,6 +613,9 @@ export interface Pulls {
 export const api = {
   github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
+  inspections: (id: string, offset = 0) => request<Inspections>(task(id) + '/inspections?offset=' + offset),
+  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; step?: 'next' }) =>
+    write(task(target.id), params, target.version, 'PATCH'),
   pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
   setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),
   me: () => request<{ user: Me }>('/api/v1/me').then((body) => body.user),

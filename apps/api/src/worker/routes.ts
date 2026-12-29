@@ -1,3 +1,4 @@
+import { applyChange, inspectionInput, inspectionsOf, inspectionsSchema, verifyChange } from '../github/inspections.js';
 import { pullsSchema, registerPullWrite } from '../github/routes.js';
 import type { Github } from '../github/service.js';
 import { enrollmentCodeHash, parseTokenHash, type Pool, redeemAgentEnrollment, type Transaction, withScope } from '@mandu/db';
@@ -436,7 +437,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, canAddSubtask: { type: 'boolean' }, pulls: pullsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, canAddSubtask: { type: 'boolean' }, pulls: pullsSchema, inspections: inspectionsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
         },
       },
       async (request) => {
@@ -444,7 +445,10 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         const { history } = request.query as { history?: string };
         return read(request, async (tx) => {
           const detail = await detailOf(tx, task);
-          if (deps.github) detail.pulls = await deps.github.view(tx, task);
+          if (deps.github) {
+            detail.pulls = await deps.github.view(tx, task);
+            detail.inspections = await inspectionsOf(tx, task, deps.github);
+          }
           return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId), progress: (await taskWorkOf(tx, task)).progress };
         });
       },
@@ -505,7 +509,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
                 type: 'object',
                 additionalProperties: false,
                 minProperties: 1,
-                properties: { ...editable, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] } },
+                properties: { ...editable, inspection: inspectionInput, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] } },
               },
             },
           },
@@ -514,8 +518,9 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       },
       async (request, reply) => {
         const { task } = request.params as { task: string };
+        const verification = await verifyChange(pool, deps.github, (run) => read(request, run), task, request.body);
         const outcome = await write(request, 'update_task', task, request.body, async (tx) => {
-          await tx.query('select mandu.update_task($1, $2, $3)', [task, request.body.update.expectedVersion, JSON.stringify(request.body.params)]);
+          await applyChange(tx, task, request.body, verification);
           const detail = shorten(await detailOf(tx, task));
           return { status: 200, body: { task: detail }, project: detail.projectId };
         });

@@ -1,3 +1,4 @@
+import { InspectionPanel } from './Inspections.js';
 import { useState } from 'react';
 import { api, type TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
@@ -11,7 +12,8 @@ import { Row, Rows } from '../ui/Rows.js';
 import { TextLink } from '../ui/TextLink.js';
 import { Tag } from '../ui/Tag.js';
 
-export function PullRequests({ task, busy, change }: {
+export function PullRequests({ task, busy, change, send }: {
+  send(run: () => Promise<unknown>, done: string): Promise<boolean>;
   task: TaskDetail; busy: boolean; change(number: number, link: boolean): Promise<boolean>;
 }) {
   const { t, dateTime } = useI18n();
@@ -19,9 +21,11 @@ export function PullRequests({ task, busy, change }: {
   const { result, reload } = useLoad(() => api.pulls(task.id), task.id + ':' + task.version);
   useRevisit(() => void reload(), result.state === 'ready' && result.data === null ? undefined : 30_000);
   if (result.state === 'error') return <Note>{t('github.unverified')}</Note>;
-  if (result.state !== 'ready' || !result.data) return null;
+  if (result.state !== 'ready') return null;
+  const inspection = <InspectionPanel key={task.version} task={task} busy={busy} send={send} refresh={reload} pulls={result.data} />;
+  if (!result.data) return inspection;
   const { items, editable } = result.data;
-  if (!editable && !items.length) return null;
+  if (!editable && !items.length) return inspection;
   const valid = /^[1-9][0-9]{0,9}$/.test(number) && Number(number) <= 2147483647;
   const form = editable ? (
     <form className="flex items-center gap-2" onSubmit={(event) => {
@@ -35,6 +39,7 @@ export function PullRequests({ task, busy, change }: {
   ) : null;
 
   return (
+    <>
     <Panel id="pulls-title" title={t('github.title')} flush={items.length > 0} footer={items.length ? form : null}>
       {!items.length ? form : (
         <Rows>
@@ -61,5 +66,7 @@ export function PullRequests({ task, busy, change }: {
         </Rows>
       )}
     </Panel>
+    {inspection}
+    </>
   );
 }

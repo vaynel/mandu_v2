@@ -127,6 +127,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const [tab, setTab] = useState<TabKey | null>(null);
   // 평소에는 읽는 화면이고, 고칠 때만 입력란으로 바꾼다.
   const [editing, setEditing] = useState(false);
+  const [inspectionRefresh, setInspectionRefresh] = useState(0);
   const [editingResult, setEditingResult] = useState(false);
   useNoticeRefresh(reloadTask, editing || editingResult);
   useEffect(() => {
@@ -222,6 +223,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       ok = false;
       toast(errorText(error));
       // 결과가 없어 리뷰로 넘기지 못했으면 바로 결과를 적을 수 있게 내용 탭의 입력란을 연다.
+      if (error instanceof ApiError && error.message.startsWith('inspection.')) {
+        if (error.message !== 'inspection.invalid') setInspectionRefresh((n) => n + 1);
+        setTab('result');
+        setMore(false);
+      }
       if (error instanceof ApiError && error.message === 'task.result_required') {
         setTab('result');
         setEditingResult(true);
@@ -423,7 +429,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   );
 
   const pullPanel = (
-    <PullRequests key={task.id} task={task} busy={busy || editingResult}
+    <PullRequests key={task.id + ':' + inspectionRefresh} send={send} task={task} busy={busy || editingResult}
       change={(number, link) => send(() => api.setPull(task, number, link), t(link ? 'github.added' : 'github.removed'))} />
   );
 

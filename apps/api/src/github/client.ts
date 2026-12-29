@@ -233,7 +233,8 @@ export class Repository {
     return { token, epoch };
   }
 
-  async read(auth: { token: string; epoch: number }, number: number, previous?: Reading, valid?: () => Promise<boolean>): Promise<Reading> {
+  async read(auth: { token: string; epoch: number }, number: number, previous?: Reading, valid?: () => Promise<boolean>,
+    observed?: (head: string) => Promise<void>): Promise<Reading> {
     const { token, epoch } = auth;
     const verify = async () => check((!valid || await valid()) && this.epoch === epoch);
     if (previous?.epoch !== epoch) previous = undefined;
@@ -248,6 +249,11 @@ export class Repository {
     const same = previous?.pr.value.head === head ? previous : undefined;
     const commit = path + '/commits/' + head;
     await verify();
+    // 검사 조회가 실패해도 승인 범위 안에서 이미 확인한 변경은 무효 처리에 사용한다.
+    if (observed) {
+      await observed(head);
+      await verify();
+    }
     const checks = await this.request(commit + '/check-runs?filter=latest&per_page=100', token, (data) => runs(data, head), same?.checks);
     await verify();
     const state = await this.request(commit + '/status?per_page=1', token, (data) => statuses(data, head), same?.statuses);
