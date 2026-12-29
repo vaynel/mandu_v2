@@ -14,7 +14,12 @@ const integer = { type: 'integer' } as const;
 const strict = <T extends Record<string, object>>(properties: T) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }) as const;
 
 /** 진행 상황 한 건. 글은 AI가 쓴 것이다. */
-export const progressSchema = strict({ done: text, remaining: text, next: text, by: nullable(person), device: nullable(text), at: text });
+// 이전 버전에서 저장한 요청의 재전송 응답에는 이어받기 정보가 없다.
+const progressBase = strict({ done: text, remaining: text, next: text, by: nullable(person), device: nullable(text), at: text });
+export const progressSchema = {
+  ...progressBase,
+  properties: { ...progressBase.properties, repository: nullable(text), branch: nullable(text), unpushed: nullable({ type: 'boolean' }) },
+};
 
 const sessionProperties = {
   id: text,
@@ -43,9 +48,14 @@ const taskWorkSchema = strict({
   logTotal: integer,
 });
 
+interface TaskWork {
+  progress: unknown;
+  sessions: Array<{ state: string; activeAt: string; device: string | null; agent: { displayName: string } | null; sameSource: boolean }>;
+}
+
 /** 업무 하나의 AI 작업. 사람의 경로와 워커 주소의 업무 맥락이 함께 쓴다. */
-export async function taskWorkOf(tx: Transaction, task: string): Promise<{ progress: unknown }> {
-  return (await tx.query<{ work: { progress: unknown } }>('select mandu.task_agent_work($1) as work', [task])).rows[0]!.work;
+export async function taskWorkOf(tx: Transaction, task: string): Promise<TaskWork> {
+  return (await tx.query<{ work: TaskWork }>('select mandu.task_agent_work($1) as work', [task])).rows[0]!.work;
 }
 
 export function registerActivityRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {

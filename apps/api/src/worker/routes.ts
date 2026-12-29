@@ -26,7 +26,7 @@ import {
 } from '../tasks/routes.js';
 import { progressSchema, taskWorkOf } from '../activity/routes.js';
 import { registerMockWorker } from '../mock-runs.js';
-import { registerWorkerActivityRoutes } from './activity.js';
+import { registerWorkerActivityRoutes, sessionsSchema } from './activity.js';
 import { documentAnsweredSchema, documentAskedSchema, guidanceOf, guidanceSchema, registerWorkerDocumentRoutes } from './documents.js';
 import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
 
@@ -312,13 +312,13 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       {
         schema: {
           querystring: noQuery,
-          response: { 200: { type: 'object', additionalProperties: false, required: ['account', 'device'], properties: { account: accountSchema, device: deviceRef } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['account', 'device'], properties: { account: accountSchema, device: deviceRef, progressHandoff: { type: 'boolean' } } } },
         },
       },
       async (request) => {
         const agent = agentOf(request);
         const account = await read(request, async (tx) => (await tx.query<{ account: unknown }>('select mandu.my_account() as account')).rows[0]!.account);
-        return { account, device: { id: agent.devicePublicId, name: agent.deviceName } };
+        return { account, progressHandoff: true, device: { id: agent.devicePublicId, name: agent.deviceName } };
       },
     );
 
@@ -438,7 +438,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, canAddSubtask: { type: 'boolean' }, pulls: pullsSchema, inspections: inspectionsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress', 'sessions'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, canAddSubtask: { type: 'boolean' }, pulls: pullsSchema, inspections: inspectionsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema), sessions: sessionsSchema } } },
         },
       },
       async (request) => {
@@ -450,7 +450,11 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
             detail.pulls = await deps.github.view(tx, task);
             detail.inspections = await inspectionsOf(tx, task, deps.github);
           }
-          return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId), progress: (await taskWorkOf(tx, task)).progress };
+          const work = await taskWorkOf(tx, task);
+          const sessions = work.sessions.filter((item) => item.state !== 'ended').map(({ state, activeAt, device, agent, sameSource }) => ({
+            state, activeAt, device, agent: agent?.displayName ?? null, sameSource,
+          }));
+          return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId), progress: work.progress, sessions };
         });
       },
     );

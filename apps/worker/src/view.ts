@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { handoff, handoffText, sessionNotice, sessionsSchema, type Sessions } from './handoff.js';
 import { Fence, type Quoted, quote, SNIPPET_LIMIT, TEXT_LIMIT } from './untrusted.js';
 
 /* 서버의 응답을 도구의 결과로 바꾼다.
@@ -156,7 +157,7 @@ const detail = z.object({
 export type Detail = z.infer<typeof detail>;
 
 /** AI가 남긴 진행 상황 한 건. */
-const progress = z.object({ done: z.string(), remaining: z.string(), next: z.string(), by: person.nullable(), device: z.string().nullable(), at: z.string() });
+const progress = handoff.extend({ done: z.string(), remaining: z.string(), next: z.string(), by: person.nullable(), device: z.string().nullable(), at: z.string() });
 export type Progress = z.infer<typeof progress>;
 
 const ref = z.object({ id: z.string(), name: z.string() });
@@ -203,6 +204,7 @@ const group = <T extends z.ZodType>(item: T) => z.object({ total: z.number(), it
 
 export const responses = {
   account: z.object({
+    progressHandoff: z.boolean().optional(),
     account: z.object({ id: z.string(), displayName: z.string(), kind: z.string(), managedBy: z.object({ displayName: z.string() }).nullable() }),
     // 이 토큰이 묶인 서버. 021 전의 Mandu 서버는 싣지 않는다.
     device: z.object({ id: z.string(), name: z.string() }).optional(),
@@ -213,7 +215,7 @@ export const responses = {
   task: z.object({ task: detail }),
   // 규칙과 결정 기록은 027 전의 Mandu 서버는 싣지 않는다.
   // 진행 상황은 028 전의 Mandu 서버는 싣지 않는다.
-  context: z.object({ task: detail, guidance: guidance.optional(), progress: progress.nullable().optional() }),
+  context: z.object({ task: detail, sessions: sessionsSchema.optional(), guidance: guidance.optional(), progress: progress.nullable().optional() }),
   recordedProgress: z.object({ progress }),
   documentPage: z.object({ documents: z.array(documentSummary), total: z.number(), limit: z.number(), offset: z.number() }),
   document: z.object({ document: z.object({ ...documentShape, body: z.string(), approvedByManager: z.boolean(), project: ref.nullable(), canEdit: z.boolean() }) }),
@@ -611,6 +613,7 @@ export interface ContextOptions {
   guidance?: Guidance | undefined;
   /** 가장 최근의 진행 상황. 이어받는 데 필요하므로 include와 상관없이 싣는다. */
   progress?: Progress | null;
+  sessions?: Sessions | undefined;
   /** 결정 기록과 참고 문서를 묶음마다 몇 건까지 실을지. 규칙은 줄이지 않는다. */
   maxGuides?: number;
   /** 사유(상태와 보류)의 길이, 그림 이름의 수, 할 수 있는 것의 수. 결과가 아주 길 때만 줄인다. */
@@ -705,6 +708,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const guided = guides === undefined || focused ? null : guidanceView(fence, guides, options.maxGuides ?? 30, options.shownRules);
 
   const latest = options.progress ?? null;
+  const notice = sessionNotice(fence, options.sessions ?? []);
   // 한 칸이 2천 자까지라 자리가 모자라면 다른 긴 칸과 함께 줄인다. 한 칸에 집중할 때도 짧게 싣는다.
   const progressLimit = focused ? SNIPPET_LIMIT : (options.textLimit ?? TEXT_LIMIT);
 
@@ -728,10 +732,16 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     goal: long.goal,
     criteria: long.criteria,
     result: long.result,
+    ...notice.data,
     progress:
       latest === null
         ? null
-        : { done: quote(latest.done, progressLimit), remaining: quote(latest.remaining, progressLimit), next: quote(latest.next, progressLimit), by: personData(latest.by), device: latest.device === null ? null : quote(latest.device, SNIPPET_LIMIT), at: latest.at },
+        : {
+            repository: latest.repository ? quote(latest.repository) : null,
+            branch: latest.branch ? quote(latest.branch) : null,
+            unpushed: latest.unpushed ?? null,
+            done: quote(latest.done, progressLimit), remaining: quote(latest.remaining, progressLimit), next: quote(latest.next, progressLimit), by: personData(latest.by), device: latest.device === null ? null : quote(latest.device, SNIPPET_LIMIT), at: latest.at,
+          },
     hold: task.hold === null ? null : { reason: quote(task.hold.reason, reasonLimit), at: task.hold.at, by: task.hold.by === null ? null : quote(task.hold.by, SNIPPET_LIMIT), by_kind: task.hold.byKind },
     files: files.map((file) => ({ id: file.id, name: quote(file.name, SNIPPET_LIMIT), content_type: file.contentType, size: file.size, uploaded_by_kind: file.uploadedByKind })),
     files_omitted: task.files.length - files.length,
@@ -809,6 +819,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
+  lines.push(...notice.lines);
   if (task.inspections && !focused && (task.inspections.total || task.pulls?.items.length)) {
     const view = inspectionsView(fence, task.inspections, 0, true);
     data.inspections = view.data;
@@ -829,6 +840,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     if (long[field].truncated === true && !focused) lines.push(`  전체를 보려면 full=${field}로 다시 호출하세요.`);
   }
   if (latest !== null) {
+    const location = handoffText(fence, latest);
+    if (location) lines.push(location);
     const part = (value: string) => (value === '' ? '없음' : fence.wrap(quote(value, progressLimit)));
     lines.push(`진행 상황(${latest.at}, ${personText(fence, latest.by)}${latest.device === null ? '' : `, ${fence.wrap(quote(latest.device, SNIPPET_LIMIT))} 서버`}): 완료한 작업 ${part(latest.done)} | 남은 작업 ${part(latest.remaining)} | 다음 작업 ${part(latest.next)}`);
   }
@@ -962,12 +975,17 @@ export const ownerText = (task: Detail): string =>
   task.owner === null ? '책임자가 없습니다. 정할 때까지 시작할 수 없습니다.' : `책임자는 ${kindLabel(task.owner.kind)}(id=${task.owner.id})입니다. 책임자가 시작하고 진행합니다.`;
 
 /** 쓰기 뒤의 결과. 단계 이름은 자료 경계 안에 둔다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
-export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}): View {
+export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}, sessions?: Sessions): View {
   const step = stepOf(task);
   const fence = new Fence();
   const waitingOnOthers = step?.shape === 'gate' && !task.canAdvance;
   const data = { task_id: task.id, project_id: task.projectId, version: task.version, status: task.status, step: stepData(step), waiting_for_review: waitingOnOthers, open_requests: task.openRequests, ...extra };
   const lines = [fence.notice, `${what} 업무 id=${task.id}, 새 버전 ${task.version}, 상태 ${task.status}, 지금 단계 ${stepText(fence, task)}.`];
+  if (sessions) {
+    const notice = sessionNotice(fence, sessions);
+    Object.assign(data, notice.data);
+    lines.push(...notice.lines);
+  }
   if (waitingOnOthers) lines.push('판단 단계입니다. 다른 구성원의 판단을 기다립니다. 스스로 넘기지 말고 mandu_list_waiting으로 답을 확인하세요.');
   return { text: lines.join('\n'), data };
 }

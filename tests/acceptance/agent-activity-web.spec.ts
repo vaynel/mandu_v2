@@ -269,3 +269,39 @@ for (const size of [PHONE, DESK]) {
     await dispose();
   });
 }
+
+for (const size of [PHONE, DESK]) {
+  test(`${size.viewport.width}px 업무 상세에서 동시 작업과 올리지 않은 변경을 구분하고 이어받을 위치를 한 번만 보인다`, async ({ browser }) => {
+    const { lead, project, here, dev3, begin, dispose } = await seed();
+    const task = await begin(here, '업무 목록 검색 개선');
+    const signal = await dev3.post('/worker/v1/agent-signals', {
+      data: { session: newKey(), tool: 'claude-code', signal: 'link', at: new Date().toISOString(), taskId: task.id },
+    });
+    expect(signal.status()).toBe(200);
+    const path = `/worker/v1/tasks/${task.id}/progress`;
+    const fields = { done: '제목과 본문 검색', remaining: '모바일 검색 결과 확인', next: '긴 제목의 줄바꿈 확인', repository: 'web', branch: 'feat/task-search', unpushed: true };
+    expect((await write(here, path, fields)).status()).toBe(201);
+    const url = `/projects/${project.publicId}/tasks/${task.id}`;
+    const { context, page, errors } = await open(browser, lead, size);
+    await page.goto(url);
+    const status = page.getByRole('region', { name: 'AI 작업 상태' });
+    for (const text of ['대화 2개 동시 작업 중', 'dev-host', 'dev3']) await expect(status).toContainText(text);
+    const progress = page.getByRole('region', { name: '진행 상황' });
+    for (const text of ['저장소 web', '브랜치 feat/task-search', '올리지 않은 변경 있음', 'dev-host 서버에만 있음']) await expect(progress).toContainText(text);
+    await expect(page.getByText(/feat\/task-search/)).toHaveCount(1);
+    await fits(page);
+    await shots(page, 'task-handoff');
+    expect(errors).toEqual([]);
+    await context.close();
+    const branch = 'fix/' + 'long-branch-'.repeat(6) + 'test';
+    expect((await write(dev3, path, { ...fields, branch, unpushed: false })).status()).toBe(201);
+    const en = await open(browser, lead, { ...size, locale: 'en-US' });
+    await en.page.goto(url);
+    await expect(en.page.getByText('2 conversations working at once')).toBeVisible();
+    await expect(en.page.getByText('No unpushed changes')).toBeVisible();
+    await expect(en.page.getByText('Branch ' + branch)).toBeVisible();
+    await fits(en.page);
+    await en.context.close();
+    await dispose();
+  });
+}

@@ -225,6 +225,7 @@ test('책임지는 사람이 만든 코드로 새 서버가 붙고, 그 서버�
   const me = await worker.get('/worker/v1/me');
   expect(me.status()).toBe(200);
   expect(await me.json()).toEqual({
+    progressHandoff: true,
     account: { id: t.ai.user.publicId, displayName: t.ai.user.displayName, kind: 'agent', managedBy: { displayName: t.lead.user.displayName } },
     device: { id: body.device.id, name: 'dev3' },
   });

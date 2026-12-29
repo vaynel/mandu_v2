@@ -169,6 +169,6 @@ export async function runStatus(args: readonly string[], env: Record<string, str
   print('');
   const compared = await compareWithServer(config.origin, script);
   if (compared === 'same') print('명령 파일: Mandu 서버의 것과 같습니다.');
-  else if (compared === 'different') print(`명령 파일: Mandu 서버의 것과 다릅니다. 다시 받으세요: curl -fsS ${shellQuote(`${config.origin}/cli/mandu.mjs`)} -o ${shellQuote(script)}`);
+  else if (compared === 'different') print(`명령 파일: Mandu 서버의 것과 다릅니다. 서버에서 제공하는 버전을 다시 받은 뒤 AI 도구를 다시 여세요: curl -fsS ${shellQuote(`${config.origin}/cli/mandu.mjs`)} -o ${shellQuote(script)}`);
   else print('명령 파일: Mandu 서버의 것과 같은지 확인하지 못했습니다.');
 }

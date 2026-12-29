@@ -47,7 +47,7 @@
 | agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
 | documents, document_versions | kind, project_id, owner_id, title, body, version, retired, written_by, approved_by, requested_by, decision_request_id / document_id, version, change, reason, device_id | (구현) 작업 규칙, 결정 기록, 참고 문서와 공통 규칙. 공통 규칙만 프로젝트 대신 사람(`owner_id`)에 속함. 승인한 계정이 사람임을 외래 키가 확인하고, 승인한 사람이 없는 내용은 참고 문서만 허용. 버전을 올리지 않는 수정은 트리거가 거절하고 버전마다 내용을 보존 |
 | document_requests | action, kind, project_id, owner_id, document_id, base_version, title, body, reason, requested_by, state, decided_by, decision_note | (구현) AI의 새 문서, 변경, 폐지 요청. 올린 계정은 AI, 결정한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않음. AI마다 프로젝트 하나에 열린 요청은 5건까지 |
-| agent_work, task_progress | task_id, user_id, device_id, tool, session_key, resumed, state, signal_at, active_at, ended_at, end_reason / task_id, written_by, device_id, done, remaining, next | (구현) AI의 세션이 업무 하나를 붙잡고 일한 구간과 AI가 남긴 진행 상황. 한 세션의 끝나지 않은 구간은 하나. [작업 과정의 저장](#428-작업-과정의-저장)이 기준 |
+| agent_work, task_progress | task_id, user_id, device_id, tool, session_key, resumed, state, signal_at, active_at, ended_at, end_reason / task_id, written_by, device_id, done, remaining, next, repository, branch, unpushed | (구현) AI의 세션이 업무 하나를 붙잡고 일한 구간과 AI가 남긴 진행 상황. 한 세션의 끝나지 않은 구간은 하나. [작업 과정의 저장](#428-작업-과정의-저장)이 기준 |
 | decisions, decision_revisions | step_id, assignee_id / decision_id, revision, answer, actor_id | 실행 단계와 함께 도입. 답변 대상과 목표 버전 고정. 정정은 새 버전으로 추가 |
 | personas, persona_revisions | name, active / persona_id, revision, policy | 이름을 재사용해도 이력 분리. 실행마다 적용 버전 참조 |
 
@@ -169,7 +169,7 @@
 | POST /api/v1/enrollments/{enrollment}/cancel, POST /api/v1/devices/{device}/disconnect | (구현) 쓰지 않은 코드 취소, 서버 끊기 | 빈 본문. 두 번 불러도 같은 결과 |
 | GET /cli/mandu.mjs, GET /cli/mandu.mjs.sha256 | (구현) 묶은 `mandu` 명령과 그 SHA-256. 비밀이 없어 로그인 없이 제공 | 파일 내용, `sha256sum` 형식의 한 줄 |
 | GET /worker/v1/projects/{project}/tasks | (구현) 업무 목록. 내가 맡은 것만 보기가 기본이고 상태와 제목으로 좁힘 | 카드, 전체 건수, 다음 쪽의 시작 |
-| GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락(`task`)과 그 프로젝트의 규칙, 결정 기록, 참고 문서의 제목(`guidance`), 가장 최근의 진행 상황(`progress`) | 규칙의 전체 내용과 승인한 사람, 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
+| GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락(`task`)과 그 프로젝트의 규칙, 결정 기록, 참고 문서의 제목(`guidance`), 가장 최근의 진행 상황(`progress`)과 끝나지 않은 대화(`sessions`) | 규칙의 전체 내용과 승인한 사람, 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
 | GET /worker/v1/waiting | (구현) 내 결정함에서 결정 요청과 문서 변경 요청을 뺀 세 묶음과 내가 기다리는 것 | 내 결정 요청과 온 답변(마이그레이션 025), 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
 | GET /worker/v1/projects/{project}/members | (구현) 업무를 할당할 구성원의 목록. 구성원이 아니면 없는 프로젝트와 같은 거절 | 계정 id, 이름, 종류, 역할, 나인지 |
 | POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
@@ -270,6 +270,9 @@
 - **상태** — 작업 중, 입력 대기, 종료를 저장. 확인 필요는 작업 중인데 마지막 활동에서 30분이 지났는지로 조회할 때 계산
 - **신호의 순서** — 보낸 쪽의 시각으로 같은 세션의 신호끼리만 비교하고, 이미 반영한 것보다 뒤의 신호만 반영. 화면의 시각은 서버의 시각. 시각은 UTC 형식만 받음. 1분보다 앞선 시각은 줄여 시계가 빠른 서버의 다음 신호가 막히지 않게 함
 - **진행 상황** — 업무 이력(`task_changes`)에 넣지 않고 업무의 버전을 올리지 않음. 기록한 AI는 그 업무에서 작업한 것으로 세어(`agent_worked_on`) 책임자가 바뀐 뒤에도 그 업무의 리뷰를 통과시킬 수 없음
+- **이어받기** — 053에서 진행 상황마다 저장소 별칭(`repository`, 32자), 원격 브랜치(`branch`, 80자), 올리지 않은 변경 여부(`unpushed`)를 선택으로 추가. 생략하면 모름으로 두고 앞 기록에서 복사하지 않음. 새 칸을 쓸 때 `GET /worker/v1/me`의 `progressHandoff`로 지원 여부 확인
+- **이름** — 영문과 숫자로 시작하고 영문, 숫자, 밑줄, 붙임표만 허용. 브랜치는 [허용한 분류](../packages/db/migrations/053_task_handoff.sql) 뒤에만 빗금 하나 허용(예시 `feat/search`). 주소, 경로, 명령, 알려진 토큰 모양은 거절. 원격에 실제로 올렸는지는 기록한 사람이 확인
+- **대화 구분** — 업무 조회는 프로젝트 구성원에게 상태, 마지막 활동 시각, AI와 서버 표시 이름만 전달. `sameSource`는 토큰의 계정과 서버가 모두 같은지를 내부 번호로 대조한 값. 세션 번호는 보내지 않으며 시작 훅만 자기 세션을 구분
 - **한도** — 끝나지 않은 구간은 계정마다 50개, 구간과 진행 상황은 업무마다 200건. 넘으면 오래된 것부터 정리하되 진행 상황은 쓴 계정마다 가장 최근 것을 남겨 작업한 근거를 유지. 훅의 요청 수는 계정마다 1분 120건(`MANDU_WORKER_SIGNAL_RATE_LIMIT_PER_MINUTE`)이며 도구의 한도와 따로 셈
 - **잠금 순서** — 세션의 자문 잠금, 업무 행(여럿이면 번호 순서), 범위 행(AI 계정, 프로젝트, 구성원, 서버), 구간 행(번호 순서)의 순서. 다른 업무로 옮길 때는 떠나는 업무도 함께 잠가 두 대화가 서로의 업무로 옮겨도 교착이 생기지 않음
 - **겹친 종료** — 구간을 열기 전에 범위 행을 잠그고 다시 확인. 서버 끊기, 구성원 제외, 보관, 정지와 겹쳐도 열린 구간이 남지 않음. 이 일을 하는 함수와 구간을 끝내는 트리거는 업무를 잠그지 않음
