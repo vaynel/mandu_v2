@@ -15,6 +15,18 @@ export interface FlowStep {
   text: string;
 }
 
+// 그림 안에서만 긴 이름을 줄인다. 단계 단추와 펼친 정보에는 전체 이름을 쓴다.
+function shortName(name: string): string {
+  let units = 0;
+  const result: string[] = [];
+  for (const char of name) {
+    units += /[a-z0-9 ]/.test(char) ? 1 : 2;
+    if (units > 12) return result.slice(0, -1).join('') + '…';
+    result.push(char);
+  }
+  return result.join('');
+}
+
 const DX = 132;
 const X0 = 64;
 const Y = 94;
@@ -67,6 +79,12 @@ export function Flow({
   const x = (index: number) => X0 + index * DX;
   const width = X0 * 2 + steps.length * DX;
 
+  // 같은 높이에서 겹치는 되돌림은 선택한 판단을 우선해 한 경로만 보여 준다.
+  const returns = steps.map((step, index) => {
+    if (step.backTo === null) return null;
+    return { left: step.backTo - 1, right: index, top: Y - (index === step.backTo ? 50 : 68) };
+  });
+  const selectedIndex = steps.findIndex(s => s.key === selected);
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = scroller.current;
@@ -92,7 +110,11 @@ export function Flow({
               if (step.shape !== 'gate' || step.backTo === null) return null;
               const from = x(index);
               const to = x(step.backTo - 1) + 14;
-              const top = Y - (index - (step.backTo - 1) > 1 ? 68 : 50);
+              const path = returns[index]!;
+              const { top } = path;
+              if (index !== selectedIndex && returns.some((other, i) =>
+                other && (i === selectedIndex || i < index) && other.top === top && other.left < index && other.right > path.left,
+              )) return null;
               const r = 8;
               return (
                 <g key={`back-${step.key}`}>
@@ -133,7 +155,7 @@ export function Flow({
                     <rect className={shapeClass} strokeWidth="1.5" strokeDasharray={dash} x={x(index) - w} y={Y - h} width={w * 2} height={h * 2} rx="8" />
                   )}
                   <text className={cx(labelClass, TEXT_CLASS[step.shape][step.state])} textAnchor="middle" x={x(index)} y={Y + 4}>
-                    {step.name}
+                    {shortName(step.name)}
                   </text>
                 </g>
               );
@@ -161,6 +183,7 @@ export function Flow({
                 <button
                   type="button"
                   className={cx('absolute inset-x-1 top-16 bottom-8 cursor-pointer touch-manipulation rounded-lg hover:bg-inverse/5 active:bg-inverse/10', focusClass)}
+                  title={step.name}
                   aria-label={step.text}
                   aria-expanded={step.key === selected}
                   aria-controls={step.key === selected ? detailId : undefined}
@@ -189,7 +212,7 @@ const lineClass = (solid: boolean) => cx('min-w-0 flex-1', solid ? 'h-px bg-mark
 export function FlowLine({ label, alt, steps, end, selected, onSelect, detailId, children }: { label: string; alt: string; steps: FlowStep[]; end: { name: string; done: boolean }; selected: string | null; onSelect(key: string): void; detailId: string; children?: ReactNode }) {
   return (
     <section className="min-w-0 rounded-xl bg-surface shadow-card" aria-label={label}>
-      <ol className="flex" aria-label={alt}>
+      <ol className={cx(steps.length > 7 ? 'grid grid-cols-5' : 'flex')} aria-label={alt}>
         {[...steps, null].map((step, index) => {
           const state = step === null ? (end.done ? 'done' : 'next') : step.state;
           const gate = step?.shape === 'gate';
@@ -206,7 +229,7 @@ export function FlowLine({ label, alt, steps, end, selected, onSelect, detailId,
                 )}
                 <span className={cx(lineClass(state === 'done'), step === null && 'invisible')} />
               </span>
-              <span className={cx('px-0.5 text-center text-2xs leading-tight', step === null && end.done ? 'font-semibold text-ok' : state === 'now' ? (turn ? 'font-semibold text-turn' : 'font-semibold text-text') : 'text-text-3')}>{step?.name ?? end.name}</span>
+              <span className={cx('line-clamp-2 w-full px-0.5 text-center text-2xs leading-tight wrap-anywhere', step === null && end.done ? 'font-semibold text-ok' : state === 'now' ? (turn ? 'font-semibold text-turn' : 'font-semibold text-text') : 'text-text-3')}>{step?.name ?? end.name}</span>
             </>
           );
           return (
@@ -217,6 +240,7 @@ export function FlowLine({ label, alt, steps, end, selected, onSelect, detailId,
                 <button
                   type="button"
                   className={cx('flex min-h-touch w-full cursor-pointer touch-manipulation flex-col items-center gap-1 rounded-xl py-2 hover:bg-sunken aria-expanded:bg-sunken', focusClass)}
+                  title={step.name}
                   aria-label={step.text}
                   aria-expanded={step.key === selected}
                   aria-controls={step.key === selected ? detailId : undefined}

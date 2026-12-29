@@ -944,3 +944,114 @@ test('그림이 아닌 내용, 형식을 속인 내용, 너무 큰 내용은 받
   for (let count = 1; count < 20; count += 1) expect((await upload(t.alice.context, task, PNG, 'image/png', `${count}.png`)).status()).toBe(201);
   expect(await reason(await upload(t.alice.context, task, PNG, 'image/png', '21.png'), 400, 'invalid_request')).toBe('file.too_many');
 });
+
+const editFlow = (who: LoggedIn, task: Task, steps: Task['steps'], operationId = randomUUID()) =>
+  write(who.context, `/api/v1/tasks/${task.id}/flow`, { steps }, { expectedVersion: task.version, operationId });
+
+test('업무 흐름 편집은 같은 요청을 한 번만 반영하고 카드, 이력과 실제 되돌림이 일치한다', async () => {
+  const t = await team();
+  const task = await createTask(t.carol.context, t.projectId, { title: '배송', ownerId: t.carol.me.id });
+  const extra = { key: randomUUID(), label: '재고 확인', shape: 'step' as const, backTo: null };
+  const gate = { key: randomUUID(), label: '출고 판단', shape: 'gate' as const, backTo: 1 };
+  const steps = [extra, { ...task.steps[1]!, label: '포장' }, gate, { ...task.steps[2]!, backTo: 2 }];
+  await expectError(await editFlow(t.dave, task, steps), 403, 'forbidden');
+  const op = randomUUID();
+  const saved = await changed(await editFlow(t.carol, task, steps, op));
+  expect(await changed(await editFlow(t.carol, task, steps, op))).toEqual(saved);
+  await expectError(await editFlow(t.carol, task, steps), 409, 'version_conflict');
+  expect(saved.steps).toEqual(steps);
+  expect((await listTasks(t.alice.context, t.projectId))[0]?.steps).toEqual(steps);
+  expect((await full(t.alice.context, task)).history[0]?.changes.flow).toEqual({ from: task.steps, to: steps });
+  const started = await changed(await patch(t.carol.context, saved, { status: 'active' }));
+  const review = await changed(await next(t.carol.context, await changed(await next(t.carol.context, started))));
+  expect(review.status).toBe('review');
+  expect(await changed(await back(t.bob.context, review))).toMatchObject({ status: 'active', stepPosition: 1 });
+});
+
+test('업무 흐름 편집에서 앞쪽 작업으로만 돌려보내고 필수 판단의 역할과 순서를 유지한다', async () => {
+  const t = await team();
+  const task = await createTask(t.alice.context, t.projectId, { title: '결제', reviewRequired: true });
+  const steps = task.steps;
+  for (const invalid of [
+    steps.slice(0,-1), steps.filter(s => s.key !== 'review'), [...steps, { ...steps[3]!, key: randomUUID(), label: '추가' }],
+    steps.map(s => s.key === 'review' ? { ...s, shape: 'step' as const, backTo: null } : s),
+    steps.map(s => s.key === 'approve' ? { ...s, backTo: 4 } : s),
+    steps.map(s => s.key === 'review' ? { ...s, backTo: 5 } : s),
+    steps.map(s => s.key === 'doc' ? { ...s, key: 'dev' } : s),
+    steps.map(s => s.key === 'doc' ? { ...s, label: '   ' } : s),
+    steps.map(s => s.key === 'doc' ? { ...s, label: '개발\u200b' } : s),
+  ]) await expectError(await editFlow(t.alice, task, invalid), 400, 'invalid_request');
+  expect((await full(t.alice.context, task)).steps).toEqual(steps);
+});
+
+test('업무 흐름 편집은 시작 뒤 남은 단계만 제안하고 다른 사람이 승인하며 낡은 변경안은 거절한다', async () => {
+  const t = await team();
+  const initial = await createTask(t.carol.context, t.projectId, { title: '출고', ownerId: t.carol.me.id });
+  const task = await changed(await patch(t.carol.context, initial, { status: 'active' }));
+  const rename = (index: number, label: string) => task.steps.map((s,i) => i===index ? { ...s, label } : s);
+  expect(await reason(await editFlow(t.carol, task, rename(0, '바뀐 단계')),400,'invalid_request')).toBe('task.flow_locked');
+  for (const name of ['상자 포장', '포장 확인']) {
+    const proposed = await changed(await editFlow(t.carol, task, rename(1, name)));
+    expect(proposed.steps).toEqual(task.steps);
+    expect(proposed.version).toBe(task.version);
+  }
+  const [newer,older] = (await full(t.bob.context, task)).changeRequests;
+  const approve = (who: LoggedIn, id: string) => act(who.context, `/api/v1/change-requests/${id}/approve`);
+  await expectError(await approve(t.carol, newer!.id),403,'forbidden');
+  await expectError(await approve(t.dave, newer!.id),403,'forbidden');
+  expect(await changed(await approve(t.bob, newer!.id))).toMatchObject({ steps: rename(1,'포장 확인'), stepPosition: 1 });
+  expect(await reason(await approve(t.bob, older!.id),400,'invalid_request')).toBe('task.flow_stale');
+  expect((await full(t.alice.context,task)).history[0]).toMatchObject({ by: '밥 시험', requestedBy: '캐럴 시험' });
+});
+
+test('업무 흐름 편집 권한이 없거나 보관과 완료로 잠기면 단계, 요청과 이력이 그대로다', async () => {
+  const t = await team();
+  const outsider = await harness.login('erin');
+  const task = await createTask(t.carol.context, t.projectId, { title: '바꾸지 않을 업무', ownerId: t.carol.me.id });
+  const steps = task.steps.map(s => s.key === 'work' ? { ...s, label: '상자 포장' } : s);
+  const original = await full(t.alice.context, task);
+  await expectError(await act(await harness.newContext(), `/api/v1/tasks/${task.id}/flow`, { steps }, task.version), 401, 'unauthenticated');
+  await expectError(await editFlow(outsider, task, steps), 403, 'forbidden');
+  await expectError(await editFlow(t.dave, task, steps), 403, 'forbidden');
+  expect(await full(t.alice.context, task)).toEqual(original);
+  let done = await changed(await patch(t.carol.context, task, { status: 'active' }));
+  for (let n = 0; n < 3; n++) done = await changed(await next(t.carol.context, done));
+  const closed = await full(t.alice.context, done);
+  expect(closed.status).toBe('done');
+  expect(await reason(await editFlow(t.carol, done, steps), 400, 'invalid_request')).toBe('task.move_not_allowed');
+  expect(await full(t.alice.context, done)).toEqual(closed);
+  const other = await createTask(t.carol.context, t.projectId, { title: '보관할 업무' });
+  const project = await projectDetail(t.alice.context, t.projectId);
+  expect((await act(t.alice.context, `/api/v1/projects/${t.projectId}/archive`, {}, project.version)).status()).toBe(200);
+  const archived = await full(t.alice.context, other);
+  await expectError(await editFlow(t.alice, other, steps), 403, 'forbidden');
+  expect(await full(t.alice.context, other)).toEqual(archived);
+});
+
+test('업무 흐름 편집에서 첫 단계로 되돌린 뒤에도 지난 판단과 시작 기록을 지킨다', async () => {
+  const t = await team();
+  const task = await createTask(t.carol.context, t.projectId, { title: '반려된 업무', ownerId: t.carol.me.id });
+  const changedFlow = await changed(await editFlow(t.carol, task, task.steps.map(s => s.shape === 'gate' ? { ...s, backTo: 1 } : s)));
+  let current = await changed(await patch(t.carol.context, changedFlow, { status: 'active' }));
+  for (let n = 0; n < 2; n++) current = await changed(await next(t.carol.context, current));
+  const returned = await changed(await back(t.bob.context, current));
+  expect(returned.stepPosition).toBe(1);
+  const revised = returned.steps.map(s => s.key === 'work' ? { ...s, label: '새 단계' } : s);
+  expect(await reason(await editFlow(t.carol, returned, revised), 400, 'invalid_request')).toBe('task.flow_locked');
+  expect(await reason(await patch(t.carol.context, returned, { status: 'todo' }),400,'invalid_request')).toBe('task.flow_locked');
+  expect(await full(t.alice.context, returned)).toMatchObject({ version: returned.version, flowLocked: 3, steps: returned.steps, openRequests: 0 });
+});
+
+test('단계 편집을 도입하기 전의 업무 등록 응답도 같은 요청 번호로 다시 받는다', async () => {
+  const t = await team();
+  const operationId = randomUUID();
+  const path = `/api/v1/projects/${t.projectId}/tasks`;
+  const create = () => write(t.alice.context, path, { title: '이전 응답' }, { operationId });
+  const first = await create();
+  expect(first.status()).toBe(201);
+  await harness.owner.query("update mandu.operations set result=result #- '{body,task,flowLocked}' where user_id=$1 and operation_id=$2", [t.alice.userId, operationId]);
+  const repeated = await create();
+  expect(repeated.status(), await repeated.text()).toBe(201);
+  expect((await repeated.json()).task.id).toBe((await first.json()).task.id);
+  expect(await listTasks(t.alice.context,t.projectId)).toHaveLength(1);
+});

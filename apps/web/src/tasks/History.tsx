@@ -6,11 +6,13 @@ import { shapeOf, usePersonName } from '../lib/people.js';
 import { Button } from '../ui/Button.js';
 import { Change, ChangeList, Entries, Entry, Remark } from '../ui/Changes.js';
 import { Textarea } from '../ui/Input.js';
-import { EmptyNote } from '../ui/Note.js';
+import { EmptyNote, Note } from '../ui/Note.js';
 import { Panel } from '../ui/Panel.js';
 import { Tag } from '../ui/Tag.js';
 import { FIELD } from './fields.js';
 import { useStepName } from './steps.js';
+
+type FlowProposal = { version: number; steps: Step[] };
 
 /** 값 하나를 사람이 읽는 말로 바꾼다. 비어 있으면 '없음'. */
 function useValueText(): (field: string, value: unknown) => string {
@@ -21,6 +23,14 @@ function useValueText(): (field: string, value: unknown) => string {
     if (field === 'priority') return t(`priority.${String(value)}` as MessageKey);
     if (field === 'status') return t(`status.${String(value)}` as MessageKey);
     if (field === 'start' || field === 'due') return date(String(value));
+    if (field === 'flow') {
+      const steps = (Array.isArray(value) ? value : (value as FlowProposal).steps) as Step[];
+      return steps.map((step, i) => {
+        const destination = step.backTo === null ? null : steps[step.backTo - 1];
+        const suffix = destination ? ' (' + t('flow.destination', { step: stepName(destination) }) + ')' : '';
+        return `${i + 1}. ${stepName(step)}${suffix}`;
+      }).join('\n');
+    }
     if (field === 'step') return stepName(value as Step);
     if (typeof value === 'boolean') return t(value ? 'history.yes' : 'history.no');
     return String(value);
@@ -68,6 +78,7 @@ export function History({ history }: { history: TaskRevision[] }) {
                     // 결정한 기록은 질문과 답을 두 줄로 적는다.
                     to={field === 'decisionAnswered' ? `${text(field, change.from)}\n${text(field, change.to)}` : text(field, change.to)}
                     toLabel={t('history.to')}
+                    long={field === 'flow'}
                     fold={field === 'goal' || field === 'criteria' || field === 'result' ? t('history.textChanged') : undefined}
                   />
                 ))}
@@ -99,10 +110,12 @@ export function ChangeRequests({
   const open = task.changeRequests.filter((item) => item.state === 'open').length;
   /** 지금 업무의 값. 제안과 나란히 보여 준다. */
   const current = (field: string): unknown => {
+    if (field === 'flow') return task.steps;
     if (field === 'ownerId') return task.owner === null ? null : personName(task.owner.displayName, task.owner.kind);
     return (task as unknown as Record<string, unknown>)[field];
   };
 
+  const stale = (request: ChangeRequest) => request.changes.flow !== undefined && (request.changes.flow as FlowProposal).version !== task.version;
   return (
     <Panel id="task-requests-title" title={t('requests.title')} note={open === 0 ? null : t('requests.open', { count: open })} flush>
       {task.changeRequests.length === 0 ? (
@@ -127,7 +140,7 @@ export function ChangeRequests({
                     from={request.state === 'open' ? text(field, current(field)) : undefined}
                     to={text(field, field === 'ownerId' ? (value === null ? null : request.ownerName === null ? value : personName(request.ownerName, request.ownerKind)) : value)}
                     toLabel={t('history.to')}
-                    long={field === 'goal' || field === 'criteria'}
+                    long={field === 'goal' || field === 'criteria' || field === 'flow'}
                   />
                 ))}
               </ChangeList>
@@ -135,6 +148,9 @@ export function ChangeRequests({
                 <Remark by={t(request.state === 'approved' ? 'requests.approvedBy' : 'requests.rejectedBy', { name: request.decidedBy })} kind={shapeOf(request.decidedByKind)}>
                   {request.decisionNote}
                 </Remark>
+              )}
+              {request.state === 'open' && request.changes.flow !== undefined && (
+                <Note tone={stale(request) ? 'stop' : 'info'} standing>{t(stale(request) ? 'reason.task.flow_stale' : 'flow.impact')}</Note>
               )}
               {request.canDecide ? (
                 <div className="mt-1 flex flex-col gap-2">
@@ -153,7 +169,7 @@ export function ChangeRequests({
                         {t('requests.reject')}
                       </Button>
                     ) : null}
-                    <Button variant="turn" disabled={busy} onClick={() => onDecide(request, true, notes[request.id] ?? '')}>
+                    <Button variant="turn" disabled={busy || stale(request)} onClick={() => onDecide(request, true, notes[request.id] ?? '')}>
                       {t('requests.approve')}
                     </Button>
                   </div>

@@ -2779,3 +2779,76 @@ test('마지막 쪽의 알림을 다른 탭에서 읽으면 남은 쪽으로 돌
     await lead.api.dispose();
   }
 });
+
+test('업무 흐름 편집에서 순서를 바꿔도 되돌림 대상을 유지하고 모바일 변경안을 다른 사람이 승인한다', async ({ browser }, testInfo) => {
+  const [lead, member] = await Promise.all([inboxPerson('팀장'), inboxPerson('담당자')]);
+  const project = await addProject(owner, unique('단계 편집'), lead.user.id, { [member.user.id]: 'member' });
+  const task = await seedTask(lead, project.publicId, { title: '상품 발송', ownerId: member.user.publicId });
+  const path = `/projects/${project.publicId}/tasks/${task.id}`;
+  const desk = await inboxPage(browser, lead);
+  const phone = await inboxPage(browser, member, PHONE);
+  try {
+    const page = desk.page;
+    await page.goto(path);
+    await page.getByRole('button', { name: '단계 편집' }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: '단계 편집' });
+    await dialog.getByLabel('2단계 이름').fill('포장');
+    await dialog.getByRole('button', { name: '작업 추가' }).click();
+    await dialog.getByLabel('3단계 이름').fill('재고 확인');
+    await dialog.getByRole('button', { name: '3단계 위로' }).click();
+    await expect(dialog.getByLabel('2단계 이름')).toHaveValue('재고 확인');
+    await expect(dialog.getByRole('combobox').locator('option:checked')).toHaveText('3. 포장');
+    await dialog.getByRole('combobox').selectOption({ label: '2. 재고 확인' });
+    await dialog.screenshot({ path: testInfo.outputPath('flow-editor.png') });
+    await dialog.getByRole('button', { name: '저장' }).click();
+    await expect(page.getByRole('button', { name: '재고 확인: 예정' })).toBeVisible();
+    await page.goto(`/projects/${project.publicId}`);
+    await expect(page.getByTestId('track')).toContainText('재고 확인');
+    await phone.page.goto(path);
+    await phone.page.getByRole('button', { name: '시작', exact: true }).tap();
+    await expect(phone.page.getByText('요건 확정 1/4', { exact: true })).toBeVisible();
+    await phone.page.getByRole('button', { name: '단계 편집' }).tap();
+    const editor = phone.page.getByRole('dialog');
+    await expect(editor.getByLabel('1단계 이름')).toHaveCount(0);
+    await editor.getByLabel('2단계 이름').fill('재고 수량 대조');
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await phone.page.screenshot({ path: testInfo.outputPath('flow-mobile.png') });
+    await editor.getByRole('button', { name: '변경안 올리기' }).tap();
+    await expect(editor).toHaveCount(0);
+    await page.goto(path);
+    await expect(page.getByText(/기존 독립 검수는 효력을 잃고/)).toBeVisible();
+    await expect(page.getByRole('button', { name: '재고 확인: 예정' })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('flow-proposal.png'), fullPage: true });
+    await page.getByRole('button', { name: '승인하고 반영' }).click();
+    await expect(page.getByRole('button', { name: '재고 수량 대조: 예정' })).toBeVisible();
+    await page.getByRole('tab', { name: '수정 이력' }).click();
+    await expect(page.getByRole('region', { name: '수정 이력' })).toContainText('재고 수량 대조 단계로 되돌림');
+    expect([...desk.errors, ...phone.errors]).toEqual([]);
+  } finally {
+    await Promise.all([desk.context.close(), phone.context.close(), lead.api.dispose(), member.api.dispose()]);
+  }
+});
+
+test('업무 흐름 편집으로 만든 50단계의 긴 이름은 상세에서 모두 읽고 휴대전화 폭을 넘지 않는다', async ({ browser }, testInfo) => {
+  const lead = await inboxPerson('팀장');
+  const project = await addProject(owner, unique('긴 흐름'), lead.user.id);
+  const task = await seedTask(lead, project.publicId, { title: '출고 내역 확인' });
+  const steps = Array.from({ length: 50 }, (_, i) => ({
+    key: randomUUID(), label: String(i+1).padStart(2,'0') + '가'.repeat(38), shape: i===49 ? 'gate' : 'step', backTo: i===49 ? 1 : null,
+  }));
+  const response = await write(lead.api, `/api/v1/tasks/${task.id}/flow`, { steps }, { expectedVersion: task.version });
+  expect(response.status(),await response.text()).toBe(200);
+  const { page, context } = await inboxPage(browser, lead);
+  try {
+    await page.goto(`/projects/${project.publicId}/tasks/${task.id}`);
+    const flow = page.getByRole('region', { name: '업무 흐름' });
+    await expect(flow.getByRole('img')).toBeVisible();
+    expect(await flow.locator('svg text').filter({ hasText: /^01가/ }).evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(92);
+    await page.setViewportSize({width:390,height:844});
+    const last = flow.getByRole('button', { name: new RegExp(steps[49]!.label) });
+    await last.click();
+    await expect(flow.getByRole('heading', {name:steps[49]!.label})).toBeVisible();
+    expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+    await flow.screenshot({ path: testInfo.outputPath('flow-many.png') });
+  } finally { await context.close(); await lead.api.dispose(); }
+});

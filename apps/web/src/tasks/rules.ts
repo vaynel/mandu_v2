@@ -5,7 +5,7 @@ export type Movable = Exclude<TaskStatus, 'canceled'>;
 export const TASK_DRAG = 'application/x-mandu-task';
 export const COLUMNS: Movable[] = ['todo', 'active', 'review', 'done'];
 
-type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'subtasks' | 'waitingOn' | 'onHold' | 'decisionPending'>>;
+type Flowing = Pick<TaskCard, 'status' | 'steps' | 'stepPosition' | 'canEdit' | 'canAdvance'> & Partial<Pick<TaskCard, 'flowLocked' | 'subtasks' | 'waitingOn' | 'onHold' | 'decisionPending'>>;
 
 /** 사람이 지금 고를 수 있는 동작 하나. 서버가 같은 규칙으로 다시 확인한다. */
 export interface Action {
@@ -55,7 +55,7 @@ export function actionsOf(task: Flowing): Action[] {
     }
   }
   // 첫 단계에서는 시작을 취소해 할 일로 되돌릴 수 있다.
-  if (stepPosition === 1 && task.canEdit) actions.push({ kind: 'unstart', target: null, pass: false, column: 'todo' });
+  if (stepPosition === 1 && (task.flowLocked ?? 1) <= 1 && task.canEdit) actions.push({ kind: 'unstart', target: null, pass: false, column: 'todo' });
   return actions;
 }
 
@@ -103,6 +103,24 @@ function stepRef(value: unknown): StepRef | null {
   if (typeof value !== 'object' || value === null) return null;
   const { key, label } = value as { key?: unknown; label?: unknown };
   return typeof key === 'string' ? { key, label: typeof label === 'string' ? label : key } : null;
+}
+
+/** 다시 연 업무에서는 같은 단계의 이름도 달라질 수 있다. 검수 직전과 직후의 이동 기록에 남은 이름을 쓴다. */
+export function inspectionStep(history: TaskRevision[], inspection: { step: string; at: string }): StepRef | null {
+  const at = Date.parse(inspection.at);
+  let departed: StepRef | null = null;
+  for (const revision of history) {
+    const change = revision.changes.step;
+    if (!change) continue;
+    const time = Date.parse(revision.at);
+    if (time >= at) departed = stepRef(change.from);
+    if (time <= at) {
+      const arrived = stepRef(change.to);
+      if (arrived?.key === inspection.step) return arrived;
+      break;
+    }
+  }
+  return departed?.key === inspection.step ? departed : null;
 }
 
 /**
