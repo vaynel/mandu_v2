@@ -1,11 +1,13 @@
 import { InspectionPanel } from './Inspections.js';
 import { useState } from 'react';
-import { api, type TaskDetail } from '../lib/api.js';
+import { api, type PullInput, type TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { useRevisit } from '../lib/revisit.js';
 import { Button } from '../ui/Button.js';
-import { Input } from '../ui/Input.js';
+import { Dialog } from '../ui/Dialog.js';
+import { Field } from '../ui/Field.js';
+import { Textarea, Input } from '../ui/Input.js';
 import { Note } from '../ui/Note.js';
 import { Panel } from '../ui/Panel.js';
 import { Row, Rows } from '../ui/Rows.js';
@@ -13,7 +15,7 @@ import { TextLink } from '../ui/TextLink.js';
 import { Tag } from '../ui/Tag.js';
 
 export function PullRequests({ task, busy, change, send }: {
-  send(run: () => Promise<unknown>, done: string): Promise<boolean>;
+  send(run: () => Promise<unknown>, done: string | (() => string)): Promise<boolean>;
   task: TaskDetail; busy: boolean; change(number: number, link: boolean): Promise<boolean>;
 }) {
   const { t, dateTime } = useI18n();
@@ -24,10 +26,10 @@ export function PullRequests({ task, busy, change, send }: {
   if (result.state !== 'ready') return null;
   const inspection = <InspectionPanel key={task.version} task={task} busy={busy} send={send} refresh={reload} pulls={result.data} />;
   if (!result.data) return inspection;
-  const { items, editable } = result.data;
-  if (!editable && !items.length) return inspection;
+  const { items, editable, creation } = result.data;
+  if (!editable && !items.length && !creation?.requests.length) return inspection;
   const valid = /^[1-9][0-9]{0,9}$/.test(number) && Number(number) <= 2147483647;
-  const form = editable ? (
+  const linkForm = editable ? (
     <form className="flex items-center gap-2" onSubmit={(event) => {
       event.preventDefault();
       if (valid && !busy) void change(Number(number), true).then((ok) => { if (ok) setNumber(''); });
@@ -38,9 +40,37 @@ export function PullRequests({ task, busy, change, send }: {
     </form>
   ) : null;
 
+  async function requestPull(input: PullInput) {
+    let message = t('github.processed');
+    const ok = await send(async () => {
+      const result = await api.createPull(task, input);
+      if (result.state === 'linked') message = t('github.added');
+    }, () => message);
+    await reload();
+    return ok;
+  }
+
+  const form = creation && (creation.allowed || creation.requests.length) ? (
+    <div className="flex flex-col gap-3">
+      {creation.requests.map(({ head, base, at, by, number: pr }) => (
+        <Note key={head + ':' + base} live action={editable ? (
+          <Button size="sm" disabled={busy} onClick={() => void requestPull({
+            projectVersion: creation.projectVersion, head, base, checkOnly: true,
+          })}>{t('github.check')}</Button>
+        ) : null}>
+          <span className="wrap-anywhere">{head} → {base}{pr && ' #' + pr}{'\n'}{by.displayName}, {dateTime(at)}{'\n'}</span>
+          {t('github.unknown')}
+        </Note>
+      ))}
+      {linkForm}
+    </div>
+  ) : linkForm;
+  const action = creation?.allowed && items.length + creation.requests.length < 10
+    ? <CreatePull key={task.id + ':' + creation.projectVersion + ':' + creation.base} repository={creation.repository}
+        base={creation.base} busy={busy} submit={(input) => requestPull({ ...input, projectVersion: creation.projectVersion })} /> : null;
   return (
     <>
-    <Panel id="pulls-title" title={t('github.title')} flush={items.length > 0} footer={items.length ? form : null}>
+    <Panel id="pulls-title" action={action} title={t('github.title')} flush={items.length > 0} footer={items.length ? form : null}>
       {!items.length ? form : (
         <Rows>
           {items.map(({ number: pr, url, checkedAt, current }) => (
@@ -69,4 +99,51 @@ export function PullRequests({ task, busy, change, send }: {
     {inspection}
     </>
   );
+}
+
+function CreatePull({ repository, base, busy, submit }: {
+  repository: string; base: string; busy: boolean; submit(input: { head: string; base: string; title: string; body: string }): Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [head, setHead] = useState('');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const invalid = head !== '' && (head === base || !/^[A-Za-z0-9_./-]+$/.test(head) || head.includes('..'));
+  return <>
+    <Button size="sm" disabled={busy} onClick={() => setOpen(true)}>{t('github.create')}</Button>
+    <Dialog open={open} title={t('github.create')} onClose={() => setOpen(false)} actions={<>
+      <Button onClick={() => setOpen(false)}>{t('confirm.cancel')}</Button>
+      <Button type="submit" form="pr-create" variant="primary" disabled={busy || !title.trim() || !head || invalid}>
+        {t(busy ? 'github.working' : 'github.create')}
+      </Button>
+    </>}>
+      <form id="pr-create" className="flex flex-col gap-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (busy || invalid || !head || !title.trim()) return;
+        void submit({ head, base, title, body }).then((ok) => {
+          if (ok) { setOpen(false); setHead(''); setTitle(''); setBody(''); }
+        });
+      }}>
+        <bdi className="wrap-anywhere">{repository}</bdi>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t('github.source')} htmlFor="pr-source" error={invalid ? t('reason.github.branch') : undefined}>
+            <Input id="pr-source" name="head" autoComplete="off" spellCheck={false} value={head} required maxLength={200}
+              aria-invalid={invalid} disabled={busy} onChange={(event) => setHead(event.target.value)} />
+          </Field>
+          <Field label={t('github.target')} htmlFor="pr-base">
+            <Input id="pr-base" name="base" value={base} readOnly />
+          </Field>
+        </div>
+        <Field label={t('github.prTitle')} htmlFor="pr-title">
+          <Input id="pr-title" name="title" autoComplete="off" maxLength={256} value={title} required disabled={busy}
+            onChange={(event) => setTitle(event.target.value)} />
+        </Field>
+        <Field label={t('github.body')} htmlFor="pr-body" hint={t('github.public')}>
+          <Textarea id="pr-body" name="body" rows={4} maxLength={20000} value={body} disabled={busy}
+            onChange={(event) => setBody(event.target.value)} />
+        </Field>
+      </form>
+    </Dialog>
+  </>;
 }

@@ -16,6 +16,17 @@ export async function linksOf(tx: Transaction, task: string) {
   return (await tx.query<{ info: Links | null }>('select mandu.github_links($1) as info', [task])).rows[0]!.info;
 }
 
+interface Creation {
+  projectVersion: number;
+  allowed: boolean;
+  requests: Array<{ head: string; base: string; number: number | null; at: string; by: { displayName: string }; linked: boolean }>;
+}
+
+export async function creationOf(tx: Transaction, task: string, generation: string) {
+  return (await tx.query<{ info: Creation | null }>(
+    "select case when mandu.github_links($1)->>'generation'=$2 then mandu.pull_creation($1) end as info", [task, generation])).rows[0]!.info;
+}
+
 const interval = 60_000;
 const slowInterval = 15 * interval;
 interface Snapshot { reading: Reading | null; ended: boolean; closed: boolean; round: number; epoch: number }
@@ -41,9 +52,9 @@ export class Github {
   private active: Promise<void> | undefined;
 
   constructor(settings: Settings, send: typeof fetch = fetch) {
-    const installations = new Map<number, { retryAt: number; failures: number; epoch: number }>();
+    const installations = new Map<number, { retryAt: number; failures: number; epoch: number; writes: { retryAt: number; failures: number } }>();
     for (const approval of settings.approvals) {
-      const state = installations.get(approval.installation) ?? { retryAt: 0, failures: 0, epoch: 0 };
+      const state = installations.get(approval.installation) ?? { retryAt: 0, failures: 0, epoch: 0, writes: { retryAt: 0, failures: 0 } };
       installations.set(approval.installation, state);
       this.repos.set(approval.project, new Repository(settings, approval, send, state));
     }
@@ -70,7 +81,11 @@ export class Github {
     if (!info) return null;
     const repo = this.connected(info);
     const name = repo?.verified ? repo.approval.name : null;
+    const creation = name && repo?.approval.createPulls ? await creationOf(tx, task, info.generation) : null;
     return {
+      ...(creation && (repo?.canCreate || creation.requests.length) && {
+        creation: { ...creation, repository: name, allowed: creation.allowed && !!repo?.canCreate, base: repo?.defaultBranch ?? '' },
+      }),
       editable: !!repo && info.editable === true,
       items: info.items.map(({ link, number, head, checkedAt }) => {
         const url = name ? 'https://github.com/' + name + '/pull/' + number : null;

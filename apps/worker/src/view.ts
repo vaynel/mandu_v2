@@ -143,6 +143,9 @@ const detail = z.object({
   ),
   inspections: inspections.optional(),
   pulls: z.object({
+    creation: z.object({ projectVersion: z.number().int(), repository: z.string(), allowed: z.boolean(), base: z.string(), requests: z.array(z.object({
+      head: z.string(), base: z.string(), at: z.string(), number: z.number().nullable(),
+    })).max(10) }).optional(),
     editable: z.boolean(),
     items: z.array(z.object({
       url: z.string().regex(/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9][0-9]*$/).nullish(),
@@ -653,6 +656,7 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
   }
   if (task.inspections?.canRecord) actions.push({ tool: 'mandu_record_inspection', why: task.inspections.canPass ? 'PR 검수 기록' : '수정 필요 의견만 가능' });
   if (task.pulls?.editable) {
+    if (task.pulls.creation?.allowed) actions.push({ tool: 'mandu_create_pr', why: 'PR 만들기와 다시 확인' });
     actions.push({ tool: 'mandu_link_pr', why: '담당 업무에 PR 연결' });
     if (task.pulls.items.length) actions.push({ tool: 'mandu_unlink_pr', why: 'PR 연결 해제' });
   }
@@ -814,6 +818,14 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     lines.push(view.text.slice(fence.notice.length + 1));
   }
   if (task.pulls && !focused) {
+    const creation = task.pulls.creation;
+    if (creation) {
+      data.pr_creation = { project_version: creation.projectVersion, repository: quote(creation.repository), allowed: creation.allowed, base: quote(creation.base),
+        requests: creation.requests.map((r) => ({ ...r, head: quote(r.head), base: quote(r.base) })) };
+      if (creation.allowed) lines.push('PR 대상 ' + fence.wrap(quote(creation.repository)) + ', 기본 브랜치 ' +
+        fence.wrap(quote(creation.base)) + ', project_version=' + creation.projectVersion);
+      for (const r of creation.requests) lines.push('PR 확인 필요 ' + fence.wrap(quote(r.head)) + ' → ' + fence.wrap(quote(r.base)) + ', ' + r.at);
+    }
     data.pulls = task.pulls.items.map(({ number, url, checkedAt, current }) => ({
       number, url: url ?? null, checked_at: checkedAt, current: current && { ...current, title: quote(current.title) },
     }));

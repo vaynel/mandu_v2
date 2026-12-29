@@ -11,6 +11,7 @@ export interface Approval {
   installation: number;
   repository: number;
   name: string;
+  createPulls?: boolean;
 }
 
 export interface Settings {
@@ -55,13 +56,14 @@ export async function githubSettings(path: string | undefined, webDir?: string):
     const projects = new Set<string>();
     const uuid = new RegExp(UUID);
     return { appId, key, approvals: approvals.map((entry): Approval => {
-      const { project, owner, ownerId, installation, repository, name } = object(entry);
+      const { project, owner, ownerId, installation, repository, name, createPulls } = object(entry);
+      check(createPulls === undefined || typeof createPulls === 'boolean');
       check(typeof ownerId === 'string' && /^[1-9][0-9]{0,18}$/.test(ownerId));
       check(typeof project === 'string' && uuid.test(project) && !projects.has(project));
       check(typeof owner === 'string' && uuid.test(owner) && positive(installation) && positive(repository));
       check(typeof name === 'string' && /^[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_.-]{1,100}$/.test(name) && !/\/\.{1,2}$/.test(name));
       projects.add(project);
-      return { project, owner, ownerId, installation, repository, name };
+      return { project, owner, ownerId, installation, repository, name, ...(createPulls && { createPulls }) };
     }) };
   } catch {
     // 파일 경로, 키와 파서의 오류에는 설정 일부가 들어갈 수 있다.
@@ -88,7 +90,7 @@ async function bounded(response: Response) {
     check(size <= max);
     chunks.push(chunk);
   }
-  return object(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
 export type Checks = 'none' | 'pending' | 'success' | 'failure';
@@ -142,9 +144,21 @@ export interface Reading {
   at: number;
 }
 
-// 한 프로젝트의 승인 범위. 인증용 토큰 발급만 POST이고 저장소 요청은 GET뿐이다.
+export interface Branches { head: string; base: string }
+export interface OpenPull { number: number; sha: string }
+
+export function validBranch(name: string) {
+  return name.length <= 200 && !name.includes('..') && !name.startsWith('refs/') &&
+    name.split('/').every((part) => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part) && !/\.lock$|\.$/i.test(part));
+}
+
+// 쓰기 승인과 읽기 결과의 수명을 분리한다. 쓰기 실패로 상태 조회를 중단하지 않는다.
 export class Repository {
   readonly proof: string;
+  private writeAllowed = false;
+  private defaultRef: string | undefined;
+  get defaultBranch() { return this.verified ? this.defaultRef : undefined; }
+  get canCreate() { return this.approval.createPulls === true && this.writeAllowed && !!this.defaultBranch; }
   // 설치 전체의 권한 회수와 특정 저장소의 확인 실패를 구분한다.
   private localEpoch = 0;
   // undefined는 서버 시작 후 아직 확인 전, null은 해당 저장소의 승인 불일치다.
@@ -163,13 +177,14 @@ export class Repository {
   }
 
   constructor(private settings: Settings, readonly approval: Approval, private send: typeof fetch = fetch,
-    private budget = { retryAt: 0, failures: 0, epoch: 0 }) {
+    private budget = { retryAt: 0, failures: 0, epoch: 0, writes: { retryAt: 0, failures: 0 } }) {
     const { project, owner, installation, repository, name } = approval;
     this.proof = createHash('sha256').update(JSON.stringify([settings.appId, project, owner, approval.ownerId, installation, repository, name])).digest('hex');
   }
 
-  private async request<T>(path: string, token: string, parse: (data: Record<string, unknown>) => T, cached?: Cached<T>, body?: object): Promise<Cached<T>> {
-    check(Date.now() >= this.budget.retryAt);
+  private async request<T>(path: string, token: string, parse: (data: Record<string, unknown>) => T, cached?: Cached<T>, body?: object, mode: 'read' | 'list' | 'write' = 'read'): Promise<Cached<T>> {
+    const limit = mode === 'write' ? this.budget.writes : this.budget;
+    check(Date.now() >= this.budget.retryAt && Date.now() >= limit.retryAt);
     const response = await this.send('https://api.github.com' + path, {
       redirect: 'error', signal: AbortSignal.timeout(5000),
       headers: {
@@ -181,25 +196,29 @@ export class Repository {
     });
     try {
       const limited = response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0';
-      const approval = !!body || path === '/repos/' + this.approval.name;
-      if (response.status === 401 || (response.status === 403 && !limited) || (body && response.status === 404)) {
-        this.budget.epoch++;
-      } else if (approval && [404, 422].includes(response.status)) {
-        this.verifiedInstallation = null;
+      const approval = mode === 'read' && (!!body || path === '/repos/' + this.approval.name);
+      if (mode !== 'write') {
+        if (response.status === 401 || (response.status === 403 && !limited) || (body && response.status === 404)) {
+          this.budget.epoch++;
+        } else if (approval && [404, 422].includes(response.status)) {
+          this.verifiedInstallation = null;
+        }
+      } else if ([401,403,404].includes(response.status)) {
+        this.writeAllowed = false;
       }
-      if (response.status === 429 || response.status === 403) {
+      if (response.status === 429 || (response.status === 403 && (mode !== 'write' || limited))) {
         const seconds = Number(response.headers.get('retry-after'));
         const reset = Number(response.headers.get('x-ratelimit-reset'));
-        const wait = Math.min(3600, 120 * 2 ** this.budget.failures++);
-        this.budget.retryAt = Math.max(this.budget.retryAt, Date.now() + wait * 1000);
-        if (positive(seconds)) this.budget.retryAt = Math.max(this.budget.retryAt, Date.now() + seconds * 1000);
-        if (positive(reset)) this.budget.retryAt = Math.max(this.budget.retryAt, reset * 1000);
+        const wait = Math.min(3600, 120 * 2 ** limit.failures++);
+        limit.retryAt = Math.max(limit.retryAt, Date.now() + wait * 1000);
+        if (positive(seconds)) limit.retryAt = Math.max(limit.retryAt, Date.now() + seconds * 1000);
+        if (positive(reset)) limit.retryAt = Math.max(limit.retryAt, reset * 1000);
       }
       if (response.status === 304 && cached?.tag) return cached;
       check(response.status === (body ? 201 : 200));
       const data = await bounded(response);
       try {
-        return { tag: response.headers.get('etag'), value: parse(data) };
+        return { tag: response.headers.get('etag'), value: parse(mode === 'list' ? { list: data } : object(data)) };
       } catch (error) {
         if (approval) this.verifiedInstallation = null;
         throw error;
@@ -227,10 +246,67 @@ export class Repository {
     }, undefined, { repository_ids: [repository], permissions }).catch(failed);
     if (valid) check(await valid());
     check(this.epoch === epoch);
-    await this.request('/repos/' + name, token, (data) => this.checkIdentity(data)).catch(failed);
+    const { value: branch } = await this.request('/repos/' + name, token, (data) => {
+      this.checkIdentity(data);
+      return typeof data.default_branch === 'string' && validBranch(data.default_branch) ? data.default_branch : undefined;
+    }).catch(failed);
+    let write = false;
+    if (this.approval.createPulls && branch && (!valid || await valid())) {
+      // 설치에 승인된 권한은 앱 인증으로 조회한다. 상태 조회에 쓰기 토큰을 발급하지 않는다.
+      write = await this.request('/app/installations/' + installation, jwt(this.settings), (data) =>
+        data.id === installation && data.app_id === this.settings.appId && !data.suspended_at &&
+        object(data.permissions).pull_requests === 'write', undefined, undefined, 'write')
+        .then((result) => result.value, () => false);
+    }
     check(this.epoch === epoch);
     this.verifiedInstallation = this.budget.epoch;
-    return { token, epoch };
+    this.defaultRef = branch;
+    this.writeAllowed = write;
+    return { token, epoch, branch };
+  }
+
+  private openPull(data: Record<string, unknown>, refs: Branches): OpenPull {
+    const head = object(data.head);
+    const base = object(data.base);
+    this.checkIdentity(object(head.repo));
+    this.checkIdentity(object(base.repo));
+    check(head.ref === refs.head && base.ref === refs.base && data.state === 'open');
+    check(positive(data.number) && data.number <= 2147483647 && typeof head.sha === 'string' && /^[0-9a-f]{40}$/.test(head.sha));
+    return { number: data.number, sha: head.sha };
+  }
+
+  async findOpen(auth: { token: string; epoch: number; branch?: string | undefined }, refs: Branches) {
+    check(this.verified && auth.epoch === this.epoch && auth.branch === refs.base && validBranch(refs.head) && refs.head !== refs.base);
+    const { name } = this.approval;
+    const query = new URLSearchParams({ state: 'open', head: name.split('/')[0] + ':' + refs.head, base: refs.base, per_page: '2' });
+    const { value } = await this.request('/repos/' + name + '/pulls?' + query, auth.token, ({ list }) => {
+      check(Array.isArray(list) && list.length <= 1);
+      return list.length ? this.openPull(object(list[0]), refs) : null;
+    }, undefined, undefined, 'list');
+    check(this.verified && auth.epoch === this.epoch);
+    return value;
+  }
+
+  async createPull(epoch: number, input: Branches & { title: string; body: string }, reserve: () => Promise<boolean>) {
+    const { repository, installation, name } = this.approval;
+    const allowed = () => this.canCreate && this.epoch === epoch && this.defaultBranch === input.base;
+    check(allowed() && validBranch(input.head) && input.head !== input.base);
+    const { value: token } = await this.request('/app/installations/' + installation + '/access_tokens', jwt(this.settings), (data) => {
+      const rights = object(data.permissions);
+      check(rights.pull_requests === 'write' && Object.entries(rights).every(([key, value]) =>
+        key === 'pull_requests' || (key === 'metadata' && value === 'read')));
+      check(Array.isArray(data.repositories) && data.repositories.length === 1);
+      this.checkIdentity(object(data.repositories[0]));
+      check(typeof data.token === 'string' && data.token.length > 0);
+      return data.token;
+    }, undefined, { repository_ids: [repository], permissions: { pull_requests: 'write' } }, 'write');
+    check(allowed());
+    if (!await reserve()) return null;
+    check(allowed());
+    const { head, base, title, body } = input;
+    const { value } = await this.request('/repos/' + name + '/pulls', token, (data) => this.openPull(data, input),
+      undefined, { head, base, title, body }, 'write');
+    return value;
   }
 
   async read(auth: { token: string; epoch: number }, number: number, previous?: Reading, valid?: () => Promise<boolean>,

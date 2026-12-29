@@ -213,12 +213,12 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
 
   /** 요청 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었거나 거절되면 이유를 알리고 최신 내용을 보여 준다. */
-  async function send(run: () => Promise<unknown>, done: string): Promise<boolean> {
+  async function send(run: () => Promise<unknown>, done: string | (() => string)): Promise<boolean> {
     setBusy(true);
     let ok = true;
     try {
       await run();
-      toast(done);
+      toast(typeof done === 'string' ? done : done());
     } catch (error) {
       ok = false;
       toast(errorText(error));

@@ -5,7 +5,8 @@ import { requireUser } from '../auth/session.js';
 import type { Config } from '../config.js';
 import { forbidden, invalidRequest, versionConflict } from '../errors.js';
 import { runOperation, type WriteBody, writeBody } from '../operations.js';
-import { projectParams } from '../projects/routes.js';
+import { registerCreation } from './creation.js';
+import { personSchema, projectParams } from '../projects/routes.js';
 import { taskParams } from '../tasks/routes.js';
 import type { WorkerAccess } from '../worker/documents.js';
 import { type Github, linksOf } from './service.js';
@@ -17,23 +18,30 @@ const strict = (properties: Record<string, object>) => ({ type: 'object', additi
 const noQuery = strict({});
 const version = strict({ version: { type: 'integer' } });
 const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
-export const pullsSchema = nullable(strict({
+const pullFields = strict({
+  creation: strict({ projectVersion: { type: 'integer' }, repository: text, allowed: bool, base: text, requests: { type: 'array', maxItems: 10, items: strict({
+    head: text, base: text, at: text, by: personSchema, number: nullable(number), linked: bool,
+  }) } }),
   editable: bool,
   items: { type: 'array', maxItems: 10, items: strict({
     number, url: nullable(text), checkedAt: text,
     current: nullable(strict({ title: text, head: text, state: { enum: ['open', 'draft', 'closed', 'merged'] },
       checks: { enum: ['none', 'pending', 'failure', 'success'] } })),
   }) },
-}));
+});
+export const pullsSchema = nullable({ ...pullFields, required: ['editable','items'] });
 
 async function settings(tx: Transaction, project: string) {
-  return (await tx.query<{ info: { connected: boolean; fingerprint: string | null; version: number } }>('select mandu.github_settings($1) as info', [project])).rows[0]!.info;
+  return (await tx.query<{ info: { connected: boolean; enabled: boolean; fingerprint: string | null; version: number } }>('select mandu.github_settings($1) as info', [project])).rows[0]!.info;
 }
 
 export function registerGithubRoutes(app: FastifyInstance, { pool, config, github }: { pool: Pool; config: Config; github?: Github }) {
   const path = '/api/v1/projects/:project/github';
   app.get<{ Params: { project: string } }>(path, {
-    schema: { params: projectParams, querystring: noQuery, response: { 200: strict({ available: bool, connected: bool, name: nullable(text) }) } },
+    schema: { params: projectParams, querystring: noQuery, response: { 200: {
+      ...strict({ available: bool, connected: bool, name: nullable(text), createPulls: bool }),
+      required: ['available','connected','name'],
+    } } },
   }, async (request) => {
     const user = await requireUser(pool, config, request);
     const { project } = request.params;
@@ -41,7 +49,27 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
     const repo = github?.approved(project, user.publicId);
     const approved = repo && repo.approval.ownerId === user.id && (!info.connected || info.fingerprint === repo.proof);
     const name = approved && (info.connected ? repo.verified : repo.canPreview) ? repo.approval.name : null;
-    return { available: name !== null, connected: info.connected, name };
+    return { available: name !== null, connected: info.connected, name,
+      ...(approved && info.connected && repo.canCreate && { createPulls: info.enabled }) };
+  });
+
+  app.post<{ Params: { project: string }; Body: WriteBody<{ enabled: boolean }> }>(path + '/creation', {
+    schema: { params: projectParams, querystring: noQuery, body: writeBody('change', {
+      required: ['enabled'], properties: { enabled: bool },
+    }), response: { 200: version } },
+  }, async (request) => {
+    const user = await requireUser(pool, config, request);
+    const { project } = request.params;
+    const { update, params } = request.body;
+    const repo = github?.approved(project, user.publicId);
+    if (!repo || repo.approval.ownerId !== user.id || (params.enabled && !repo.canCreate)) throw forbidden();
+    const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+      runOperation(tx, update, 'github.creation', project, params, async () => {
+        const result = await tx.query<{ version: string }>('select mandu.allow_pull_creation($1,$2,$3,$4) as version',
+          [project, update.expectedVersion, repo.proof, params.enabled]);
+        return { status: 200, project, body: { version: Number(result.rows[0]!.version) } };
+      }));
+    return outcome.body;
   });
 
   app.post<{ Params: { project: string }; Body: WriteBody<{ connect: boolean }> }>(path, {
@@ -73,7 +101,7 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
     return { pulls: github ? await withScope(pool, { userId: user.id }, (tx) => github.view(tx, request.params.task)) : null };
   });
 
-  registerPullWrite(app, '/api/v1', github, {
+  registerPullWrite(app, '/api/v1', { github, pool, config }, {
     async read(request, run) {
       const user = await requireUser(pool, config, request);
       return withScope(pool, { userId: user.id }, run);
@@ -86,7 +114,9 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
   });
 }
 
-export function registerPullWrite(app: FastifyInstance, prefix: '/worker/v1' | '/api/v1', github: Github | undefined, access: WorkerAccess) {
+export function registerPullWrite(app: FastifyInstance, prefix: '/worker/v1' | '/api/v1', deps: { github?: Github | undefined; pool: Pool; config: Config }, access: WorkerAccess) {
+  const { github } = deps;
+  registerCreation(app, prefix, deps, access);
   app.get<{ Params: { task: string }; Querystring: { offset?: string } }>(prefix + '/tasks/:task/inspections', {
     schema: { params: taskParams, querystring: { type: 'object', additionalProperties: false,
       properties: { offset: { type: 'string', pattern: '^[0-9]{1,7}$' } } }, response: { 200: inspectionsSchema } },

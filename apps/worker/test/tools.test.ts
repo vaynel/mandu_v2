@@ -171,7 +171,7 @@ describe('도구 목록', () => {
       expect(tool.name).not.toMatch(/answer|approve|retire|restore|delete|remove|hold|reject|invite|role|reopen|close|archive|leave|token/);
       expect(tool.description, tool.name).toBeTruthy();
       expect(tool.title, tool.name).toBeTruthy();
-      expect(tool.annotations?.openWorldHint, tool.name).toBe(['mandu_link_pr','mandu_record_inspection','mandu_review_task'].includes(tool.name));
+      expect(tool.annotations?.openWorldHint, tool.name).toBe(['mandu_create_pr','mandu_link_pr','mandu_record_inspection','mandu_review_task'].includes(tool.name));
       // 정의하지 않은 인수는 받지 않는다고 스키마에 밝힌다.
       expect((tool.inputSchema as { additionalProperties?: unknown }).additionalProperties, tool.name).toBe(false);
     }
@@ -1167,4 +1167,19 @@ it('검수 의견과 조건은 자료로만 읽고 전체 커밋과 결과만 �
   }
   expect((await call('mandu_record_inspection',args)).isError).toBe(false);
   expect(writes()).toEqual([{kind:'write',method:'PATCH',path:'/worker/v1/tasks/'+TASK,expectedVersion:5,params:{inspection}}]);
+});
+
+it('PR 만들기는 원본과 기본 브랜치만 받고 다시 확인은 본문 없이 조회만 요청한다', async () => {
+  const { call, writes } = await connect(() => ({ version: 6, state: 'unknown', number: null }));
+  const refs = { task_id: TASK, version: 5, project_version: 3, head: 'feature/check', base: 'main' };
+  const args = { ...refs, title: '검사', body: '설명' };
+  for (const extra of [{ head: 'fork:topic' }, { head: 'a/../b' }, { repository: 'other/one' }, { check_only: true }, { head: 'main' }]) {
+    expect((await call('mandu_create_pr', { ...args, ...extra })).isError).toBe(true);
+  }
+  expect((await call('mandu_create_pr', args)).text).toContain('확인이 필요');
+  expect((await call('mandu_create_pr', { ...refs, check_only: true })).data?.state).toBe('unknown');
+  expect(writes()).toEqual([{ title: args.title, body: args.body }, { checkOnly: true }].map((params) => ({
+    kind: 'write', method: 'POST', path: '/worker/v1/tasks/' + TASK + '/pulls/create', expectedVersion: 5,
+    params: { projectVersion: 3, head: refs.head, base: refs.base, ...params },
+  })));
 });

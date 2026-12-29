@@ -55,6 +55,7 @@ export const TOOL_NAMES = [
   'mandu_attach_image',
   'mandu_list_inspections',
   'mandu_record_inspection',
+  'mandu_create_pr',
   'mandu_link_pr',
   'mandu_unlink_pr',
   'mandu_advance_task',
@@ -510,6 +511,29 @@ export function createServer(client: ManduClient): McpServer {
     inputSchema: z.strictObject({ task_id: id('업무 id'), version, inspection }), annotations: { ...add, openWorldHint: true },
   }, guard('write', async (args, signal) => result(writtenView('검수를 기록했습니다.',
     await patch(args.task_id, args.version, { inspection: args.inspection }, signal)))));
+
+  const branch = z.string().min(1).max(200).regex(/^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/)
+    .refine((ref) => !ref.includes('..') && !ref.startsWith('refs/') &&
+      ref.split('/').every((part) => /^[A-Za-z0-9_]/.test(part) && !/\.lock$|\.$/i.test(part)));
+  server.registerTool('mandu_create_pr', {
+    title: 'PR 만들기와 다시 확인',
+    description: '내 업무의 작업 단계에서 연결된 저장소에 이미 올라간 브랜치로 PR을 만듭니다. 제목과 본문은 GitHub에 그대로 공개될 수 있습니다. @는 ＠로 바꾸고 업무 주소와 AI 표시를 덧붙입니다. 응답이 없으면 mandu_get_context에서 요청을 확인하고 check_only로 열린 PR만 찾으세요.',
+    inputSchema: z.strictObject({
+      task_id: id('업무 id'), version, project_version: z.number().int().positive().describe('mandu_get_context에서 대상 저장소와 함께 읽은 프로젝트 버전'),
+      head: branch.describe('원본 브랜치'), base: branch.describe('저장소의 기본 브랜치'),
+      title: z.string().min(1).max(256).regex(/^[^\r\n]+$/).optional(), body: z.string().max(20000).optional(),
+      check_only: z.boolean().optional().describe('다시 확인할 때만 true. 제목과 본문을 생략합니다'),
+    }), annotations: { ...add, openWorldHint: true },
+  }, guard('write', async ({ task_id, version, project_version: projectVersion, head, base, title, body, check_only }, signal) => {
+    if (head === base || (check_only ? title !== undefined || body !== undefined : !title?.trim() || body === undefined)) {
+      throw new LocalError('서로 다른 원본과 대상 브랜치, 제목과 본문을 적으세요. 다시 확인할 때는 제목과 본문을 빼세요.');
+    }
+    const params = check_only ? { projectVersion, head, base, checkOnly: true } : { projectVersion, head, base, title, body };
+    const saved = z.object({ version: z.number().int(), state: z.enum(['linked','unknown']), number: z.number().int().positive().nullable() })
+      .parse(await client.write('POST', '/worker/v1/tasks/' + task_id + '/pulls/create', version, params, signal));
+    return result({ data: { task_id, ...saved }, text: (saved.state === 'linked' ? 'PR #' + saved.number + ' 연결됨'
+      : '확인이 필요합니다. check_only로 열린 PR만 다시 확인하세요.') + ' 업무 버전 ' + saved.version });
+  }));
 
   for (const link of [true, false]) {
     server.registerTool(

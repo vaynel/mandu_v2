@@ -8,6 +8,7 @@ import { onLinkClick } from '../lib/router.js';
 import { useLoad } from '../lib/load.js';
 import { useRevisit } from '../lib/revisit.js';
 import { AccountSettings } from '../Settings.js';
+import { Checkbox } from '../ui/Checkbox.js';
 import { Button } from '../ui/Button.js';
 import { Field } from '../ui/Field.js';
 import { PageHead } from '../ui/PageHead.js';
@@ -119,11 +120,12 @@ function Repository({ project, onChanged }: { project: ProjectDetail; onChanged(
   if (result.state !== 'ready' || (!result.data.available && !result.data.connected)) return null;
   const { connected, name } = result.data;
 
-  async function change() {
-    if (connected && !(await ask({ title: t('github.disconnect'), body: t('github.confirm'), action: t('github.disconnect'), danger: true }))) return;
+  async function change(enabled?: boolean) {
+    if (enabled === undefined && connected && !(await ask({ title: t('github.disconnect'), body: t('github.confirm'), action: t('github.disconnect'), danger: true }))) return;
     setBusy(true);
     try {
-      await api.setGithub(project, !connected);
+      if (enabled === undefined) await api.setGithub(project, !connected);
+      else await api.allowPulls(project, enabled);
     } catch (error) {
       toast(errorText(error));
     } finally {
@@ -138,6 +140,10 @@ function Repository({ project, onChanged }: { project: ProjectDetail; onChanged(
         {name && <bdi className="max-w-full wrap-anywhere">{name}</bdi>}
         <Button disabled={busy} onClick={() => void change()}>{t(connected ? 'github.disconnect' : 'github.connect')}</Button>
       </Field>
+      {result.data.createPulls !== undefined && (
+        <Checkbox checked={result.data.createPulls} disabled={busy} hint={t('github.allowHint')}
+          onChange={(event) => void change(event.target.checked)}>{t('github.allow')}</Checkbox>
+      )}
       {dialog}
     </Panel>
   );
