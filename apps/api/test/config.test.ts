@@ -20,6 +20,7 @@ describe('loadConfig', () => {
       sessionTtlSeconds: 8 * 60 * 60,
       logLevel: 'info',
       // API 문서는 따로 켜야 나온다.
+      mockRuns: false,
       apiDocs: false,
       rateLimit: { perMinute: 600, authPerMinute: 30 },
     });

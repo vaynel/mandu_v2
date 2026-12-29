@@ -35,6 +35,7 @@ export interface Config {
   logLevel: string;
   /** API 문서(/api/docs)를 제공할지. 개발 서버에서만 켠다. 켜도 로그인한 사람에게만 보인다. */
   apiDocs: boolean;
+  mockRuns?: boolean;
   /** 업무에 붙이는 그림을 두는 비공개 폴더. 화면 파일 폴더와 달라야 한다. 비워 두면 그림을 올릴 수 없다. */
   filesDir?: string;
   /** 묶은 `mandu` 명령(mandu.mjs)과 그 SHA-256 파일이 있는 폴더. 지정하면 /cli/ 아래로 내려 준다. 비워 두면 내려 주지 않는다. */
@@ -135,6 +136,7 @@ export function loadConfig(env: Env = process.env): Config {
       enrollPerMinute: integer(env, 'MANDU_ENROLL_RATE_LIMIT_PER_MINUTE', 10, 1, 100_000),
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
+    mockRuns: flag(env, 'MANDU_DEV_MOCK_RUNS'),
     apiDocs: flag(env, 'MANDU_API_DOCS'),
     ...(githubFile && { githubFile }),
     ...(filesDir === undefined ? {} : { filesDir }),

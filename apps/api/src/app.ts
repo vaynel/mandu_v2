@@ -1,3 +1,4 @@
+import { registerMockRoutes } from './mock-runs.js';
 import { registerGithubRoutes } from './github/routes.js';
 import type { Github } from './github/service.js';
 import cookie from '@fastify/cookie';
@@ -252,6 +253,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDecisionRequestRoutes(app, deps);
   registerDocumentRoutes(app, deps);
   registerActivityRoutes(app, deps);
+  if (config.mockRuns) registerMockRoutes(app, deps);
   registerDashboardRoutes(app, deps);
   registerAgentRoutes(app, deps);
   await registerWorkerRoutes(app, deps);
@@ -282,6 +284,8 @@ function translate(error: unknown): unknown {
   if (error instanceof ScopeError) return error.code === 'project_not_found' ? forbidden() : error;
   const code = (error as { code?: unknown }).code;
   if (code === 'MD403') return forbidden();
+  if (code === 'MD410') return new HttpError(409, 'lease_lost', 'Lease no longer valid');
+  if (code === 'MD411') return new HttpError(409, 'stopped', 'Run stopped');
   if (code === 'MD409') return versionConflict();
   if (code === 'MD400') return invalidRequest((error as { message?: string }).message);
   // 글자로 저장할 수 없는 값(NUL 등)은 요청 쪽 잘못이다.

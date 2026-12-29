@@ -25,6 +25,7 @@ import {
   uploadSchema,
 } from '../tasks/routes.js';
 import { progressSchema, taskWorkOf } from '../activity/routes.js';
+import { registerMockWorker } from '../mock-runs.js';
 import { registerWorkerActivityRoutes } from './activity.js';
 import { documentAnsweredSchema, documentAskedSchema, guidanceOf, guidanceSchema, registerWorkerDocumentRoutes } from './documents.js';
 import { agentOf, authenticateAgent, tokenHashOf } from './auth.js';
@@ -690,6 +691,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
 
     registerWorkerDocumentRoutes(worker, { read, write });
     registerPullWrite(worker, '/worker/v1', deps, { read, write });
+    if (config.mockRuns) registerMockWorker(worker, pool, { read, write });
     registerWorkerActivityRoutes(worker, { read, write, signal: (request, run) => withScope(pool, { ...who(request), access: 'write' }, run) });
 
     // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).

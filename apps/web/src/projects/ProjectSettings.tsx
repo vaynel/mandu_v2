@@ -1,3 +1,4 @@
+import { MockSettings } from '../MockRuns.js';
 import { useState } from 'react';
 import { useConfirm, useToast } from '../feedback.js';
 import { api, type Me, type ProjectDetail } from '../lib/api.js';
@@ -89,6 +90,7 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
         </div>
       </Panel>
 
+      {project.mockRuns && project.role === 'owner' && editable ? <MockSettings key={project.id} project={project.id} onChanged={onChanged} /> : null}
       {project.role === 'owner' && editable ? <Repository key={project.id} project={project} onChanged={onChanged} /> : null}
       {project.role === 'owner' ? (
         <Panel id="archive-title" title={t('archive.title')}>

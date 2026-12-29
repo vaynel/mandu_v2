@@ -47,6 +47,7 @@ export interface Member {
 }
 
 export interface ProjectDetail extends ProjectSummary {
+  mockRuns?: boolean;
   /** 스스로 나갈 수 있는지. 서버가 판단한다. */
   canLeave: boolean;
   members: Member[];
@@ -458,6 +459,25 @@ export interface WatchedTask {
   waitingOn: number;
 }
 
+export interface MockLimits {
+  version: number;
+  enabled: boolean;
+  parallelism: number | null;
+  minutes: number | null;
+  daily: number | null;
+}
+type MockState = 'off' | 'queued' | 'claimed' | 'running' | 'stopping' | 'check' | 'stopped' | 'completed' | 'failed';
+export interface MockStatus {
+  runId: string | null;
+  state: MockState;
+  device: string | null;
+  reason: string | null;
+  canAllow: boolean;
+  canStop: boolean;
+  canConfirm: boolean;
+  history: Array<{ state: MockState; at: string; actor: string | null; device: string | null; reason: string }>;
+}
+
 export interface TaskAgentWork {
   now: string;
   /** 지금 이어진 대화. 없으면 마지막에 끝난 것 하나. */
@@ -615,6 +635,10 @@ export interface Pulls {
 }
 
 export const api = {
+  mockSettings: (id: string) => request<MockLimits>(`${project(id)}/mock`),
+  configureMock: (id: string, version: number, limits: object) => write(`${project(id)}/mock`, limits, version),
+  mockStatus: (id: string) => request<{ run: MockStatus | null }>(`${task(id)}/mock`),
+  controlMock: (id: string, version: number, change: object) => write(`${task(id)}/mock`, change, version),
   github: (id: string) => request<{ connected: boolean; available: boolean; createPulls?: boolean; name: string | null }>(`${project(id)}/github`),
   allowPulls: (target: ProjectDetail, enabled: boolean) => write(`${project(target.id)}/github/creation`, { enabled }, target.version),
   createPull: (target: TaskDetail, input: PullInput) => write<{ version: number; number: number | null; state: 'unknown' | 'linked' | 'dismissed' | 'rejected'; reason?: 'invalid' | 'noChanges' | 'duplicate' | 'permission' | 'rate' | 'missing' }>(

@@ -8,7 +8,7 @@ import './node-version.js';
      mandu mcp      AI 도구가 띄우는 MCP 업무 도구(표준 입출력). install과 remove를 주면 AI 도구에 등록하고 뺀다
      mandu hooks    AI 도구의 설정에 작업 과정 기록(훅)을 더하고 뺀다
      mandu hook     그 훅이 부르는 명령. 사람이 직접 부르지 않는다
-   `mandu worker`는 워커를 만들 때 더한다.
+     mandu worker   개발 설정에서 모의 실행 배정을 기다린다
    어느 명령도 등록 코드와 토큰을 인수나 환경 변수로 받지 않고, 표준 출력과 표준 오류에 싣지 않는다.
    명령마다 필요한 모듈만 그때 불러온다. 훅은 도구를 쓸 때마다 돌므로 MCP 모듈까지 불러오면 느려진다. */
 
@@ -33,6 +33,22 @@ async function main(): Promise<void> {
   // 인수가 틀린 경우에만 사용법을 함께 보인다. 받은 인수는 다시 적지 않는다.
   const failConfig = (message: string, usage: string, usageError: boolean) => (usageError ? fail(`${message}\n${usage}`, 2) : fail(message));
 
+  if (command === 'worker') {
+    if (process.env.MANDU_DEV_MOCK_RUNS !== '1' || process.platform !== 'linux') return fail('모의 실행은 Linux 개발 설정에서만 사용할 수 있습니다.', 2);
+    if (rest.length === 0) {
+      await (await import('./worker.js')).runWorker().catch(() => fail('배정 연결을 확인하세요.'));
+      return;
+    }
+    // 아래 세 동작은 로컬 감시와 고정된 모의 프로세스 전용이다.
+    if (rest.length !== 1) return fail('사용법: mandu worker', 2);
+    if (rest[0] === 'guard') return (await import('./mock-runner.js')).guardRun();
+    if (rest[0] === 'mock') return (await import('./mock-runner.js')).mockRun();
+    if (rest[0] === 'leaf') {
+      setTimeout(() => process.exit(0), 15_000);
+      return;
+    }
+    return fail('사용법: mandu worker', 2);
+  }
   if (command === 'mcp' && rest.length === 0) {
     const { log, runMcp } = await import('./mcp.js');
     // 예상하지 못한 오류로 멈출 때도 내용을 표준 출력에 쓰지 않고, 표준 오류에는 종류만 남긴다.
@@ -78,7 +94,7 @@ async function main(): Promise<void> {
   } else {
     const [{ ENROLL_USAGE }, { STATUS_USAGE }, { HOOKS_USAGE }, { MCP_USAGE }] = await Promise.all([import('./enroll.js'), import('./status.js'), import('./hooks.js'), import('./mcp-install.js')]);
     const usage = [
-      '사용법: mandu <enroll | status | mcp | hooks>',
+      '사용법: mandu <enroll | status | mcp | hooks | worker>',
       ...[ENROLL_USAGE, STATUS_USAGE, MCP_USAGE, HOOKS_USAGE].map((item) => item.replace('사용법: ', '  ')),
       '  mandu mcp',
       '    환경 변수 MANDU_URL(https 주소)과 MANDU_TOKEN_FILE(AI 팀원 토큰 파일의 절대 경로)이 필요합니다.',

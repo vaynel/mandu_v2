@@ -175,12 +175,12 @@ test('계정 코드로 초대하고, 받은 사람이 수락하면 구성원이 
   // 소유자가 역할을 바꾼다.
   await alice.page.reload();
   await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '팀장' });
-  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 팀장으로 바꿨습니다');
+  await expect(alice.page.getByRole('status').filter({ hasText: '밥 시험 님의 역할을 팀장으로 바꿨습니다' })).toBeVisible();
   await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('admin');
   // 역할은 팀장과 팀원 두 가지뿐이다.
   await expect(alice.page.getByLabel('밥 시험 역할').getByRole('option')).toHaveText(['팀장', '팀원']);
   await alice.page.getByLabel('밥 시험 역할').selectOption({ label: '팀원' });
-  await expect(alice.page.getByRole('status')).toContainText('밥 시험 님의 역할을 팀원으로 바꿨습니다');
+  await expect(alice.page.getByRole('status').filter({ hasText: '밥 시험 님의 역할을 팀원으로 바꿨습니다' })).toBeVisible();
   await expect(alice.page.getByLabel('밥 시험 역할')).toHaveValue('member');
   // 모바일 폭에서도 역할 선택은 지금 역할의 글이 보일 만큼의 폭을 지킨다. 표가 좁으면 옆으로 민다.
   await alice.page.setViewportSize({ width: 390, height: 844 });
