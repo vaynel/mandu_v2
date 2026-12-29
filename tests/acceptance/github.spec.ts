@@ -149,6 +149,8 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
     expect(await saved()).toEqual(before);
   };
   const close = async () => {
+    // 브라우저가 다음 요청을 위해 미리 열어 둔 연결까지 시험 종료 시 닫는다.
+    if (mode === 'creation') app.server.closeAllConnections();
     await app.close();
     await Promise.all([pool.end(), db.end()]);
   };
@@ -1394,7 +1396,7 @@ test('PR 만들기에서 소유자가 켜면 휴대전화와 컴퓨터에 공개
     await page.getByRole('button', { name: '다시 확인', exact: true }).click();
     await expect(page.getByRole('link', { name: /#43/ })).toBeVisible();
     expect(t.creation.writes).toHaveLength(1);
-  } finally { await t.close(); }
+  } finally { await page.close(); await t.close(); }
 });
 
 for (const [status, message, reason] of [
