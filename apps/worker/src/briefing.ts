@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { handoff, handoffText } from './handoff.js';
 import { Fence, quote } from './untrusted.js';
 
 /* 대화를 시작한 AI에게 전달하는 글(SessionStart 훅의 additionalContext). 시작, 재개, 압축 뒤에 나온다.
@@ -8,7 +9,7 @@ import { Fence, quote } from './untrusted.js';
 
 export const BRIEFING_LIMIT = 6000;
 
-const progress = z.object({ done: z.string(), remaining: z.string(), next: z.string(), at: z.string() });
+const progress = handoff.extend({ device: z.string().nullish(), done: z.string(), remaining: z.string(), next: z.string(), at: z.string() });
 const activeWork = z.object({
   work: z.object({
     total: z.number(),
@@ -20,7 +21,7 @@ const activeWork = z.object({
         project: z.object({ name: z.string() }),
         step: z.string().nullable(),
         progress: progress.nullable(),
-        others: z.array(z.object({ state: z.enum(['working', 'waiting', 'attention']), activeAt: z.string(), device: z.string().nullable() })),
+        others: z.array(z.object({ agent: z.string().nullish(), state: z.enum(['working', 'waiting', 'attention']), activeAt: z.string(), device: z.string().nullable() })),
       }),
     ),
   }),
@@ -38,17 +39,20 @@ export function agoText(iso: string, now: Date): string {
 function lines(fence: Fence, item: Item, limit: number, now: Date): string[] {
   const text = (value: string) => (value === '' ? '없음' : fence.wrap(quote(value, limit)));
   const other = item.others[0];
-  const seen = (when: string) => (other?.device == null ? when : `${fence.wrap(quote(other.device, 40))} 서버, ${when}`);
+  const seen = (when: string) => [other?.agent && fence.wrap(quote(other.agent, 80)), other?.device && fence.wrap(quote(other.device, 40)) + ' 서버', when].filter(Boolean).join(', ');
   const notes: string[] = [];
   if (item.here) notes.push('이 대화가 하던 업무');
   if (other !== undefined) {
     const ago = agoText(other.activeAt, now);
-    if (other.state === 'working') notes.push(`다른 대화가 지금 작업 중(${seen(`${ago} 활동`)}). 겹쳐 하지 않게 이 업무는 그 대화에 맡깁니다`);
-    else if (other.state === 'waiting') notes.push(`다른 대화가 입력을 기다리는 중(${seen(`${ago} 활동`)}). 이어받기 전에 사용자에게 확인합니다`);
-    else notes.push(`다른 대화가 하던 업무(${seen(`마지막 활동 ${ago}`)})`);
+    if (other.state === 'working') notes.push(`다른 대화가 지금 작업 중(${seen(`${ago} 활동`)}). 겹쳐 하지 않게 사용자에게 확인합니다`);
+    else if (other.state === 'waiting') notes.push(`다른 대화가 입력을 기다리는 중(${seen(`${ago} 활동`)}). 이어받기 전에 진행 상황을 읽습니다`);
+    else notes.push(`다른 대화 확인 필요(${seen(`마지막 활동 ${ago}`)}). 이어받기 전에 진행 상황을 읽습니다`);
   }
+  if (item.others.length > 1) notes.push('다른 대화 총 ' + item.others.length + '건, mandu_get_context로 확인하세요');
+  const location = item.progress && handoffText(fence, item.progress);
   return [
     `- 업무 id=${item.id} | 프로젝트 ${fence.wrap(quote(item.project.name, 80))} | 제목 ${fence.wrap(quote(item.title, 120))} | 단계 ${item.step === null ? '없음' : fence.wrap(item.step)}${notes.length === 0 ? '' : ` | ${notes.join(' | ')}`}`,
+    ...(location ? ['  ' + (item.progress?.device ? fence.wrap(item.progress.device) + ' 서버에서 기록 | ' : '') + location] : []),
     item.progress === null ? '  진행 상황: 기록 없음' : `  진행 상황(${agoText(item.progress.at, now)}): 완료한 작업 ${text(item.progress.done)} | 남은 작업 ${text(item.progress.remaining)} | 다음 작업 ${text(item.progress.next)}`,
   ];
 }

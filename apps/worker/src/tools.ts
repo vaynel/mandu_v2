@@ -5,6 +5,7 @@ import { basename, isAbsolute, sep } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { ManduApiError, type ManduClient } from './client.js';
+import { handoffInput, sessionNotice } from './handoff.js';
 import { redact } from './config.js';
 import { explain, LocalError, SUBTASK_RULE } from './errors.js';
 import { CODEX_PART_BYTES, CODEX_RESULT_BYTES, CODEX_RULE_BYTES, Fence, limitResult, RESULT_LIMIT } from './untrusted.js';
@@ -311,7 +312,7 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 맥락',
       description:
-        '업무 하나의 맥락을 돌려줍니다: 이 프로젝트의 작업 규칙과 책임지는 사람의 공통 규칙(전체 내용. 길어서 싣지 못한 것이 있으면 맨 앞에 알림), 결정 기록(최근 것부터), 참고 문서의 제목, 그리고 업무의 제목, 목표, 완료 조건, 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 규칙은 자르지 않습니다. 업무의 긴 글은 4천 자에서(자리가 모자라면 더 짧게) 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
+        '업무 하나의 맥락을 돌려줍니다: 이 프로젝트의 작업 규칙과 책임지는 사람의 공통 규칙(전체 내용. 길어서 싣지 못한 것이 있으면 맨 앞에 알림), 결정 기록(최근 것부터), 참고 문서의 제목, 그리고 업무의 제목, 목표, 완료 조건, 이 업무에 이어진 대화와 서버, 가장 최근의 진행 상황과 이어받을 위치, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 결정 요청과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 그리고 내가 지금 할 수 있는 동작. 쓰기 전에 불러 version을 얻습니다. 규칙은 자르지 않습니다. 업무의 긴 글은 4천 자에서(자리가 모자라면 더 짧게) 자르고 잘랐다고 표시합니다. 잘린 칸은 full로 그 칸만 다시 받습니다.',
       inputSchema: z.strictObject({
         task_id: id('업무 id(mandu_list_tasks의 id)'),
         include: z
@@ -327,12 +328,12 @@ export function createServer(client: ManduClient): McpServer {
     guard('read', async (args, signal) => {
       const include = new Set(args.include);
       const wantsHistory = include.has('history') && args.full === undefined;
-      const { task, guidance, progress } = responses.context.parse(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: wantsHistory ? args.history_limit : 0 }, signal));
+      const { task, guidance, progress, sessions } = responses.context.parse(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: wantsHistory ? args.history_limit : 0 }, signal));
       // 책임자가 나인지 표시하려고 내 계정을 읽는다. 읽지 못해도 맥락은 돌려준다.
       const me = await myAccount(signal).catch(() => null);
       // 결과가 상한을 넘으면 정한 순서로 줄여 다시 만든다. 규칙은 줄이지 않는다. 구조화한 값도 함께 줄어든다.
       const fence = new Fence();
-      const options = { include, full: args.full ?? null, myId: me?.id ?? null, guidance, progress: progress ?? null };
+      const options = { include, full: args.full ?? null, myId: me?.id ?? null, guidance, sessions, progress: progress ?? null };
       // Codex에는 규칙이 한도를 다 쓰면 업무의 글이 남지 않으므로, 규칙의 몫을 넘는 것은 따로 읽게 하고 맨 앞에서 알린다.
       const shownRules = forCodex() && guidance !== undefined ? { shownRules: fittingRules(guidance, CODEX_RULE_BYTES) } : {};
       const base = { ...options, ...shownRules };
@@ -451,11 +452,31 @@ export function createServer(client: ManduClient): McpServer {
     'mandu_start_task',
     {
       title: '업무 시작',
-      description: '할 일 상태인 내 업무를 시작합니다(진행 중, 첫 단계). 책임자가 없거나 끝나지 않은 선행 업무가 있으면 거절됩니다.',
+      description: '할 일 상태인 내 업무를 시작합니다(진행 중, 첫 단계). 이어진 대화의 상태와 서버를 함께 알립니다. 책임자가 없거나 끝나지 않은 선행 업무가 있으면 거절됩니다.',
       inputSchema: z.strictObject({ task_id: id('업무 id'), version }),
       annotations: add,
     },
-    guard('write', async (args, signal) => result(writtenView('업무를 시작했습니다.', await patch(args.task_id, args.version, { status: 'active' }, signal)))),
+    guard('write', async (args, signal) => {
+      const { task: current, sessions } = responses.context.parse(await client.get(`/worker/v1/tasks/${args.task_id}`, { history: 0 }, signal));
+      const withNotice = (error: ManduApiError) => {
+        const failed = failure(error, 'write');
+        if (!sessions?.length) return failed;
+        const fence = new Fence();
+        const notice = sessionNotice(fence, sessions);
+        const text = [fence.notice, failed.content[0]!.text, ...notice.lines].join('\n');
+        return { ...result({ text, data: { ...failed.structuredContent, ...notice.data } }), isError: true };
+      };
+      // 다른 담당자의 진행 중 업무는 조회에서 확인한 권한과 대화만 알린다.
+      if (current.status === 'active' && !current.canEdit) return withNotice(new ManduApiError(403, 'forbidden'));
+      try {
+        const task = await patch(args.task_id, args.version, { status: 'active' }, signal);
+        return result(writtenView('업무를 시작했습니다.', task, {}, sessions));
+      } catch (error) {
+        // 조회 뒤 권한을 잃었을 수 있다. 권한이 확인된 충돌과 입력 오류에만 안내를 붙인다.
+        if (!(error instanceof ManduApiError) || !['version_conflict', 'invalid_request'].includes(error.code)) throw error;
+        return withNotice(error);
+      }
+    }),
   );
 
   server.registerTool(
@@ -476,8 +497,10 @@ export function createServer(client: ManduClient): McpServer {
       title: '진행 상황 기록',
       description:
         '진행 중인 내 업무에 완료한 작업, 남은 작업, 다음 작업을 남깁니다. 대화가 끊기거나 다른 AI가 이어받을 때 어디부터 할지 알 수 있게 하는 기록입니다. 작업을 멈추기 전, 큰 단위를 마쳤을 때, 기록을 요청받았을 때 씁니다. 부를 때마다 새로 쌓이고 가장 최근 것이 보이므로 세 칸 모두 지금 기준으로 적습니다. ' +
+        '다른 서버가 이어받으려면 변경을 먼저 원격 저장소에 올려야 합니다. 올리지 않은 변경은 이 서버에만 있습니다. 만두가 코드를 옮기거나 올리지는 않습니다. ' +
         '사람도 읽으므로 업무 용어로 짧게 쓰고, 코드, 명령, 파일 이름, 비밀값은 적지 않습니다. 버전이 필요 없고 업무의 버전을 올리지 않습니다. 리뷰하는 사람이 볼 최종 결과는 여기가 아니라 mandu_report_progress에 적습니다.',
       inputSchema: z.strictObject({
+        ...handoffInput,
         task_id: id('내가 책임자이고 지금 작업 단계에 있는 업무의 id'),
         done: z.string().trim().max(2000).describe('완료한 작업. 예: 저장소 연결, 변경 내용 조회. 없으면 빈 글'),
         remaining: z.string().trim().max(2000).describe('남은 작업. 예: 변경 내용 비교 화면, 전체 시험. 없으면 빈 글'),
@@ -487,8 +510,17 @@ export function createServer(client: ManduClient): McpServer {
     },
     guard('write', async (args, signal) => {
       if (args.done === '' && args.remaining === '' && args.next === '') throw new LocalError('세 칸이 모두 비어 있습니다. 하나 이상 적으세요.');
-      const { progress } = responses.recordedProgress.parse(await client.write('POST', `/worker/v1/tasks/${args.task_id}/progress`, 0, { done: args.done, remaining: args.remaining, next: args.next }, signal));
-      return result({ text: `진행 상황을 기록했습니다(${progress.at}). 업무의 버전은 그대로입니다.`, data: { task_id: args.task_id, recorded_at: progress.at } });
+      const { task_id, done, remaining, next, ...location } = args;
+      // 이전 서버는 모르는 칸을 거절한다. 쓰기를 재시도하지 않고 지원 여부를 미리 확인한다.
+      const requested = Object.keys(location).length > 0;
+      const omitted = requested && !responses.account.parse(await client.get('/worker/v1/me', undefined, signal)).progressHandoff;
+      const params = { done, remaining, next, ...(omitted ? {} : location) };
+      const { progress } = responses.recordedProgress.parse(await client.write('POST', `/worker/v1/tasks/${task_id}/progress`, 0, params, signal));
+      const warning = omitted ? ' 이전 서버라 이어받을 위치와 올리지 않은 변경 여부는 저장하지 못했습니다. 서버 갱신 뒤 다시 기록하세요.' : '';
+      return result({
+        text: `진행 상황을 기록했습니다(${progress.at}). 업무의 버전은 그대로입니다.${warning}`,
+        data: { task_id, recorded_at: progress.at, ...(omitted ? { handoff_omitted: true, warning } : {}) },
+      });
     }),
   );
 

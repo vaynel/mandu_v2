@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { handoffNames } from '../../../tests/acceptance/handoff-names.js';
 import { ManduApiError, type ManduClient, type Query } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
 import { explain, LocalError } from '../src/errors.js';
@@ -288,7 +289,7 @@ describe('부르는 경로', () => {
     expect(await run('mandu_update_task', { task_id: TASK, version: 5, title: '고친 제목', due: null })).toMatchObject([
       { method: 'PATCH', path: `/worker/v1/tasks/${TASK}`, expectedVersion: 5, params: { title: '고친 제목', due: null } },
     ]);
-    expect(await run('mandu_start_task', { task_id: TASK, version: 5 })).toMatchObject([{ method: 'PATCH', expectedVersion: 5, params: { status: 'active' } }]);
+    expect(await run('mandu_start_task', { task_id: TASK, version: 5 })).toMatchObject([{ method: 'GET', path: `/worker/v1/tasks/${TASK}` }, { method: 'PATCH', expectedVersion: 5, params: { status: 'active' } }]);
     expect(await run('mandu_report_progress', { task_id: TASK, version: 5, result: '결과' })).toMatchObject([{ method: 'PATCH', expectedVersion: 5, params: { result: '결과' } }]);
     expect(await run('mandu_advance_task', { task_id: TASK, version: 5 })).toMatchObject([
       { method: 'GET', path: `/worker/v1/tasks/${TASK}`, query: { history: 0 } },
@@ -1178,4 +1179,88 @@ it('검수 의견과 조건은 자료로만 읽고 전체 커밋과 결과만 �
   }
   expect((await call('mandu_record_inspection',args)).isError).toBe(false);
   expect(writes()).toEqual([{kind:'write',method:'PATCH',path:'/worker/v1/tasks/'+TASK,expectedVersion:5,params:{inspection}}]);
+});
+
+describe('여러 서버에서 이어받기', () => {
+  const at = '2026-12-27T01:00:00Z';
+  const progress = { done: '완료', remaining: '', next: '', by: null, device: 'dev3', at };
+  const args = { task_id: TASK, done: progress.done, remaining: '', next: '' };
+  const location = { repository: 'web', branch: 'feat/task-handoff', unpushed: false };
+
+  it('이전 서버에는 세 칸만 한 번 저장하고 빠진 내용을 알리며, 새 서버에는 false도 보낸다', async () => {
+    for (const supported of [true, false]) {
+      const { call, writes } = await connect((req) => req.kind === 'get' ? { ...account, ...(supported ? { progressHandoff: true } : {}) } : { progress });
+      const seen = await call('mandu_record_progress', { ...args, ...location });
+      expect(seen.isError).toBe(false);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]!.params).toEqual({ done: progress.done, remaining: '', next: '', ...(supported ? location : {}) });
+      expect(seen.data?.handoff_omitted).toBe(supported ? undefined : true);
+      if (!supported) expect(seen.text).toContain('저장하지 못했습니다');
+    }
+  });
+
+  it('이름 표의 허용 항목만 원문 그대로 서버에 보내며 거절한 이름은 돌려주지 않는다', async () => {
+    const { call, calls } = await connect((req) => req.kind === 'get' ? { ...account, progressHandoff: true } : { progress });
+    for (const { field, value, accepted } of handoffNames) {
+      const before = calls.length;
+      const result = await call('mandu_record_progress', { ...args, [field]: value });
+      expect(result.isError, JSON.stringify(value)).toBe(!accepted);
+      if (accepted) {
+        expect(calls.at(-1)).toMatchObject({ params: { [field]: value } });
+      } else {
+        expect(calls).toHaveLength(before);
+        if (value.length > 2) expect(result.raw).not.toContain(value);
+      }
+    }
+  });
+
+  it('이름 형식과 비밀값을 보내기 전에 검사하고 거절한 값을 노출하지 않는다', async () => {
+    const { call, calls } = await connect();
+    for (const [field, value, reason] of [
+      ['repository', 'one/two/three', '소유자/이름'], ['branch', '../main', 'Git 브랜치'],
+      ['repository', 'ssh://git', '원격 주소'], ['branch', 'feat/ghp_' + 'X'.repeat(36), '토큰'],
+      ['branch', 'fix/\u0000', '보이지 않는'], ['branch', 'fix/\ud800', '보이지 않는'],
+      ['branch', 'git push', '공백'], ['repository', 'project\u200b', '보이지 않는'],
+      ['branch', 'a'.repeat(201), '200자'], ['repository', 'b'.repeat(141), '140자'],
+    ] as const) {
+      const seen = await call('mandu_record_progress', { ...args, [field]: value });
+      expect(seen.isError).toBe(true);
+      expect(seen.text).toContain(reason);
+      expect(seen.raw).not.toContain(value);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('이미 진행 중인 다른 담당자의 업무는 허용된 조회에서 겹침만 안내하고 변경을 보내지 않는다', async () => {
+    const sessions = [{ state: 'working', activeAt: at, sameSource: false, agent: '담당자', device: '첫서버' }];
+    const { call, calls } = await connect((req) => req.kind === 'get' ? { task: detail({ canEdit: false }), sessions } : new ManduApiError(403, 'forbidden'));
+    const result = await call('mandu_start_task', { task_id: TASK, version: 5 });
+    expect(result.data).toMatchObject({ error: { code: 'forbidden' }, sessions: [{ state: 'working', same_source: false }] });
+    expect(result.text).toContain('첫서버');
+    expect(calls.map((req) => req.kind)).toEqual(['get']);
+  });
+
+  it('맥락 조회 직후 시작 권한이 거절되면 앞서 읽은 대화 정보를 돌려주지 않는다', async () => {
+    const sessions = [{ state: 'working', activeAt: at, sameSource: false, agent: '이전계정', device: '이전서버' }];
+    const { call } = await connect((req) => req.kind === 'get' ? { task: detail(), sessions } : new ManduApiError(403, 'forbidden'));
+    const result = await call('mandu_start_task', { task_id: TASK, version: 5 });
+    expect(result.data).toMatchObject({ error: { code: 'forbidden' } });
+    expect(result.raw).not.toMatch(/이전계정|이전서버|sessions/);
+  });
+
+  it('조회와 시작에 현재 대화일 수 있는 것과 다른 대화를 나눠 싣고 이름은 자료 경계 안에 둔다', async () => {
+    const sessions = [
+      { state: 'working', activeAt: at, sameSource: true, agent: '현재이름', device: '현재서버' },
+      { state: 'attention', activeAt: at, sameSource: false, agent: '외부이름', device: '외부서버' },
+    ];
+    const { call } = await connect((req) => req.path === '/worker/v1/me' ? account : { task: detail(), sessions, progress: { ...progress, ...location } });
+    for (const [name, input] of [['mandu_get_context', { task_id: TASK, full: 'goal' }], ['mandu_start_task', { task_id: TASK, version: 5 }]] as const) {
+      const seen = await call(name, input);
+      expect(seen.isError).toBe(false);
+      expect(seen.data?.sessions).toMatchObject([{ same_source: false, agent: { untrusted: true } }, { same_source: true, device: { untrusted: true } }]);
+      for (const word of ['현재 대화일 수 있음', '확인 필요', '작업 중', at, '진행 상황을 읽으세요']) expect(seen.text).toContain(word);
+      const outside = seen.text.replace(/<자료 [\w-]+>.*?<\/자료 [\w-]+>/gs, '');
+      for (const value of ['현재이름', '현재서버', '외부이름', '외부서버', location.branch]) expect(outside).not.toContain(value);
+    }
+  });
 });

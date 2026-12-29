@@ -31,11 +31,13 @@ export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolea
   const meta = useWorkMeta();
   const now = useServerClock(work.now);
   const sessions = refreshed(work.sessions, now).filter((item) => open || item.state !== 'ended');
+  const working = sessions.filter((item) => item.state === 'working').length;
   const { progress } = work;
+  const handoff = progress && (progress.repository || progress.branch || progress.unpushed != null);
   return (
     <>
       {sessions.length === 0 ? null : (
-        <Panel id="task-work-title" title={t('work.state.title')} flush>
+        <Panel id="task-work-title" title={t('work.state.title')} note={working > 1 ? <Tag tone="turn">{t('work.overlap', { count: working })}</Tag> : null} flush>
           <Rows>
             {sessions.map((item) => (
               <Row
@@ -56,6 +58,25 @@ export function AgentWorkNow({ work, open }: { work: TaskAgentWork; open: boolea
       {progress === null ? null : (
         <Panel id="task-progress-title" title={t('work.progress.title')} note={dateTime(progress.at)} flush>
           <Rows>
+            {progress && handoff ? (
+              <Row
+                wrap
+                title={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Text tone="faint" size="xs">{t('work.handoff')}</Text>
+                    {progress.unpushed ? <Tag tone="turn">{t('work.unpushed')}</Tag> : null}
+                  </span>
+                }
+                sub={
+                  <span className="flex flex-wrap gap-x-3 gap-y-1">
+                    {progress.repository ? <Text tone="text">{t('work.repository', { name: progress.repository })}</Text> : null}
+                    {progress.branch ? <Text tone="text" strong>{t('work.branch', { name: progress.branch })}</Text> : null}
+                    {progress.unpushed && progress.device ? <Text>{t('work.local', { name: progress.device })}</Text> : null}
+                    {progress.unpushed === false ? <Text>{t('work.pushed')}</Text> : null}
+                  </span>
+                }
+              />
+            ) : null}
             {(['done', 'remaining', 'next'] as const).map((field) => (
               <Row
                 key={field}

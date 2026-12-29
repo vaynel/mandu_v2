@@ -67,7 +67,7 @@ describe('워커 주소의 인증', () => {
     const response = await (await app({}, db)).inject({ method: 'GET', url: '/worker/v1/me', headers: bearer(newAgentToken()) });
     expect(response.statusCode).toBe(200);
     // 토큰이 묶인 서버는 번호와 이름만 싣는다. 내부 번호는 싣지 않는다.
-    expect(response.json()).toEqual({ account, device: { id: DEVICE_PUBLIC_ID, name: 'dev-host' } });
+    expect(response.json()).toEqual({ account, progressHandoff: true, device: { id: DEVICE_PUBLIC_ID, name: 'dev-host' } });
     // 워커 주소의 요청임을 DB에 알리고 읽기 전용 트랜잭션으로 부른다.
     expect(seen).toContain('begin read only');
     expect(seen.some((text) => text.includes("set_config('mandu.channel'"))).toBe(true);

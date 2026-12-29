@@ -417,6 +417,9 @@ export interface AgentWork {
 
 /** AI가 남긴 진행 상황. 비어 있는 칸은 빈 글이다. */
 export interface Progress {
+  repository?: string | null;
+  branch?: string | null;
+  unpushed?: boolean | null;
   done: string;
   remaining: string;
   next: string;

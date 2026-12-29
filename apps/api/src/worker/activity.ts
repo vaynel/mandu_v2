@@ -41,6 +41,9 @@ const signalBody = {
   },
 } as const;
 
+const conversation = { state: { enum: ['working', 'waiting', 'attention'] }, activeAt: text, device: nullable(text), agent: nullable(text) };
+export const sessionsSchema = { type: 'array', items: strict({ ...conversation, sameSource: { type: 'boolean' } }) };
+
 const activeWorkSchema = strict({
   total: { type: 'integer' },
   items: {
@@ -54,12 +57,14 @@ const activeWorkSchema = strict({
       project: strict({ id: text, name: text }),
       step: nullable(text),
       progress: nullable(progressSchema),
-      // 같은 계정의 다른 대화가 이 업무에 이어져 있으면 그 상태와 서버.
-      others: { type: 'array', items: strict({ state: { enum: ['working', 'waiting', 'attention'] }, activeAt: text, device: nullable(text) }) },
+      // 다른 대화가 이 업무에 이어져 있으면 그 상태와 서버.
+      others: { type: 'array', items: strict(conversation) },
     }),
   },
 });
 
+// PostgreSQL text에 넣을 수 없는 NUL과 전송 중 대체 문자로 바뀌는 짝 없는 서로게이트를 먼저 거절한다.
+const handoffName = { type: 'string', minLength: 1, pattern: '^[^\\u0000\\uD800-\\uDFFF]*$' } as const;
 const maxProgress = { done: 2000, remaining: 2000, next: 1000 } as const;
 
 export interface ActivityAccess extends WorkerAccess {
@@ -88,7 +93,7 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
     },
   );
 
-  // 대화를 시작한 AI에게 줄 요약: 내 진행 중 업무와 진행 상황, 같은 계정의 다른 대화가 하는지.
+  // 대화를 시작한 AI에게 줄 요약: 내 진행 중 업무와 진행 상황, 다른 대화가 하는지.
   // 읽기지만 세션을 구분하는 값이 주소와 기록에 남지 않게 본문으로 받는다. 이어진 적이 없는 대화는 그 값을 보내지 않는다.
   worker.post<{ Body: { session?: string } }>(
     '/worker/v1/active-work',
@@ -105,7 +110,7 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
   );
 
   // 진행 상황 남기기. 업무의 버전을 올리지 않으므로 예상 버전은 0이다. 응답에는 방금 남긴 것만 싣는다.
-  worker.post<{ Body: WriteBody<{ done: string; remaining: string; next: string }> }>(
+  worker.post<{ Body: WriteBody<{ done: string; remaining: string; next: string; repository?: string; branch?: string; unpushed?: boolean }> }>(
     '/worker/v1/tasks/:task/progress',
     {
       schema: {
@@ -113,16 +118,21 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
         querystring: strict({}),
         body: writeBody('create', {
           required: ['done', 'remaining', 'next'],
-          properties: Object.fromEntries(Object.entries(maxProgress).map(([key, maxLength]) => [key, { type: 'string', maxLength }])),
+          properties: {
+            ...Object.fromEntries(Object.entries(maxProgress).map(([key, maxLength]) => [key, { type: 'string', maxLength }])),
+            repository: { ...handoffName, maxLength: 140 },
+            branch: { ...handoffName, maxLength: 200 },
+            unpushed: { type: 'boolean' },
+          },
         }),
         response: { 201: strict({ progress: progressSchema }) },
       },
     },
     async (request, reply) => {
       const { task } = request.params as { task: string };
-      const { done, remaining, next } = request.body.params;
+      const { done, remaining, next, repository, branch, unpushed } = request.body.params;
       const outcome = await write(request, 'record_progress', task, request.body, async (tx) => {
-        const { rows } = await tx.query<{ project: string }>('select mandu.record_progress($1, $2, $3, $4) as project', [task, done, remaining, next]);
+        const { rows } = await tx.query<{ project: string }>('select mandu.record_progress($1, $2, $3, $4, $5, $6, $7) as project', [task, done, remaining, next, repository ?? null, branch ?? null, unpushed ?? null]);
         return { status: 201, body: { progress: (await taskWorkOf(tx, task)).progress }, project: rows[0]!.project };
       });
       return reply.code(outcome.status).send(outcome.body);

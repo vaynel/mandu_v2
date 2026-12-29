@@ -99,6 +99,8 @@
 
 ### 2.5 직접 연결의 작업 저장
 
+- 아래 저장과 복원은 계획. 지금은 [다른 서버에서 이어받는 순서](#446-다른-서버에서-이어받는-순서)에 따라 사용자가 원격 저장소로 변경을 공유
+
 - 사용자가 연결한 작업 트리당 한 업무만 수정 연결 허용. 같은 폴더에서 다른 업무는 읽기 전용 또는 별도 작업 트리로 안내하며 직접 연 터미널의 로컬 편집은 강제 차단할 수 없음
 - 연결 시 기존 변경을 구분하고 사용자 확인 후 기준 커밋, 스테이징 패치, 미스테이징 패치와 선택한 미추적 파일을 저장. 제외 파일, 비밀값, 범위 밖 경로는 수집하지 않음
 - 패치와 파일별 지문, 누락 항목, 실행한 테스트와 대상 버전을 [저장 지점](09-데이터-모델과-API-설계서.md#23-실행과-검수)에 연결. 중앙의 저장 확인 전에는 로컬 전용으로 표시
@@ -123,13 +125,13 @@
 | `mandu_list_projects` | 구현 | 없음 | 내가 구성원인 프로젝트의 id, 이름, 상태. GET `/worker/v1/projects` |
 | `mandu_list_members` | 구현 | `project_id` | 구성원마다 계정 id, 이름, 사람인지 AI 팀원인지, 역할, 나인지. 업무를 할당할 대상을 고르는 용도이며 AI를 책임지는 사람과 이메일은 제외. GET `/worker/v1/projects/{project}/members` |
 | `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 맡은 것이며 할당받고 시작하지 않은 업무도 할 일로 포함. GET `/worker/v1/projects/{project}/tasks` |
-| `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 작업 규칙과 공통 규칙의 전체 내용(`include`와 상관없이 언제나, `full`일 때만 제외하고 제외했다고 알림), 결정 기록, 참고 문서의 제목, 목표, 완료 조건, 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 연결된 PR의 상태, 이동 주소와 커밋 확인 시각, 최근 검수와 무효 사유(제목과 검수 의견은 자료로 구분), 결정 요청(요청한 AI, 내 요청인지)과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
+| `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 작업 규칙과 공통 규칙의 전체 내용(`include`와 상관없이 언제나, `full`일 때만 제외하고 제외했다고 알림), 결정 기록, 참고 문서의 제목, 목표, 완료 조건, 이어진 대화의 상태와 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 연결된 PR의 상태, 이동 주소와 커밋 확인 시각, 최근 검수와 무효 사유(제목과 검수 의견은 자료로 구분), 결정 요청(요청한 AI, 내 요청인지)과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
 | `mandu_list_waiting` | 구현 | `limit` | 내 차례인 것(추가 설명을 요청받은 결정 요청, 리뷰와 승인할 요청)을 먼저, 이어서 결정 요청에 온 답변(끝나지 않은 업무는 기간 제한 없음), 답을 기다리는 내 요청(문서 변경 요청과 원문이 바뀌었는지 포함)과 넘긴 리뷰, 최근 7일에 온 답(문서 변경 요청의 승인과 반려 사유 포함). GET `/worker/v1/waiting` |
 | `mandu_create_task` | 구현 | `project_id`, `title`, `goal`, `criteria`, `priority`, `start`, `due`, `parent_id`, `owner_id`, `assign_to_me`, `review_required` | 할 일 상태의 새 업무 id, 버전과 책임자. `owner_id`를 주면 그 구성원이, 주지 않으면 토큰의 계정이 책임자. `assign_to_me`가 false이고 `owner_id`가 없으면 책임자 없음. `assign_to_me`를 true로 적고 다른 구성원을 주면 거절. POST `/worker/v1/projects/{project}/tasks` |
 | `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정, `owner_id` | 고친 뒤의 버전과 책임자. 준 항목만 덮어씀. 책임자는 시작 전에만 변경하고 null이면 비움. PATCH `/worker/v1/tasks/{task}` |
-| `mandu_start_task` | 구현 | `task_id`, `version` | 진행 중 상태와 첫 단계. PATCH(`status: active`) |
+| `mandu_start_task` | 구현 | `task_id`, `version` | 이어진 대화의 상태를 조회한 뒤 진행 중 상태와 첫 단계. PATCH(`status: active`) |
 | `mandu_report_progress` | 구현 | `task_id`, `version`, `result`(전체 글) | 저장한 작업 결과와 새 버전. 단계와 리뷰 상태는 변경하지 않음. PATCH(`result`). [시도한 대안과 핵심 코드](02-AI-팀-기능-명세서.md#541-다음-세션에-전달할-근거)와 저장 지점의 구분 저장은 예정 |
-| `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
+| `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next`, 선택 항목 `repository`, `branch`, `unpushed` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. [이어받을 이름](09-데이터-모델과-API-설계서.md#428-작업-과정의-저장)은 저장소 별칭이나 소유자/이름과 원격 브랜치로 구분. 거절하면 입력한 값은 빼고 사유만 안내. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
 | `mandu_attach_image` | 구현 | `task_id`, `file_path`(작업 폴더나 임시 폴더 안의 PNG, JPEG, WebP, 5MB까지), `name` | 붙은 그림의 수. 폴더 밖의 경로는 읽지 않고 자동으로 다시 보내지 않음. POST `/worker/v1/tasks/{task}/files` |
 | `mandu_link_pr` | 구현 | `task_id`, `version`, `number`(PR 번호) | 담당 업무에 연결된 저장소의 PR을 추가하고 업무 버전을 반환. POST `/worker/v1/tasks/{task}/pulls` |
 | `mandu_unlink_pr` | 구현 | `task_id`, `version`, `number` | 담당 업무에서 PR 연결만 해제하고 업무 버전을 반환. 같은 경로를 사용하며 두 도구 모두 저장소 설정은 변경할 수 없음 |
@@ -281,7 +283,9 @@
 - **비대화형 실행** — `claude -p`, Agent SDK, `codex exec`, `agy -p`에는 시작할 때의 글과 진행 상황 요청을 넣지 않고 신호만 전송. Claude Code는 훅이 받는 환경 변수 `CLAUDE_CODE_ENTRYPOINT`가 `sdk`로 시작하는지로 구분(Claude Code 2.1.358에서 확인. 공식 문서에는 같은 값의 이름만 있음). 구분이 틀리거나 대화형에서도 끄려면 `MANDU_HOOKS_QUIET=1` 설정
 - **요청 글** — 기록할 것이 없으면 그대로 끝내도 되고 사용자에게 한 질문을 되풀이하지 않는다고 안내
 - **이어받을 때의 글** — 사용자의 요청이 먼저이고 이 업무를 하라는 지시가 아니라고 기재. 남이 쓴 글은 보이지 않는 문자를 빼고 [자료 경계](#34-워커-전-단계의-설정과-결과-형식) 안에 넣으며 6천 자를 넘지 않음. 규칙의 본문은 싣지 않고 `mandu_get_context`로 읽도록 안내
-- **겹침 방지** — 같은 계정의 다른 대화가 작업 중이거나 입력을 기다리는 업무는 그렇게 표시
+- **겹침 안내** — 시작 훅은 현재 대화를 제외하고 작업 중인 대화부터 한 건을 표시. `mandu_get_context`와 `mandu_start_task`는 다른 서버나 다른 계정의 대화와 현재 대화일 수도 있는 같은 서버, 같은 계정의 대화를 나눠 각각 작업 중인 것부터 5건까지 표시. 나머지 건수도 안내
+- **다음 행동** — AI 이름, 서버 이름, 상태와 마지막 활동 시각을 확인. 다른 대화가 작업 중이면 겹쳐 하지 않고 사용자에게 확인. 입력 대기나 확인 필요이면 진행 상황부터 읽음. 안내가 업무를 잠그지 않으며 같은 버전으로 업무를 두 번 고치면 나중 저장은 거절
+- **버전 차이** — 이전 명령도 기존 세 칸을 읽고 쓸 수 있음. 새 명령이 이전 서버를 만나면 세 칸만 저장하고 빠진 항목을 알림. `mandu status`에서 명령 파일이 다르다고 하면 안내대로 다시 받고 AI 도구를 다시 열어 사용
 
 #### 4.4.3 실패와 설치
 
@@ -324,6 +328,14 @@
 3. Mandu가 도는 서버는 `dev-host.sh agent-token issue codex`로, 그 밖의 서버는 화면의 서버 붙이기에서 AI 도구를 고르고 `mandu enroll --tool codex`로 토큰 파일을 생성
 4. `mandu mcp install --tool codex`와 `mandu hooks install --tool codex`를 실행. Mandu가 도는 서버는 `dev-host.sh mcp codex codex`와 `dev-host.sh hooks codex codex`가 경로를 채운 명령을 출력
 5. Codex는 새로 열어 훅을 확인하고 신뢰. `mandu status --tool codex`로 계정, 등록과 설치를 확인. Antigravity는 이름과 도구만 바꿔 같은 순서로 진행
+
+#### 4.4.6 다른 서버에서 이어받는 순서
+
+1. 두 서버에 서로 다른 이름을 붙이고 [AI 팀원의 서버](10-프로젝트와-업무-관리-기능-명세서.md#222-내-ai-팀원의-서버)와 [도구를 더하는 순서](#445-도구를-더하는-순서)에 따라 같은 프로젝트에 연결. 두 서버에서 같은 원격 저장소를 쓸 수 있는지 확인
+2. 첫 서버에서 직접 AI를 열고 프로젝트와 업무를 지정해 시작을 요청. 두 번째 서버에서 같은 업무를 조회해 첫 서버 이름과 작업 중 표시를 확인
+3. 첫 AI에 중단을 요청하고 변경을 원격 저장소에 올린 뒤 `mandu_record_progress`로 [진행 상황](#31-제공할-기능)에 저장소 별칭(예시 `team/web.app`), 올린 브랜치(예시 `feat/ui/로그인#1`)와 아직 올리지 않은 변경 여부를 기록하도록 요청. 올리지 않은 변경은 첫 서버에만 있으며 만두는 코드를 옮기지 않음
+4. 계정이 달라지면 사람이 업무 상세에서 책임자를 변경. 두 번째 서버의 AI에 `mandu_get_context`로 같은 업무의 맥락과 진행 상황을 읽고 원격 브랜치를 확인해 이어받도록 요청. 남은 변경이 첫 서버에만 있으면 먼저 그 서버에서 공유 여부를 확인
+5. 두 번째 AI에 결과와 확인한 내용을 `mandu_report_progress`로 남기도록 요청하고 업무 상세의 작업 결과와 작업 기록을 확인
 
 ## 5. 워커 통신과 복구
 

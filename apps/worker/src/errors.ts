@@ -1,5 +1,6 @@
 import { ManduApiError } from './client.js';
 import { ConfigError } from './config.js';
+import { handoffReasons } from './handoff.js';
 
 /* 실패를 모델이 읽을 안내로 바꾼다.
    서버의 응답 본문을 그대로 옮기지 않는다. 고정된 오류 코드와 사유 낱말로만 안내를 고른다(docs/14 IN-5, LG-1).
@@ -57,6 +58,7 @@ const REASONS: Record<string, string> = {
   'decision.text_too_long': '글이 너무 깁니다. 줄여서 다시 보내세요.',
   'decision.record_too_many': '이 업무에 스스로 정한 사항이 50건입니다. 더 남기지 말고 작업 결과에 모아 적으세요.',
   'progress.task_not_active': '진행 상황은 시작한 내 업무의 작업 단계에서만 기록합니다. 시작 전이면 mandu_start_task로 먼저 시작하고, 리뷰나 승인 단계이면 판단을 기다리세요.',
+  ...handoffReasons,
   'progress.text_required': '세 칸이 모두 비어 있습니다. 완료한 작업, 남은 작업, 다음 작업 가운데 하나 이상을 적으세요.',
   'progress.text_too_long': '진행 상황이 너무 깁니다. 완료한 작업과 남은 작업은 2천 자, 다음 작업은 1천 자까지입니다.',
   'document.request_required': '직접 고칠 수 없는 문서입니다. 작업 규칙, 결정 기록, 공통 규칙과 사람이 쓰거나 승인한 참고 문서는 mandu_request_document_change로 변경을 요청하세요.',
