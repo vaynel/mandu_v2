@@ -1,6 +1,8 @@
 import { fork } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { buildApp, Github, loadConfig } from '@mandu/api';
 import { createPool } from '@mandu/db';
@@ -149,8 +151,8 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
     expect(await saved()).toEqual(before);
   };
   const close = async () => {
-    // 브라우저가 다음 요청을 위해 미리 열어 둔 연결까지 시험 종료 시 닫는다.
-    if (mode === 'creation') app.server.closeAllConnections();
+    // 화면을 닫을 때 전송 중이던 요청이 있어도 이 시험 전용 서버가 종료되도록 한다.
+    app.server.closeAllConnections();
     await app.close();
     await Promise.all([pool.end(), db.end()]);
   };
@@ -161,6 +163,25 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
 const url = 'https://github.com/example/private/pull/42';
 const link = { number: 42, link: true };
 const unlink = { ...link, link: false };
+
+test('검수 화면에서 보내던 요청이 끝나지 않아도 시험 서버가 연결을 닫는다', async () => {
+  const t = await team();
+  const target = new URL(t.origin);
+  const socket = createConnection(Number(target.port), target.hostname);
+  let closing: Promise<void> | undefined;
+  try {
+    // 서버가 요청을 받은 것을 확인한 뒤 본문을 보내지 않고 화면 시험을 끝낸다.
+    socket.write(`POST ${t.settings} HTTP/1.1\r\nHost: ${target.host}\r\nOrigin: ${t.origin}\r\n`
+      + 'Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n');
+    const [response] = await once(socket, 'data');
+    expect(response.toString()).toContain('100 Continue');
+    closing = t.close();
+    await expect.poll(() => socket.destroyed).toBe(true);
+  } finally {
+    socket.destroy();
+    await (closing ?? t.close());
+  }
+});
 
 test('사람 소유자만 저장소를 연결하고 해제하며 보관 중에는 아무도 바꾸지 못한다', async () => {
   const t = await team();
