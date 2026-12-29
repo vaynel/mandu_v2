@@ -54,6 +54,9 @@ export class Github {
     return repo?.approval.owner === owner ? repo : undefined;
   }
 
+  // 소유권이 바뀐 뒤 새 소유자가 끊은 경우에도 이전 승인의 조회를 취소한다.
+  cancelPendingReads(project: string) { this.repos.get(project)?.cancelPendingReads(); }
+
   connected(info: Links) {
     const repo = this.approved(info.project, info.owner);
     return repo?.proof === info.fingerprint ? repo : undefined;

@@ -67,7 +67,7 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
         return { status: 200, project, body: { version } };
       }));
     // 실제 해제가 확정된 뒤에만 중단한다. 예전 요청의 재전송은 새 연결에 영향을 주지 않는다.
-    if (disconnected) repo?.cancelPendingReads();
+    if (disconnected) github?.cancelPendingReads(project);
     return outcome.body;
   });
 

@@ -101,13 +101,18 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     expect(response.body).not.toContain(approval.name);
     expect(await saved()).toEqual(before);
   };
+  const transfer = async () => {
+    await db.query("update mandu.memberships set role='admin' where project_id=$1 and user_id=$2", [project.id, owner.id]);
+    await db.query("update mandu.memberships set role='owner' where project_id=$1 and user_id=$2", [project.id, admin.id]);
+    await db.query('update mandu.projects set owner_id=$1, version=version+1 where id=$2', [admin.id, project.id]);
+  };
   const close = async () => {
     // 화면을 닫을 때 전송 중이던 요청이 있어도 이 시험 전용 서버가 종료되도록 한다.
     app.server.closeAllConnections();
     await app.close();
     await Promise.all([pool.end(), db.end()]);
   };
-  return { owner, other, member, admin, ai, db, project, task, origin, settings, pulls, worker, state, logs, calls, call, linkSession, connect, saved, refused, close,
+  return { owner, other, member, admin, ai, db, project, task, origin, settings, pulls, worker, state, logs, calls, call, linkSession, connect, saved, refused, transfer, close,
     repo: github.approved(project.publicId, owner.publicId)!, refresh: () => github.poll(pool) };
 }
 
@@ -374,6 +379,25 @@ test('연결 해제 전에 시작한 권한 확인이 늦게 끝나도 이전 �
   } finally { await t.close(); }
 });
 
+test('새 소유자가 연결을 끊으면 이전 소유자의 승인으로 조회 토큰을 발급하지 않는다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    const before = t.calls.length;
+    const disconnect = (async () => {
+      await t.transfer();
+      expect((await t.call(t.admin, t.settings, { connect: false }, 3)).statusCode).toBe(200);
+    })();
+    const pending = t.repo.authorize(async () => {
+      await disconnect;
+      return true;
+    });
+    await expect(pending).rejects.toThrow('verification');
+    expect(t.calls).toHaveLength(before);
+    expect((await t.saved()).connections).toBe('0');
+  } finally { await t.close(); }
+});
+
 test('상태를 읽는 도중에 저장소를 끊으면 다음 요청을 보내지 않고 이전 응답을 버린다', async () => {
   const t = await team();
   try {
@@ -425,9 +449,7 @@ test('PR을 읽는 동안 소유권이 바뀌면 이전 승인으로 검사를 �
     await t.connect();
     let stopped = 0;
     t.state.afterRead = async () => {
-      await t.db.query("update mandu.memberships set role='admin' where project_id=$1 and user_id=$2", [t.project.id, t.owner.id]);
-      await t.db.query("update mandu.memberships set role='owner' where project_id=$1 and user_id=$2", [t.project.id, t.admin.id]);
-      await t.db.query('update mandu.projects set owner_id=$1, version=version+1 where id=$2', [t.admin.id, t.project.id]);
+      await t.transfer();
       stopped = t.calls.length;
     };
     const response = await t.call(t.ai, t.worker + '/pulls', link);
