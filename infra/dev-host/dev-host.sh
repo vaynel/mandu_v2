@@ -193,6 +193,9 @@ cmd_setup() {
     echo "MANDU_WEB_DIR=$STATE/web"
     # 묶은 mandu 명령을 /cli/ 아래로 내려 준다.
     echo "MANDU_CLI_DIR=$STATE/cli"
+    if [ -f "$CONFIG/github.json" ]; then
+      printf 'MANDU_GITHUB_FILE=%s\n' "$CONFIG/github.json"
+    fi
     echo "PGHOST=127.0.0.1"
     echo "PGPORT=${MANDU_DB_PORT}"
     echo "PGDATABASE=mandu"

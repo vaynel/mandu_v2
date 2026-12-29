@@ -352,6 +352,35 @@ test('업무를 등록하고, 시작하고, 결과와 그림을 붙여 리뷰로
   expect(context.data).toMatchObject({ status: 'done', owner_is_me: true, actions: [] });
 });
 
+test('하위 업무 추가는 허용된 업무의 동작에만 나오고 거절 안내는 업무가 있는지 밝히지 않는다', async () => {
+  const t = await team();
+  const project_id = t.project.publicId;
+  const parent = await createByHuman(t.lead, t.project, { title: '책임지는 사람이 만든 업무' });
+  const other = await createByHuman(t.carol, t.project, { title: '거절 안내에 나오지 않을 제목' });
+  const actions = async (task_id: string) => {
+    const context = await t.mcp.ok('mandu_get_context', { task_id, include: [] });
+    return context.data.actions.map((action: { tool: string }) => action.tool);
+  };
+  const offered = await actions(parent.id);
+  expect(offered).toContain('mandu_create_task');
+  expect(offered).not.toContain('mandu_update_task');
+  expect(await actions(other.id)).not.toContain('mandu_create_task');
+  const child = await t.mcp.ok('mandu_create_task', { project_id, parent_id: parent.id, title: '하위 업무' });
+  expect(await actions(child.data.task_id)).not.toContain('mandu_create_task');
+  expect(await readByHuman(t.lead, parent.id)).toMatchObject({ children: [{ id: child.data.task_id }] });
+  const refused = async (parent_id: string) => {
+    const result = await t.mcp.call('mandu_create_task', { project_id, parent_id, title: '거절할 하위 업무' });
+    expect(result.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.parent_not_allowed', retry: 'no' });
+    expect(result.text).toContain('지금 나를 책임지는');
+    expect(result.text).toContain('mandu_get_context');
+    expect(result.raw).not.toContain(other.title);
+    expect(result.raw).not.toContain(parent_id);
+    return result.data.error;
+  };
+  expect(await refused(other.id)).toEqual(await refused(randomUUID()));
+  expect(await readByHuman(t.lead, other.id)).toMatchObject({ children: [] });
+});
+
 test('남의 일반 리뷰는 통과시키거나 되돌릴 수 있고, 이력에 AI 팀원이 한 것으로 남는다. 리뷰 필수 업무의 코드 리뷰는 거절된다', async () => {
   const t = await team();
   const passed = await toGateByHuman(t.carol, await createByHuman(t.carol, t.project, { title: '캐럴의 업무', ownerId: t.carol.user.publicId }));

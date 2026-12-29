@@ -5,6 +5,8 @@ import { ConfigError } from './config.js';
    서버의 응답 본문을 그대로 옮기지 않는다. 고정된 오류 코드와 사유 낱말로만 안내를 고른다(docs/14 IN-5, LG-1).
    안내는 "무슨 일인지"와 "다음에 무엇을 할지"를 한 줄로 적는다. 다시 시도해도 되는지를 분명히 한다. */
 
+export const SUBTASK_RULE = '같은 프로젝트에서 완료하거나 취소하지 않은 최상위 업무에만 필수 하위 업무를 추가합니다. 내가 고칠 수 있거나, 지금 나를 책임지는 프로젝트 구성원이 만든 보류되지 않은 할 일 또는 진행 중 업무여야 합니다.';
+
 /** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
 const REASONS: Record<string, string> = {
   'github.unverified': 'PR을 확인하지 못했습니다. 연결된 저장소의 번호인지 확인하고 잠시 뒤 다시 시도하세요.',
@@ -38,7 +40,7 @@ const REASONS: Record<string, string> = {
   'task.date_invalid': '날짜는 YYYY-MM-DD로 적습니다.',
   'task.dates_out_of_order': '시작일이 마감일보다 늦습니다.',
   'task.value_invalid': '받을 수 없는 값이 있습니다. 인수를 확인하세요.',
-  'task.parent_not_allowed': '그 업무 아래에는 하위 업무를 둘 수 없습니다.',
+  'task.parent_not_allowed': `하위 업무를 추가하지 못했습니다. ${SUBTASK_RULE} mandu_get_context의 할 수 있는 동작을 확인하고, 추가할 수 없으면 상위 업무 담당자에게 요청하세요.`,
   'task.decision_pending': '작업이 멈춘 결정 요청의 답변을 기다리는 업무라 리뷰로 넘기거나 완료할 수 없습니다. mandu_list_waiting으로 답변을 확인하세요. 더 필요 없는 요청이면 mandu_withdraw_decision으로 거둡니다.',
   'decision.task_not_active': '결정 요청은 시작한 업무의 작업 단계에서만 올릴 수 있습니다. 시작 전이면 mandu_start_task로 먼저 시작하고, 리뷰나 승인 단계이면 판단을 기다리세요.',
   'decision.no_answerer': '이 AI 팀원을 책임지는 사람이 이 프로젝트의 구성원이 아니라 답변할 사람이 없습니다. 다시 시도하지 말고 사용자에게 알리세요.',

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
-import { createAgentAccount, createPool, listAccounts, type Pool, setAccountRights, setAgentManager, signIn } from '@mandu/db';
+import { agentTokenHash, createAgentAccount, createPool, findAgentToken, listAccounts, type Pool, setAccountRights, setAgentManager, signIn, withScope } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
-import { addProject, addSignedInAgent, addSignedInUser, AGENT_ISSUER, bearer, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, AGENT_ISSUER, bearer, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, projectDetail, write } from './http.js';
 
 /* AI 팀원 계정. 사람과 구분되고, 권한 표에서 "불가"인 동작은 DB 함수가 거절하며 저장된 값이 바뀌지 않는지 확인한다.
@@ -65,6 +65,8 @@ interface Task {
   owner: Named | null;
   createdBy: Named | null;
   canEdit: boolean;
+  canAddSubtask?: boolean;
+  children: Array<{ id: string }>;
   canAdvance: boolean;
   history: Array<{ version: number; by: string | null; byKind: string | null; requestedBy: string | null; requestedByKind: string | null; changes: Record<string, unknown> }>;
   changeRequests: Request[];
@@ -273,6 +275,128 @@ async function expectGateRefused(who: Who, task: Task, reason = 'task.gate_by_ot
   await expectUntouched(who, task);
   expect((await decisions(who)).review.items.map((item) => item.id)).not.toContain(task.id);
 }
+
+// 상위 업무의 버전은 하위 업무를 붙여도 오르지 않는다. 거절 뒤에는 새 업무 자체가 없는지 확인한다.
+async function refuseChild(t: Team, parentId: string, context = t.ai.context, status = 400): Promise<void> {
+  const title = randomUUID();
+  const response = await write(context, `/worker/v1/projects/${t.project.publicId}/tasks`, { title, parentId });
+  await expectError(response, status, status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : 'invalid_request');
+  if (status === 400) expect((await response.json()).message).toBe('task.parent_not_allowed');
+  expect((await owner.query('select 1 from mandu.tasks where project_id = $1 and title = $2', [t.project.id, title])).rows).toEqual([]);
+}
+
+test('AI가 책임지는 사람의 업무에 하위 업무를 추가해도 상위 업무를 고치거나 두 AI가 자기 작업을 통과시킬 수 없다', async () => {
+  const t = await team();
+  const other = await agentOf('다른 AI', t.carol);
+  await owner.query("insert into mandu.memberships (project_id, user_id, role) values ($1, $2, 'member')", [t.project.id, other.user.id]);
+  const parent = await createTask(t.lead, t.project, { title: '사람이 등록하고 다른 사람이 맡은 업무', ownerId: t.carol.user.publicId });
+  expect(await detail(t.ai, parent.id)).toMatchObject({ canAddSubtask: true, canEdit: false, canAdvance: false, canAttach: false });
+  const child = await createTask(t.ai, t.project, { title: '다른 AI에게 맡긴 하위 업무', parentId: parent.id, ownerId: other.user.publicId });
+  expect(child).toMatchObject({ parentId: parent.id, createdBy: { id: t.ai.user.publicId } });
+  for (const changes of [{ title: '변경' }, { goal: '변경' }, { ownerId: t.ai.user.publicId }, { status: 'active' }]) {
+    await expectError(await patch(t.ai, parent, changes), 403, 'forbidden');
+  }
+  await expectUntouched(t.lead, parent);
+  expect(await detail(t.lead, parent.id)).toMatchObject({ goal: '', children: [{ id: child.id }] });
+  const gate = await toGate(other, child);
+  await expectGateRefused(t.ai, gate);
+  await expectGateRefused(other, gate);
+  expect((await changed(await patch(t.lead, gate, { step: 'next' }))).status).toBe('done');
+  // 상위 업무를 맡은 사람이 이 AI를 책임져도 만든 사람이 다르면 거절한다.
+  await refuseChild(t, parent.id, other.context);
+  await refuseChild(t, (await createTask(other, t.project, { title: '다른 사람의 AI가 만든 업무' })).id);
+});
+
+test('책임지는 사람이 바뀌거나 프로젝트를 떠나거나 정지되면 이전에 보이던 하위 업무 추가가 거절된다', async () => {
+  const t = await team();
+  const old = await createTask(t.lead, t.project, { title: '이전 책임자가 만든 업무' });
+  const current = await createTask(t.carol, t.project, { title: '새 책임자가 만든 업무' });
+  expect((await detail(t.ai, old.id)).canAddSubtask).toBe(true);
+  await refuseChild(t, current.id);
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.carol.user.publicId);
+  await refuseChild(t, old.id, t.ai.context, 401);
+  const ai = await contextOf({ ...t.ai.user, agentToken: await addAgentToken(owner, t.ai.user.id) });
+  await refuseChild(t, old.id, ai.context);
+  expect((await detail(ai, old.id)).canAddSubtask).toBe(false);
+  await createTask(ai, t.project, { title: '바뀐 뒤 추가', parentId: current.id });
+  await removeMember(owner, t.project.id, t.carol.user.id);
+  await refuseChild(t, current.id, ai.context);
+  expect((await detail(ai, current.id)).canAddSubtask).toBe(false);
+  await setAgentManager(migratorDb, ai.user.publicId, t.bob.user.publicId);
+  const again = await contextOf({ ...ai.user, agentToken: await addAgentToken(owner, ai.user.id) });
+  const last = await createTask(t.bob, t.project, { title: '정지 전 업무' });
+  expect((await detail(again, last.id)).canAddSubtask).toBe(true);
+  await setAccountRights(migratorDb, t.bob.user.publicId, { disabled: true });
+  await refuseChild(t, last.id, again.context, 401);
+});
+
+test('인증 뒤 책임지는 사람이 바뀌면 이전 서버에서 보낸 요청으로 새 책임자의 업무에 하위 업무를 붙일 수 없다', async () => {
+  const t = await team();
+  const parent = await createTask(t.carol, t.project, { title: '새 책임자가 만든 업무' });
+  // 인증과 쓰기 사이에 책임자가 바뀌는 순서를 재현한다. 이전 서버에서 인증을 마쳤을 때의 범위를 그대로 쓴다.
+  const authenticated = await findAgentToken(app, agentTokenHash(t.ai.user.agentToken!)!);
+  expect(authenticated).not.toBeNull();
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.carol.user.publicId);
+  const scope = { userId: authenticated!.id, deviceId: authenticated!.deviceId, channel: 'worker', access: 'write' } as const;
+  await expect(withScope(app, scope, (tx) =>
+    tx.query('select mandu.create_task($1, $2)', [t.project.publicId, JSON.stringify({ title: '교체 전에 보낸 요청', parentId: parent.id })]),
+  )).rejects.toMatchObject(DENIED);
+  expect((await detail(t.carol, parent.id)).children).toEqual([]);
+});
+
+test('인증하지 않았거나 구성원이 아니거나 프로젝트가 보관됐으면 하위 업무가 생기지 않는다', async () => {
+  const t = await team();
+  const parent = await createTask(t.lead, t.project, { title: '상위 업무' });
+  const anonymous = await request.newContext({ baseURL: apiUrl });
+  contexts.push(anonymous);
+  await refuseChild(t, parent.id, anonymous, 401);
+  const outsider = await agentOf('참여하지 않은 AI', t.lead);
+  await refuseChild(t, parent.id, outsider.context, 403);
+  const elsewhere = await addProject(owner, '다른 프로젝트', t.lead.user.id);
+  await refuseChild(t, (await createTask(t.lead, elsewhere, { title: '다른 프로젝트의 업무' })).id);
+  const { version } = await projectDetail(t.lead.context, t.project.publicId);
+  expect((await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/archive`, {}, { expectedVersion: version })).status()).toBe(200);
+  await refuseChild(t, parent.id, t.ai.context, 403);
+  expect((await detail(t.ai, parent.id)).canAddSubtask).toBe(false);
+});
+
+test('리뷰와 보류 중인 남의 업무, 끝난 내 업무와 하위 업무에는 새 권한으로 하위 업무를 붙이지 못한다', async () => {
+  const t = await team();
+  const make = (title: string, who = t.lead) => createTask(t.lead, t.project, { title, ownerId: who.user.publicId });
+  const held = await make('보류');
+  expect((await write(t.bob.context, `/api/v1/tasks/${held.id}/hold`, { reason: '중단' }, { expectedVersion: held.version })).status()).toBe(200);
+  const review = await toGate(t.lead, await make('리뷰'));
+  const done = await changed(await patch(t.bob, await toGate(t.ai, await make('완료', t.ai)), { step: 'next' }));
+  const todo = await make('취소', t.ai);
+  const canceled = await changed(await write(t.lead.context, `/api/v1/tasks/${todo.id}/cancel`, { reason: '중단' }, { expectedVersion: todo.version }));
+  const child = await createTask(t.lead, t.project, { title: '사람이 붙인 하위 업무', parentId: review.id, ownerId: t.ai.user.publicId });
+  for (const parent of [held, review, done, canceled, child]) {
+    await refuseChild(t, parent.id);
+    expect((await detail(t.ai, parent.id)).canAddSubtask).toBe(false);
+  }
+});
+
+test('AI가 진행 중에 붙인 필수 하위 업무는 상위 업무 완료를 막고 소유자와 팀장이 취소하거나 삭제하면 풀린다', async () => {
+  const t = await team();
+  const parent = await createTask(t.lead, t.project, { title: '진행 중 업무', ownerId: t.lead.user.publicId });
+  const active = await changed(await patch(t.lead, parent, { status: 'active' }));
+  const first = await createTask(t.ai, t.project, { title: '취소할 업무', parentId: active.id });
+  const second = await createTask(t.ai, t.project, { title: '지울 업무', parentId: active.id });
+  const gate = await toGate(t.lead, active);
+  const blocked = async () => {
+    const response = await patch(t.bob, gate, { step: 'next' });
+    await expectError(response, 400, 'invalid_request');
+    expect((await response.json()).message).toBe('task.subtasks_open');
+    await expectUntouched(t.lead, gate);
+  };
+  await blocked();
+  const cancel = await write(t.lead.context, `/api/v1/tasks/${first.id}/cancel`, { reason: '범위 조정' }, { expectedVersion: first.version });
+  expect((await changed(cancel)).status).toBe('canceled');
+  await blocked();
+  expect((await write(t.bob.context, `/api/v1/tasks/${second.id}/delete`, {}, { expectedVersion: second.version })).status()).toBe(200);
+  expect((await detail(t.lead, parent.id)).children.map((child) => child.id)).toEqual([first.id]);
+  expect((await changed(await patch(t.bob, gate, { step: 'next' }))).status).toBe('done');
+});
 
 test('AI 팀원이 맡은 업무를 사람이 리뷰로 넘겨도, AI 팀원은 책임자를 바꾸거나 비워서 스스로 통과시킬 수 없다', async () => {
   const t = await team();

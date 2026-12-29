@@ -436,7 +436,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, pulls: pullsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, canAddSubtask: { type: 'boolean' }, pulls: pullsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
         },
       },
       async (request) => {
