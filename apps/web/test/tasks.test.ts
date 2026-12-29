@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Step, TaskRevision } from '../src/lib/api.js';
-import { actionsOf, daysLate, stepRecords, stepStates, todayIn, trackOf } from '../src/tasks/rules.js';
+import { actionsOf, daysLate, inspectionStep, stepRecords, stepStates, todayIn, trackOf } from '../src/tasks/rules.js';
 
 const step = (key: string, shape: 'step' | 'gate' = 'step', backTo: number | null = null): Step => ({ key, label: key, shape, backTo });
 const GENERAL = [step('req'), step('work'), step('check', 'gate', 2)];
@@ -134,6 +134,22 @@ describe('stepRecords', () => {
   /** 오래된 것부터 적고, 서버처럼 최근 것부터 돌려준다. */
   const history = (...items: TaskRevision[]) => items.reverse();
   const summary = (steps: Step[], items: TaskRevision[]) => stepRecords(steps, items).map((record) => record.moves.map((item) => `${item.kind}:${item.by}:${item.to?.key ?? '-'}`));
+
+  it('다시 열어 같은 단계 이름을 바꿔도 이전 검수에는 그때의 이름을 쓴다', () => {
+    const original = { key: 'work', label: '초안 작성' };
+    const arrival = move('alice', 'req', 'work');
+    arrival.changes.step!.to = original;
+    const departure = move('alice', 'work', 'check');
+    departure.changes.step!.from = original;
+    const reset = move('alice', 'check', null, 'todo');
+    const renamed = move('alice', null, 'work');
+    renamed.changes.step!.to = { key: 'work', label: '자료 조사' };
+    const items = history(arrival, departure, reset, renamed);
+    expect(inspectionStep(items, { step: 'work', at: arrival.at })).toEqual(original);
+    expect(inspectionStep(items, { step: 'work', at: departure.at })).toEqual(original);
+    expect(inspectionStep(items, { step: 'work', at: renamed.at })?.label).toBe('자료 조사');
+    expect(inspectionStep([renamed], { step: 'work', at: arrival.at })).toBeNull();
+  });
 
   it('단계 이동이 없으면 단계마다 빈 기록을 준다', () => {
     const other: TaskRevision = { version: 1, at: '2026-12-23T00:00:00Z', by: 'alice', byKind: 'human', requestedBy: null, requestedByKind: null, device: null, changes: { title: { from: 'a', to: 'b' } } };

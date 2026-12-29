@@ -12,6 +12,7 @@ import { Note } from '../ui/Note.js';
 import { Panel } from '../ui/Panel.js';
 import { Tag } from '../ui/Tag.js';
 import { Text } from '../ui/Text.js';
+import { inspectionStep } from './rules.js';
 import { useStepName } from './steps.js';
 
 interface Props {
@@ -39,7 +40,8 @@ function RecordRow({ item, latest, task }: { item: Inspection; latest: boolean; 
   const { t, dateTime } = useI18n();
   const step = useStepName();
   const [expanded, setExpanded] = useState(false);
-  const inspected = task.steps.find(s => s.key === item.step);
+  const inspected = inspectionStep(task.history, item)
+    ?? (item.reason === null ? task.steps.find(s => s.key === item.step) : null);
   const valid = !item.reason && item.verdict === 'pass';
   return <div className="flex min-w-0 flex-col gap-2">
     <div className="flex flex-wrap items-center gap-2">

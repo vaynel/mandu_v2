@@ -105,6 +105,24 @@ function stepRef(value: unknown): StepRef | null {
   return typeof key === 'string' ? { key, label: typeof label === 'string' ? label : key } : null;
 }
 
+/** 다시 연 업무에서는 같은 단계의 이름도 달라질 수 있다. 검수 직전과 직후의 이동 기록에 남은 이름을 쓴다. */
+export function inspectionStep(history: TaskRevision[], inspection: { step: string; at: string }): StepRef | null {
+  const at = Date.parse(inspection.at);
+  let departed: StepRef | null = null;
+  for (const revision of history) {
+    const change = revision.changes.step;
+    if (!change) continue;
+    const time = Date.parse(revision.at);
+    if (time >= at) departed = stepRef(change.from);
+    if (time <= at) {
+      const arrived = stepRef(change.to);
+      if (arrived?.key === inspection.step) return arrived;
+      break;
+    }
+  }
+  return departed?.key === inspection.step ? departed : null;
+}
+
 /**
  * 수정 이력(최근 것부터)에서 단계 이동만 가려내 단계마다 모은다. 돌려준 배열은 steps와 순서가 같다.
  * 누가 언제 그 단계를 넘겼는지, 판단 단계에서 통과했는지 돌려보냈는지를 여기서 안다.
