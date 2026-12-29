@@ -131,7 +131,7 @@
 | `mandu_update_task` | 구현 | `task_id`, `version`, 제목, 목표, 완료 조건, 우선순위, 일정, `owner_id` | 고친 뒤의 버전과 책임자. 준 항목만 덮어씀. 책임자는 시작 전에만 변경하고 null이면 비움. PATCH `/worker/v1/tasks/{task}` |
 | `mandu_start_task` | 구현 | `task_id`, `version` | 이어진 대화의 상태를 조회한 뒤 진행 중 상태와 첫 단계. PATCH(`status: active`) |
 | `mandu_report_progress` | 구현 | `task_id`, `version`, `result`(전체 글) | 저장한 작업 결과와 새 버전. 단계와 리뷰 상태는 변경하지 않음. PATCH(`result`). [시도한 대안과 핵심 코드](02-AI-팀-기능-명세서.md#541-다음-세션에-전달할-근거)와 저장 지점의 구분 저장은 예정 |
-| `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next`, 선택 항목 `repository`, `branch`, `unpushed` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
+| `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next`, 선택 항목 `repository`, `branch`, `unpushed` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. [이어받을 이름](09-데이터-모델과-API-설계서.md#428-작업-과정의-저장)은 저장소 별칭이나 소유자/이름과 원격 브랜치로 구분. 거절하면 입력한 값은 빼고 사유만 안내. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
 | `mandu_attach_image` | 구현 | `task_id`, `file_path`(작업 폴더나 임시 폴더 안의 PNG, JPEG, WebP, 5MB까지), `name` | 붙은 그림의 수. 폴더 밖의 경로는 읽지 않고 자동으로 다시 보내지 않음. POST `/worker/v1/tasks/{task}/files` |
 | `mandu_link_pr` | 구현 | `task_id`, `version`, `number`(PR 번호) | 담당 업무에 연결된 저장소의 PR을 추가하고 업무 버전을 반환. POST `/worker/v1/tasks/{task}/pulls` |
 | `mandu_unlink_pr` | 구현 | `task_id`, `version`, `number` | 담당 업무에서 PR 연결만 해제하고 업무 버전을 반환. 같은 경로를 사용하며 두 도구 모두 저장소 설정은 변경할 수 없음 |
@@ -333,7 +333,7 @@
 
 1. 두 서버에 서로 다른 이름을 붙이고 [AI 팀원의 서버](10-프로젝트와-업무-관리-기능-명세서.md#222-내-ai-팀원의-서버)와 [도구를 더하는 순서](#445-도구를-더하는-순서)에 따라 같은 프로젝트에 연결. 두 서버에서 같은 원격 저장소를 쓸 수 있는지 확인
 2. 첫 서버에서 직접 AI를 열고 프로젝트와 업무를 지정해 시작을 요청. 두 번째 서버에서 같은 업무를 조회해 첫 서버 이름과 작업 중 표시를 확인
-3. 첫 AI에 중단을 요청하고 변경을 원격 저장소에 올린 뒤 `mandu_record_progress`로 [진행 상황](#31-제공할-기능)에 저장소 별칭, 올린 브랜치와 아직 올리지 않은 변경 여부를 기록하도록 요청. 올리지 않은 변경은 첫 서버에만 있으며 만두는 코드를 옮기지 않음
+3. 첫 AI에 중단을 요청하고 변경을 원격 저장소에 올린 뒤 `mandu_record_progress`로 [진행 상황](#31-제공할-기능)에 저장소 별칭(예시 `team/web.app`), 올린 브랜치(예시 `feat/ui/로그인#1`)와 아직 올리지 않은 변경 여부를 기록하도록 요청. 올리지 않은 변경은 첫 서버에만 있으며 만두는 코드를 옮기지 않음
 4. 계정이 달라지면 사람이 업무 상세에서 책임자를 변경. 두 번째 서버의 AI에 `mandu_get_context`로 같은 업무의 맥락과 진행 상황을 읽고 원격 브랜치를 확인해 이어받도록 요청. 남은 변경이 첫 서버에만 있으면 먼저 그 서버에서 공유 여부를 확인
 5. 두 번째 AI에 결과와 확인한 내용을 `mandu_report_progress`로 남기도록 요청하고 업무 상세의 작업 결과와 작업 기록을 확인
 

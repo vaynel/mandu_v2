@@ -4,12 +4,37 @@ alter table mandu.task_progress
   add column branch text,
   add column unpushed boolean;
 
+-- 도구와 같은 고정 사유만 반환한다. Git을 실행하거나 저장소에 접속하지 않는다.
+create function mandu_private.handoff_name_issue(p_name text, p_branch boolean) returns text
+language plpgsql immutable strict
+set search_path = ''
+as $$
+begin
+  if length(p_name) not between 1 and (case when p_branch then 200 else 140 end) then
+    return case when p_branch then 'progress.branch_length' else 'progress.repository_length' end;
+  end if;
+  -- 공통 숨은 문자 외에 유니코드 공백과 서식 문자, 그림 글자 뒤의 결합 문자도 이름에서는 거절한다.
+  if mandu_private.strip_hidden(p_name) <> p_name
+    or p_name collate "C" ~ '[\u0009-\u000d\u0020\u00a0\u0600-\u0605\u06dd\u070f\u0890-\u0891\u08e2\u1680\u180e\u2000-\u200a\u200d\u202f\u205f\u3000\ufe0f\U000110bd\U000110cd]'
+    then return 'progress.hidden_name'; end if;
+  if p_name collate "C" ~* 'git@|://' then return 'progress.remote_address'; end if;
+  if p_name collate "C" ~ 'mandu_(agt|enr)_[A-Za-z0-9_-]+' then return 'progress.masked_name'; end if;
+  if p_name collate "C" ~ 'gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|glpat-[A-Za-z0-9_-]{20}|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{32}|xox[baprs]-[0-9]{8,}-[A-Za-z0-9-]{16}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|npm_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' then return 'progress.token_in_name'; end if;
+  if p_branch then
+    if p_name collate "C" ~ '^HEAD$|^-|(^|/)\.|\.lock(/|$)|[./]$|^/|//|\.\.|@\{|[~^:?*\[\\]' then return 'progress.branch_format'; end if;
+  elsif p_name collate "C" !~ '^[a-zA-Z0-9가-힣_.-]+(/[a-zA-Z0-9가-힣_.-]+)?$' or p_name ~ '\.\.|(^|/)\.(/|$)' then
+    return 'progress.repository_format';
+  end if;
+  return null;
+end $$;
+
 create function mandu.record_progress(p_task uuid, p_done text, p_remaining text, p_next text, p_repository text, p_branch text, p_unpushed boolean) returns uuid
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   v_user bigint := mandu_private.require_user();
+  v_issue text;
   v_task mandu.tasks := mandu_private.lock_task(p_task, v_user);
   v_done text := mandu_private.progress_text(p_done, 2000);
   v_remaining text := mandu_private.progress_text(p_remaining, 2000);
@@ -20,12 +45,8 @@ begin
   if not mandu_private.agent_can_work(v_task, v_user) then perform mandu_private.reject('progress.task_not_active'); end if;
   if v_done = '' and v_remaining = '' and v_next = '' then perform mandu_private.reject('progress.text_required'); end if;
 
-  -- 슬래시는 흔한 브랜치 분류 뒤 한 번만 허용한다. 주소, 경로, 명령과 토큰 모양의 값은 되돌려 주지도 않는다.
-  if (p_repository is not null and p_repository collate "C" !~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$')
-    or (p_branch is not null and (length(p_branch) > 80 or p_branch = 'HEAD'
-      or p_branch collate "C" !~ '^((feat|feature|fix|bugfix|hotfix|release|chore|docs|test|refactor|perf|build|ci|style|revert|codex)/)?[A-Za-z0-9][A-Za-z0-9_-]*$'))
-    or concat_ws('/', p_repository, p_branch) collate "C" ~* '(mandu_(agt|enr)_|gh[pousr]_|github_pat_|glpat-|(^|[/_-])sk[-_]|xox[baprs]-|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|AIza|eyJ|npm_|[a-z0-9]{32}|password|secret|api[-_]?key|access[-_]?token)'
-  then perform mandu_private.reject('progress.invalid_handoff'); end if;
+  v_issue := coalesce(mandu_private.handoff_name_issue(p_repository, false), mandu_private.handoff_name_issue(p_branch, true));
+  if v_issue is not null then perform mandu_private.reject(v_issue); end if;
 
   insert into mandu.task_progress (task_id, written_by, done, remaining, next, repository, branch, unpushed)
     values (v_task.id, v_user, v_done, v_remaining, v_next, p_repository, p_branch, p_unpushed);

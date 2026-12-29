@@ -293,14 +293,21 @@ for (const size of [PHONE, DESK]) {
     await shots(page, 'task-handoff');
     expect(errors).toEqual([]);
     await context.close();
-    const branch = 'fix/' + 'long-branch-'.repeat(6) + 'test';
-    expect((await write(dev3, path, { ...fields, branch, unpushed: false })).status()).toBe(201);
+    const branch = 'fix/' + 'W'.repeat(196);
+    const repository = 'team/' + 'W'.repeat(135);
+    expect((await write(dev3, path, { ...fields, repository, branch, unpushed: false })).status()).toBe(201);
     const en = await open(browser, lead, { ...size, locale: 'en-US' });
     await en.page.goto(url);
     await expect(en.page.getByText('2 conversations working at once')).toBeVisible();
     await expect(en.page.getByText('No unpushed changes')).toBeVisible();
     await expect(en.page.getByText('Branch ' + branch)).toBeVisible();
+    await expect(en.page.getByText('Repository ' + repository)).toBeVisible();
+    for (const name of [repository, branch]) {
+      const value = en.page.getByText(name);
+      expect(await value.evaluate((el, width) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= width, size.viewport.width)).toBe(true);
+    }
     await fits(en.page);
+    await shots(en.page, 'task-handoff-long');
     await en.context.close();
     await dispose();
   });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { handoffNames } from '../../../tests/acceptance/handoff-names.js';
 import { ManduApiError, type ManduClient, type Query } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
 import { explain, LocalError } from '../src/errors.js';
@@ -1198,14 +1199,34 @@ describe('여러 서버에서 이어받기', () => {
     }
   });
 
+  it('이름 표의 허용 항목만 원문 그대로 서버에 보내며 거절한 이름은 돌려주지 않는다', async () => {
+    const { call, calls } = await connect((req) => req.kind === 'get' ? { ...account, progressHandoff: true } : { progress });
+    for (const { field, value, accepted } of handoffNames) {
+      const before = calls.length;
+      const result = await call('mandu_record_progress', { ...args, [field]: value });
+      expect(result.isError, JSON.stringify(value)).toBe(!accepted);
+      if (accepted) {
+        expect(calls.at(-1)).toMatchObject({ params: { [field]: value } });
+      } else {
+        expect(calls).toHaveLength(before);
+        if (value.length > 2) expect(result.raw).not.toContain(value);
+      }
+    }
+  });
+
   it('이름 형식과 비밀값을 보내기 전에 검사하고 거절한 값을 노출하지 않는다', async () => {
     const { call, calls } = await connect();
-    for (const value of ['../main', 'src/main', 'ssh://git', 'ghp_123456', 'sk-test-123', 'repo.git', 'feat/ghp_example', 'git push', 'main\n', 'a'.repeat(81)]) {
-      for (const field of ['repository', 'branch']) {
-        const seen = await call('mandu_record_progress', { ...args, [field]: value });
-        expect(seen.isError, value).toBe(true);
-        expect(seen.raw).not.toContain(value);
-      }
+    for (const [field, value, reason] of [
+      ['repository', 'one/two/three', '소유자/이름'], ['branch', '../main', 'Git 브랜치'],
+      ['repository', 'ssh://git', '원격 주소'], ['branch', 'feat/ghp_' + 'X'.repeat(36), '토큰'],
+      ['branch', 'fix/\u0000', '보이지 않는'], ['branch', 'fix/\ud800', '보이지 않는'],
+      ['branch', 'git push', '공백'], ['repository', 'project\u200b', '보이지 않는'],
+      ['branch', 'a'.repeat(201), '200자'], ['repository', 'b'.repeat(141), '140자'],
+    ] as const) {
+      const seen = await call('mandu_record_progress', { ...args, [field]: value });
+      expect(seen.isError).toBe(true);
+      expect(seen.text).toContain(reason);
+      expect(seen.raw).not.toContain(value);
     }
     expect(calls).toHaveLength(0);
   });

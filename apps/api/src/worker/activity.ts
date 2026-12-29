@@ -63,6 +63,8 @@ const activeWorkSchema = strict({
   },
 });
 
+// PostgreSQL text에 넣을 수 없는 NUL과 전송 중 대체 문자로 바뀌는 짝 없는 서로게이트를 먼저 거절한다.
+const handoffName = { type: 'string', minLength: 1, pattern: '^[^\\u0000\\uD800-\\uDFFF]*$' } as const;
 const maxProgress = { done: 2000, remaining: 2000, next: 1000 } as const;
 
 export interface ActivityAccess extends WorkerAccess {
@@ -118,8 +120,8 @@ export function registerWorkerActivityRoutes(worker: FastifyInstance, { read, wr
           required: ['done', 'remaining', 'next'],
           properties: {
             ...Object.fromEntries(Object.entries(maxProgress).map(([key, maxLength]) => [key, { type: 'string', maxLength }])),
-            repository: { type: 'string', minLength: 1, maxLength: 32 },
-            branch: { type: 'string', minLength: 1, maxLength: 80 },
+            repository: { ...handoffName, maxLength: 140 },
+            branch: { ...handoffName, maxLength: 200 },
             unpushed: { type: 'boolean' },
           },
         }),
