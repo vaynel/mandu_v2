@@ -1041,3 +1041,17 @@ test('업무 흐름 편집에서 첫 단계로 되돌린 뒤에도 지난 판단
   expect(await reason(await patch(t.carol.context, returned, { status: 'todo' }),400,'invalid_request')).toBe('task.flow_locked');
   expect(await full(t.alice.context, returned)).toMatchObject({ version: returned.version, flowLocked: 3, steps: returned.steps, openRequests: 0 });
 });
+
+test('단계 편집을 도입하기 전의 업무 등록 응답도 같은 요청 번호로 다시 받는다', async () => {
+  const t = await team();
+  const operationId = randomUUID();
+  const path = `/api/v1/projects/${t.projectId}/tasks`;
+  const create = () => write(t.alice.context, path, { title: '이전 응답' }, { operationId });
+  const first = await create();
+  expect(first.status()).toBe(201);
+  await harness.owner.query("update mandu.operations set result=result #- '{body,task,flowLocked}' where user_id=$1 and operation_id=$2", [t.alice.userId, operationId]);
+  const repeated = await create();
+  expect(repeated.status(), await repeated.text()).toBe(201);
+  expect((await repeated.json()).task.id).toBe((await first.json()).task.id);
+  expect(await listTasks(t.alice.context,t.projectId)).toHaveLength(1);
+});

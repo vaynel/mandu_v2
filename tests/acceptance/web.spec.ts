@@ -2843,7 +2843,7 @@ test('업무 흐름 편집으로 만든 50단계의 긴 이름은 상세에서 �
     await page.goto(`/projects/${project.publicId}/tasks/${task.id}`);
     const flow = page.getByRole('region', { name: '업무 흐름' });
     await expect(flow.getByRole('img')).toBeVisible();
-    expect(await flow.locator('svg text').first().evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(92);
+    expect(await flow.locator('svg text').filter({ hasText: /^01가/ }).evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(92);
     await page.setViewportSize({width:390,height:844});
     const last = flow.getByRole('button', { name: new RegExp(steps[49]!.label) });
     await last.click();

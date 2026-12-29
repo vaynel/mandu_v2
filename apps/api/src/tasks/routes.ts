@@ -57,7 +57,10 @@ const cardProperties = {
   },
 } as const;
 
-export const cardSchema = { type: 'object', additionalProperties: false, required: Object.keys(cardProperties), properties: cardProperties } as const;
+// 이전 버전에서 저장된 쓰기 응답을 재전송할 때에는 도달 위치가 없다.
+const requiredTaskFields = (properties: object) => Object.keys(properties).filter((key) => key !== 'flowLocked');
+
+export const cardSchema = { type: 'object', additionalProperties: false, required: requiredTaskFields(cardProperties), properties: cardProperties } as const;
 
 // 선행이나 후속으로 이어진 업무. 제목과 상태만 싣는다.
 const linkedSchema = {
@@ -169,7 +172,7 @@ const detailProperties = {
   canManage: { type: 'boolean' },
 } as const;
 
-export const detailSchema = { type: 'object', additionalProperties: false, required: Object.keys(detailProperties), properties: detailProperties } as const;
+export const detailSchema = { type: 'object', additionalProperties: false, required: requiredTaskFields(detailProperties), properties: detailProperties } as const;
 
 // 등록과 수정에서 함께 받는 항목.
 export const fields = {

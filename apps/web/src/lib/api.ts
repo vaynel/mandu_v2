@@ -113,7 +113,7 @@ export interface TaskCard {
   /** 지금 있는 단계의 순서(1부터). 시작 전이면 null. */
   stepPosition: number | null;
   /** 이번에 시작한 뒤 도달한 마지막 단계. */
-  flowLocked: number;
+  flowLocked?: number;
   /** 내가 이 업무의 항목을 고칠 수 있는지. 서버가 역할과 담당 범위로 판단한다. */
   canEdit: boolean;
   /** 지금 단계를 내가 넘기거나 되돌릴 수 있는지. 판단 단계는 책임자가 아닌 사람이 맡기도 한다. */

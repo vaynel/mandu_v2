@@ -20,7 +20,7 @@ export function FlowEditor({ task, busy, close, save }: { task: TaskDetail; busy
   const { t } = useI18n();
   const name = useStepName();
   const id = useId();
-  const locked = task.flowLocked;
+  const locked = task.flowLocked ?? task.stepPosition ?? 0;
   const [rows, setRows] = useState<Row[]>(() =>
     task.steps.map(({ backTo, ...step }) => ({
       ...step,

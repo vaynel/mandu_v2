@@ -171,7 +171,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
   const open = task.status !== 'done' && task.status !== 'canceled';
   const editable = task.canEdit && open;
-  const editFlow = editable && task.flowLocked < task.steps.length ? (
+  const editFlow = editable && (task.flowLocked ?? task.stepPosition ?? 0) < task.steps.length ? (
     <Button size="sm" disabled={busy || editing || editingResult} aria-haspopup="dialog" onClick={() => setEditingFlow(true)}>{t('flow.edit')}</Button>
   ) : null;
   // 고칠 수 없는 팀원은 같은 입력란에 바꿀 내용을 적어 수정을 요청한다.
