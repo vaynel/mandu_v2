@@ -611,7 +611,7 @@ test('작업 결과에서 검수자와 항목별 결과를 읽고 이전 판단�
     await t.change(t.ai,{step:'next'});
     await page.context().addCookies([{name:SESSION_COOKIE,value:t.member.sessionToken,url:t.origin}]);
     await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
-    for (const [name,width,height] of [['desktop',1366,960],['mobile',390,844]] as const) {
+    for (const [name,width,height] of [['desktop',1366,1080],['mobile',390,800]] as const) {
       await page.setViewportSize({width,height});
       const panel = page.getByRole('region',{name:'독립 검수'});
       await expect(panel.getByText('업무 등록자')).toBeVisible();
@@ -620,7 +620,8 @@ test('작업 결과에서 검수자와 항목별 결과를 읽고 이전 판단�
       await expect(panel.getByText(inspection.heads[0]!.head,{exact:false})).toBeVisible();
       await expect(panel.getByText(criteria.split('\n')[1]!)).toBeVisible();
       expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
-      await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
+      if (name === 'mobile') await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
+      else await page.evaluate(() => window.scrollTo(0,0));
       await page.screenshot({path:testInfo.outputPath('inspection-'+name+'.png')});
       await panel.getByRole('button',{name:'접기'}).click();
       await panel.getByRole('button',{name:'이전 검수 1건'}).click();
@@ -697,7 +698,17 @@ for (const checkError of [401,403,503]) for (const periodic of [false,true]) tes
     if (checkError === 401 || checkError === 403) expect((await t.history()).items[0].heads).toEqual([]);
     t.state.checkError=0;
     t.state.head=first;
-    await t.change(t.owner,{step:'next'},400,'inspection.required');
+    // 403 뒤에는 설치별 재시도 대기 시간 동안 다시 조회하지 않는다.
+    const now = Date.now;
+    try {
+      if (checkError === 403) {
+        const count = t.calls.length;
+        await t.change(t.owner,{step:'next'},400,'inspection.unavailable');
+        expect(t.calls).toHaveLength(count);
+        Date.now = () => now() + 121_000;
+      }
+      await t.change(t.owner,{step:'next'},400,'inspection.required');
+    } finally { Date.now = now; }
   } finally { await t.close(); }
 });
 
