@@ -17,10 +17,27 @@ export async function linksOf(tx: Transaction, task: string) {
 }
 
 const interval = 60_000;
+const slowInterval = 15 * interval;
+interface Snapshot { reading: Reading | null; ended: boolean; closed: boolean; round: number; epoch: number }
+interface Scheduled extends Target { ended: boolean }
+interface Job { slow: boolean; last: number; run(): Promise<void> }
+
+function closed(reading: Reading) {
+  return reading.pr.value.state === 'closed' || reading.pr.value.state === 'merged';
+}
+
+// 한 설치의 지연으로 다른 저장소의 조회가 모두 밀리지 않도록 요청 수를 제한해 나눠 처리한다.
+async function parallel<T>(items: T[], run: (item: T) => Promise<void>) {
+  const queue = items.values();
+  const drain = async () => {
+    for (let item = queue.next(); !item.done; item = queue.next()) await run(item.value);
+  };
+  await Promise.all(Array.from({ length: Math.min(10, items.length) }, drain));
+}
 
 export class Github {
   private readonly repos = new Map<string, Repository>();
-  private readonly readings = new Map<string, Reading>();
+  private readonly readings = new Map<string, Snapshot>();
   private active: Promise<void> | undefined;
 
   constructor(settings: Settings, send: typeof fetch = fetch) {
@@ -42,21 +59,25 @@ export class Github {
     return repo?.proof === info.fingerprint ? repo : undefined;
   }
 
-  remember(link: string, reading: Reading) {
-    this.readings.set(link, reading);
+  remember(link: string, reading: Reading, ended = false, round = reading.at) {
+    this.readings.set(link, { reading, ended, round, closed: closed(reading), epoch: reading.epoch });
   }
 
   async view(tx: Transaction, task: string) {
     const info = await linksOf(tx, task);
     if (!info) return null;
     const repo = this.connected(info);
+    const name = repo?.verified ? repo.approval.name : null;
     return {
       editable: !!repo && info.editable === true,
       items: info.items.map(({ link, number, head, checkedAt }) => {
-        const recent = repo ? this.readings.get(link) : undefined;
-        const current = recent && recent.epoch === repo?.epoch && recent.pr.value.head === head && Date.now() - recent.at < interval * 2
+        const url = name ? 'https://github.com/' + name + '/pull/' + number : null;
+        const snapshot = this.readings.get(link);
+        const recent = snapshot?.reading;
+        const period = snapshot && (snapshot.ended || snapshot.closed) ? slowInterval : interval;
+        const current = url && recent && recent.epoch === repo?.epoch && recent.pr.value.head === head && Date.now() - recent.at < period * 2
           ? { ...recent.pr.value, checks: recent.result } : null;
-        return { number, checkedAt, current };
+        return { number, url, checkedAt, current };
       }),
     };
   }
@@ -78,36 +99,68 @@ export class Github {
   }
 
   private async refresh(pool: Pool) {
+    const round = Date.now();
     const obsolete = new Set(this.readings.keys());
-    for (const repo of this.repos.values()) {
+    const jobs: Job[] = [];
+    await parallel([...this.repos.values()], async (repo) => {
       const params = [repo.approval.project, repo.approval.owner, repo.proof];
       const scope = { userId: repo.approval.ownerId, project: repo.approval.project };
-      const rows = await withScope(pool, scope, async (tx) =>
-        (await tx.query<Target>('select * from mandu.github_targets($1,$2,$3)', params)).rows).catch(() => []);
-      if (!rows.length) continue;
-      // DB 트랜잭션은 외부 요청을 기다리지 않는다. 다음 요청 직전에 연결과 권한을 다시 확인한다.
-      const valid = (link?: string) => withScope(pool, scope, async (tx) =>
-        (await tx.query<{ ok: boolean }>('select exists(select from mandu.github_targets($1,$2,$3) where $4::uuid is null or link=$4) as ok',
-          [...params, link ?? null])).rows[0]!.ok);
-      const token = await repo.authorize(valid).catch(() => null);
-      const byNumber = new Map<number, Reading | null>();
-      for (const { link, number } of rows) {
-        obsolete.delete(link);
-        if (token && !byNumber.has(number)) {
-          byNumber.set(number, await repo.read(token, number, this.readings.get(link), () => valid(link)).catch(() => null));
-        }
-        const reading = byNumber.get(number);
-        if (reading) {
-          const saved = await withScope(pool, { ...scope, access: 'write' }, (tx) => tx.query<{ ok: boolean }>('select mandu.observe_github_pull($1,$2,$3,$4,$5) as ok',
-            [...params, link, reading.pr.value.head]));
-          if (saved.rows[0]?.ok) {
-            this.remember(link, reading);
-            continue;
-          }
-        }
-        this.readings.delete(link);
+      const targets = (link: string | null) => withScope(pool, scope, async (tx) =>
+        (await tx.query<Scheduled>('select * from mandu.github_schedule($1,$2,$3,$4)', [...params, link])).rows);
+      // PR이 없는 기존 연결도 재시작 후 저장소 이름을 공개하기 전에 다시 확인한다.
+      const connected = () => withScope(pool, scope, async (tx) =>
+        (await tx.query<{ ok: boolean }>("select mandu.github_settings($1)->>'fingerprint' = $2 as ok",
+          [repo.approval.project, repo.proof])).rows[0]!.ok);
+      const auth = await repo.authorize(connected).catch(() => null);
+      if (!auth) return;
+      const rows = await targets(null).catch(() => []);
+      const groups = new Map<number, Scheduled[]>();
+      for (const row of rows) {
+        obsolete.delete(row.link);
+        const group = groups.get(row.number) ?? [];
+        group.push(row);
+        groups.set(row.number, group);
       }
-    }
+      for (const [number, group] of groups) {
+        // 한 PR이 여러 업무에 걸쳐 있으면 가장 자주 확인할 업무를 따른다.
+        const first = group.find((row) => !row.ended) ?? group[0]!;
+        let slow = true;
+        let last = round;
+        for (const { link, ended } of group) {
+          const snapshot = this.readings.get(link);
+          if (!ended && (!snapshot || snapshot.ended || !snapshot.closed)) slow = false;
+          if (snapshot) snapshot.ended = ended;
+          last = Math.min(last, snapshot?.epoch === auth.epoch ? snapshot.round : 0);
+        }
+        if (slow && last && round - last < slowInterval) continue;
+        jobs.push({ slow, last, run: async () => {
+          const previous = this.readings.get(first.link)?.reading ?? undefined;
+          const reading = await repo.read(auth, number, previous, async () => (await targets(first.link)).length > 0).catch(() => null);
+          for (const { link, ended } of group) {
+            if (reading && repo.epoch === auth.epoch) {
+              const saved = await withScope(pool, { ...scope, access: 'write' }, (tx) =>
+                tx.query<{ ok: boolean }>('select mandu.observe_github_pull($1,$2,$3,$4,$5) as ok',
+                  [...params, link, reading.pr.value.head])).catch(() => null);
+              if (saved?.rows[0]?.ok) {
+                this.remember(link, reading, ended, round);
+                continue;
+              }
+            }
+            // 일시 실패해도 느린 확인 주기는 유지하고 이전 판정만 지운다.
+            this.readings.set(link, { reading: null, ended, round, epoch: auth.epoch,
+              closed: this.readings.get(link)?.closed ?? false });
+          }
+        } });
+      }
+    });
     for (const link of obsolete) this.readings.delete(link);
+
+    // 다른 설치의 인증 지연이 PR 조회 시간을 모두 소진하지 않게 한다.
+    // 요청 3개가 각각 5초 걸릴 수 있으므로 새 조회는 처음 40초에만 시작한다.
+    const deadline = Date.now() + 40_000;
+    jobs.sort((a, b) => Number(a.slow) - Number(b.slow) || a.last - b.last);
+    await parallel(jobs, async (job) => {
+      if (Date.now() < deadline) await job.run();
+    });
   }
 }

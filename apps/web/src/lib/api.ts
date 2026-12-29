@@ -583,13 +583,13 @@ const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
 export interface Pulls {
   editable: boolean;
-  items: Array<{ number: number; checkedAt: string; current: null | {
+  items: Array<{ number: number; url: string | null; checkedAt: string; current: null | {
     title: string; state: 'open' | 'draft' | 'closed' | 'merged'; checks: 'success' | 'failure' | 'pending' | 'none'; head: string;
   } }>;
 }
 
 export const api = {
-  github: (id: string) => request<{ connected: boolean; available: boolean }>(`${project(id)}/github`),
+  github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
   pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
   setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),

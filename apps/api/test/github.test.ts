@@ -128,3 +128,18 @@ it('업무 변경으로 요청을 중단해도 같은 설치의 다른 결과가
   expect(send).toHaveBeenCalledTimes(1);
   expect(repo.epoch).toBe(0);
 });
+
+it('같은 설치에서 나중에 온 제한이 먼저 받은 대기 시간을 줄이지 않는다', async () => {
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '1800' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  const repo = new Repository(settings, approval, send);
+  const auth = { token: 'test', epoch: 0 };
+  await Promise.allSettled([repo.read(auth, 1), repo.read(auth, 2)]);
+  expect(send).toHaveBeenCalledTimes(2);
+  now += 1799_000;
+  await expect(repo.authorize()).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
+});

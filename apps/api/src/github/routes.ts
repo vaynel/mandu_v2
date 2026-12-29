@@ -19,25 +19,28 @@ const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 export const pullsSchema = nullable(strict({
   editable: bool,
   items: { type: 'array', maxItems: 10, items: strict({
-    number, checkedAt: text,
+    number, url: nullable(text), checkedAt: text,
     current: nullable(strict({ title: text, head: text, state: { enum: ['open', 'draft', 'closed', 'merged'] },
       checks: { enum: ['none', 'pending', 'failure', 'success'] } })),
   }) },
 }));
 
 async function settings(tx: Transaction, project: string) {
-  return (await tx.query<{ info: { connected: boolean; version: number } }>('select mandu.github_settings($1) as info', [project])).rows[0]!.info;
+  return (await tx.query<{ info: { connected: boolean; fingerprint: string | null; version: number } }>('select mandu.github_settings($1) as info', [project])).rows[0]!.info;
 }
 
 export function registerGithubRoutes(app: FastifyInstance, { pool, config, github }: { pool: Pool; config: Config; github?: Github }) {
   const path = '/api/v1/projects/:project/github';
   app.get<{ Params: { project: string } }>(path, {
-    schema: { params: projectParams, querystring: noQuery, response: { 200: strict({ available: bool, connected: bool }) } },
+    schema: { params: projectParams, querystring: noQuery, response: { 200: strict({ available: bool, connected: bool, name: nullable(text) }) } },
   }, async (request) => {
     const user = await requireUser(pool, config, request);
     const { project } = request.params;
     const info = await withScope(pool, { userId: user.id }, (tx) => settings(tx, project));
-    return { available: !!github?.approved(project, user.publicId), connected: info.connected };
+    const repo = github?.approved(project, user.publicId);
+    const approved = repo && repo.approval.ownerId === user.id && (!info.connected || info.fingerprint === repo.proof);
+    const name = approved && (info.connected ? repo.verified : repo.canPreview) ? repo.approval.name : null;
+    return { available: name !== null, connected: info.connected, name };
   });
 
   app.post<{ Params: { project: string }; Body: WriteBody<{ connect: boolean }> }>(path, {

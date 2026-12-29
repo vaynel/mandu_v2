@@ -8,6 +8,7 @@ import { Input } from '../ui/Input.js';
 import { Note } from '../ui/Note.js';
 import { Panel } from '../ui/Panel.js';
 import { Row, Rows } from '../ui/Rows.js';
+import { TextLink } from '../ui/TextLink.js';
 import { Tag } from '../ui/Tag.js';
 
 export function PullRequests({ task, busy, change }: {
@@ -37,8 +38,13 @@ export function PullRequests({ task, busy, change }: {
     <Panel id="pulls-title" title={t('github.title')} flush={items.length > 0} footer={items.length ? form : null}>
       {!items.length ? form : (
         <Rows>
-          {items.map(({ number: pr, checkedAt, current }) => (
-            <Row key={pr} wrap title={<>#{pr} <bdi>{current?.title ?? t('github.unverified')}</bdi></>} sub={
+          {items.map(({ number: pr, url, checkedAt, current }) => (
+            <Row key={pr} wrap title={<>
+              {url ? <TextLink href={url} target="_blank" rel="noopener noreferrer">
+                #{pr}{current && <> <bdi>{current.title}</bdi></>}<span className="sr-only"> {t('github.newTab')}</span>
+              </TextLink> : <>#{pr}</>}
+              {!current && <> {t('github.unverified')}</>}
+            </>} sub={
               <span className="flex flex-wrap items-center gap-2">
                 {current ? <>
                   <Tag>{t(`github.${current.state}`)}</Tag>

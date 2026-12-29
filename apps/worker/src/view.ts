@@ -107,6 +107,7 @@ const detail = z.object({
   pulls: z.object({
     editable: z.boolean(),
     items: z.array(z.object({
+      url: z.string().regex(/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9][0-9]*$/).nullish(),
       number: z.number().int().positive(), checkedAt: z.iso.datetime({ offset: true }),
       current: z.object({ title: z.string(), head: z.string().regex(/^[a-f0-9]{40}$/),
         state: z.enum(['open', 'draft', 'closed', 'merged']), checks: z.enum(['none', 'pending', 'failure', 'success']) }).nullable(),
@@ -768,12 +769,12 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
   if (task.pulls && !focused) {
-    data.pulls = task.pulls.items.map(({ number, checkedAt, current }) => ({
-      number, checked_at: checkedAt, current: current && { ...current, title: quote(current.title) },
+    data.pulls = task.pulls.items.map(({ number, url, checkedAt, current }) => ({
+      number, url: url ?? null, checked_at: checkedAt, current: current && { ...current, title: quote(current.title) },
     }));
-    for (const { number, checkedAt, current } of task.pulls.items) {
+    for (const { number, url, checkedAt, current } of task.pulls.items) {
       const summary = current ? [fence.wrap(quote(current.title)), current.state, current.head, '검사 ' + current.checks].join(' | ') : '확인하지 못함';
-      lines.push('GitHub PR #' + number + ' | ' + summary + ' | 마지막 확인 ' + checkedAt);
+      lines.push('GitHub PR #' + number + (url ? ' ' + url : '') + ' | ' + summary + ' | 마지막 확인 ' + checkedAt);
     }
   }
   if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason, reasonLimit))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);

@@ -24,7 +24,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
   const project = await addProject(db, '만두 개발', owner.id, { [member.id]: 'member', [admin.id]: 'admin', [ai.id]: 'member' });
   const approval = { project: project.publicId, owner: owner.publicId, ownerId: mode === 'wrong' ? other.id : owner.id,
     name: 'example/private', installation: 123, repository: 456 };
-  const state = { repo: 456, base: 456, head: '6ac45d21'.repeat(5), merged: false, fail: false, revoked: false,
+  const state = { repo: 456, base: 456, head: '6ac45d21'.repeat(5), merged: false, fail: false, revoked: false, unavailable: false,
     afterRead: async () => {}, title: '알림을 읽으면 읽지 않은 개수 갱신', unchanged: false };
   const calls: string[] = [];
   const github = new Github({ key, appId: 10, approvals: [approval] }, async (url, init) => {
@@ -45,7 +45,8 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     const ok = (value: object) => Response.json(value, { headers: { etag: '"v1"' } });
     if (path.pathname.startsWith(repo + '/pulls/')) {
       await state.afterRead();
-      return ok({ number: Number(path.pathname.split('/').at(-1)), title: state.title, state: state.merged ? 'closed' : 'open', merged: state.merged,
+      if (state.unavailable) return new Response(null, { status: 503 });
+      return ok({ html_url: 'https://invalid.test/pull/99', number: Number(path.pathname.split('/').at(-1)), title: state.title, state: state.merged ? 'closed' : 'open', merged: state.merged,
       head: { sha: state.head }, base: { repo: { id: state.base, full_name: approval.name } } });
     }
     if (path.pathname === repo + '/commits/' + state.head + '/check-runs') return ok({ total_count: 1,
@@ -85,6 +86,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     expect(response.statusCode, response.body).toBe(status);
     expect(response.json()).toMatchObject({ code });
     expect(response.body).not.toContain(state.title);
+    expect(response.body).not.toContain(approval.name);
     expect(await saved()).toEqual(before);
   };
   const close = async () => {
@@ -95,6 +97,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     refresh: () => github.poll(pool) };
 }
 
+const url = 'https://github.com/example/private/pull/42';
 const link = { number: 42, link: true };
 const unlink = { ...link, link: false };
 
@@ -103,6 +106,9 @@ test('사람 소유자만 저장소를 연결하고 해제하며 보관 중에�
   try {
     for (const connect of [true, false]) {
       const version = connect ? 1 : 2;
+      expect((await t.call(t.owner, t.settings)).json()).toEqual({ available: true, name: 'example/private', connected: !connect });
+      for (const person of [t.other, t.member, t.admin]) await t.refused(person, t.settings, undefined, 403, 'forbidden');
+      await t.refused(t.ai, t.settings, undefined, 403, 'forbidden');
       for (const person of [null, t.other, t.member, t.admin, t.ai]) {
         const status = person === null ? 401 : person === t.ai ? 400 : 403;
         await t.refused(person, t.settings, { connect }, status, status === 401 ? 'unauthenticated' : status === 400 ? 'invalid_request' : 'forbidden', version);
@@ -126,6 +132,7 @@ for (const mode of ['wrong', 'disabled'] as const) {
   test(mode === 'wrong' ? '사전 승인 대상과 다른 소유자는 설치된 저장소도 연결하지 못한다' : '설정이 없어도 업무를 만들고 조회할 수 있고 GitHub 요청은 없다', async () => {
     const t = await team(mode);
     try {
+      expect((await t.call(t.owner, t.settings)).json()).toEqual({ available: false, name: null, connected: false });
       await t.refused(t.owner, t.settings, { connect: true }, 403, 'forbidden');
       expect((await t.call(t.ai, t.worker)).json().task.id).toBe(t.task);
       expect((await t.call(t.owner, t.pulls)).json().pulls).toBeNull();
@@ -170,7 +177,7 @@ test('같은 PR은 한 건이고 최신 커밋, 검사 실패와 병합을 갱�
     expect((await t.saved()).links).toHaveLength(1);
     const read = async () => (await t.call(t.member, t.pulls)).json().pulls.items[0];
     const initial = await read();
-    expect(initial).toMatchObject({ number: 42, checkedAt: expect.any(String), current: { title: t.state.title, state: 'open', head: t.state.head, checks: 'success' } });
+    expect(initial).toMatchObject({ number: 42, url, checkedAt: expect.any(String), current: { title: t.state.title, state: 'open', head: t.state.head, checks: 'success' } });
     expect((await t.call(t.ai, t.worker)).json().task.pulls.items[0]).toEqual(initial);
     await t.refused(t.other, t.pulls, undefined, 403, 'forbidden');
     t.state.unchanged = true;
@@ -190,7 +197,8 @@ test('같은 PR은 한 건이고 최신 커밋, 검사 실패와 병합을 갱�
     const last = (await read()).checkedAt;
     t.state.revoked = true;
     await t.refresh();
-    expect(await read()).toEqual({ number: 42, current: null, checkedAt: last });
+    expect(await read()).toEqual({ number: 42, url: null, current: null, checkedAt: last });
+    expect((await t.call(t.owner, t.settings)).json().name).toBeNull();
     expect((await t.call(t.ai, t.worker)).json().task.pulls.items[0].current).toBeNull();
     await removeMember(t.db, t.project.id, t.member.id);
     await t.refused(t.member, t.pulls, undefined, 403, 'forbidden');
@@ -212,8 +220,11 @@ test('컴퓨터와 휴대전화의 작업 결과에서 PR을 연결하고 외부
     await page.context().addCookies([{ name: SESSION_COOKIE, value: t.owner.sessionToken, url: t.origin }]);
     await page.setViewportSize({ width: 1366, height: 950 });
     await page.goto(t.origin + '/projects/' + t.project.publicId + '/settings');
+    await expect(page.getByText('example/private')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('settings.png') });
     await page.getByRole('button', { name: '저장소 연결', exact: true }).click();
     await expect(page.getByText('저장소 연결됨')).toBeVisible();
+    await expect(page.getByText('example/private')).toBeVisible();
     const task = t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task;
     await page.goto(task);
     await page.getByRole('tab', { name: '작업 결과' }).click();
@@ -223,6 +234,22 @@ test('컴퓨터와 휴대전화의 작업 결과에서 PR을 연결하고 외부
     await page.reload();
     await page.getByRole('tab', { name: '작업 결과' }).click();
     await expect(page.getByText(t.state.title)).toBeVisible();
+    const jump = page.getByRole('link', { name: /#42/ });
+    await expect(jump).toHaveAttribute('href', url);
+    await expect(jump).toHaveAttribute('target', '_blank');
+    await expect(jump).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(jump).toContainText(t.state.title);
+    await page.context().route('**/*', (route) => {
+      const target = route.request().url();
+      if (target === url) return route.fulfill({ contentType: 'text/html', body: '<title>Mock PR</title>' });
+      return target.startsWith(t.origin + '/') ? route.continue() : route.abort();
+    });
+    const popup = page.waitForEvent('popup');
+    await jump.click();
+    const tab = await popup;
+    await expect(tab).toHaveTitle('Mock PR');
+    expect(await tab.evaluate('[window.opener, document.referrer]')).toEqual([null, '']);
+    await tab.close();
     for (const [name, width, height] of [['desktop', 1366, 950], ['mobile', 390, 844]] as const) {
       await page.setViewportSize({ width, height });
       await expect(page.getByText('검사 통과')).toBeVisible();
@@ -238,7 +265,7 @@ test('컴퓨터와 휴대전화의 작업 결과에서 PR을 연결하고 외부
     await page.getByRole('tab', { name: '작업 결과' }).click();
     await expect(page.getByText(t.state.title)).toBeVisible();
     await expect(page.locator('img[src=x]')).toHaveCount(0);
-    t.state.revoked = true;
+    t.state.unavailable = true;
     await t.refresh();
     await page.reload();
     await page.getByRole('tab', { name: '작업 결과' }).click();
@@ -246,6 +273,15 @@ test('컴퓨터와 휴대전화의 작업 결과에서 PR을 연결하고 외부
     await expect(page.getByText(t.state.title)).toHaveCount(0);
     await expect(page.getByText('검사 통과')).toHaveCount(0);
     await expect(page.getByText(/마지막 확인/)).toBeVisible();
+    await expect(jump).toHaveAttribute('href', url);
+    await expect(jump).toHaveText(/#42/);
+    expect((await t.call(t.ai, t.worker)).json().task.pulls.items[0]).toMatchObject({ current: null, url });
+    t.state.revoked = true;
+    await t.refresh();
+    await page.reload();
+    await page.getByRole('tab', { name: '작업 결과' }).click();
+    await expect(page.getByText(/PR을 확인하지 못했습니다/)).toBeVisible();
+    await expect(jump).toHaveCount(0);
     await page.getByRole('button', { name: '연결 해제 #42' }).click();
     await expect(page.getByText(/PR을 확인하지 못했습니다/)).toHaveCount(0);
     await page.evaluate(() => localStorage.setItem('mandu-lang', 'en'));
@@ -275,11 +311,11 @@ test('상태를 읽는 도중에 저장소를 끊으면 다음 요청을 보내�
     await t.call(t.owner, t.pulls, link);
     await t.call(t.owner, t.pulls, { ...link, number: 43 }, 2);
     let stopped = 0;
-    t.state.afterRead = async () => {
-      if (stopped) return;
+    let disconnect: Promise<void> | undefined;
+    t.state.afterRead = () => disconnect ??= (async () => {
       await t.call(t.owner, t.settings, { connect: false }, 2);
       stopped = t.calls.length;
-    };
+    })();
     await t.refresh();
     expect(stopped).toBeGreaterThan(0);
     expect(t.calls.slice(stopped)).toEqual([]);
@@ -330,5 +366,76 @@ test('PR을 읽는 동안 소유권이 바뀌면 이전 승인으로 검사를 �
     expect(response.statusCode).toBe(400);
     expect(response.json().code).toBe('invalid_request');
     expect(await t.saved()).toMatchObject({ links: null, version: '1' });
+  } finally { await t.close(); }
+});
+
+test('승인과 기존 연결이 일치하지 않으면 설정이나 업무, AI 조회에 이름과 주소를 보내지 않는다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    await t.call(t.owner, t.pulls, link);
+    await t.db.query("update mandu.github_connections set fingerprint=repeat('0',64) where project_id=$1", [t.project.id]);
+    expect((await t.call(t.owner, t.settings)).json()).toEqual({ available: false, connected: true, name: null });
+    for (const result of [await t.call(t.member, t.pulls), await t.call(t.ai, t.worker)]) {
+      expect(result.body).not.toContain('example/private');
+      expect(result.body).not.toContain(t.state.title);
+      const data = result.json();
+      expect((data.task ?? data).pulls.items[0]).toMatchObject({ number: 42, current: null, url: null });
+    }
+    await t.refused(t.owner, t.pulls, unlink, 403, 'forbidden', 2);
+  } finally { await t.close(); }
+});
+
+test('끝난 업무는 정기 조회를 줄이고 다시 연 업무와 새로 연결한 PR은 바로 확인한다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    await t.call(t.owner, t.pulls, link);
+    await t.db.query("update mandu.tasks set status='done', closed_at=now() where public_id=$1", [t.task]);
+    const count = () => t.calls.filter((path) => path.endsWith('/pulls/42')).length;
+    await t.refresh();
+    expect(count()).toBe(1);
+    await t.db.query("update mandu.tasks set status='todo', closed_at=null where public_id=$1", [t.task]);
+    await t.refresh();
+    expect(count()).toBe(2);
+    await t.call(t.owner, t.pulls, unlink, 2);
+    await t.call(t.owner, t.pulls, link, 3);
+    expect(count()).toBe(3);
+  } finally { await t.close(); }
+});
+
+test('연결한 PR이 없어도 접근 회수를 감지하고 다시 확인할 때까지 설정 이름을 감춘다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    t.state.revoked = true;
+    await t.refresh();
+    expect((await t.call(t.owner, t.settings)).json().name).toBeNull();
+    t.state.revoked = false;
+    await t.refresh();
+    expect((await t.call(t.owner, t.settings)).json().name).toBe('example/private');
+  } finally { await t.close(); }
+});
+
+test('PR의 대상 저장소가 달라지면 기존 연결의 주소와 설정 이름도 감춘다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    await t.call(t.owner, t.pulls, link);
+    t.state.base++;
+    await t.refresh();
+    expect((await t.call(t.owner, t.settings)).json().name).toBeNull();
+    expect((await t.call(t.member, t.pulls)).json().pulls.items[0]).toMatchObject({ current: null, url: null });
+  } finally { await t.close(); }
+});
+
+test('접근이 회수된 저장소를 해제해도 설정에 이름이 다시 나타나지 않는다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    t.state.revoked = true;
+    await t.refresh();
+    expect((await t.call(t.owner, t.settings, { connect: false }, 2)).statusCode).toBe(200);
+    expect((await t.call(t.owner, t.settings)).json().name).toBeNull();
   } finally { await t.close(); }
 });

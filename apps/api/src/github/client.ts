@@ -123,10 +123,9 @@ interface Pull {
   state: 'open' | 'draft' | 'closed' | 'merged';
   head: string;
 }
-function pull(data: Record<string, unknown>, number: number, approval: Approval): Pull {
-  const repo = object(object(data.base).repo);
+function pull(data: Record<string, unknown>, number: number): Pull {
   const head = object(data.head).sha;
-  check(repo.id === approval.repository && repo.full_name === approval.name && data.number === number);
+  check(data.number === number);
   check(typeof head === 'string' && /^[0-9a-f]{40}$/.test(head));
   check(typeof data.title === 'string' && data.title.length <= 1024 && typeof data.merged === 'boolean');
   check(data.state === 'open' || data.state === 'closed');
@@ -146,8 +145,22 @@ export interface Reading {
 // 한 프로젝트의 승인 범위. 인증용 토큰 발급만 POST이고 저장소 요청은 GET뿐이다.
 export class Repository {
   readonly proof: string;
-  // 같은 설치를 쓰는 프로젝트의 요청 제한과 인증 실패를 함께 적용한다.
-  get epoch() { return this.budget.epoch; }
+  // 설치 전체의 권한 회수와 특정 저장소의 확인 실패를 구분한다.
+  private localEpoch = 0;
+  // undefined는 서버 시작 후 아직 확인 전, null은 해당 저장소의 승인 불일치다.
+  private verifiedInstallation: number | null | undefined;
+  get epoch() { return this.budget.epoch + this.localEpoch; }
+  get verified() { return this.verifiedInstallation === this.budget.epoch; }
+
+  get canPreview() { return this.verified || (this.verifiedInstallation === undefined && this.budget.epoch === 0); }
+
+  private checkIdentity(data: Record<string, unknown>) {
+    if (data.id !== this.approval.repository || data.full_name !== this.approval.name) {
+      this.verifiedInstallation = null;
+      this.localEpoch++;
+      throw new Error('GitHub repository mismatch');
+    }
+  }
 
   constructor(private settings: Settings, readonly approval: Approval, private send: typeof fetch = fetch,
     private budget = { retryAt: 0, failures: 0, epoch: 0 }) {
@@ -167,17 +180,30 @@ export class Repository {
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : { method: 'GET' }),
     });
     try {
-      if (response.status === 401 || response.status === 403) this.budget.epoch++;
+      const limited = response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0';
+      const approval = !!body || path === '/repos/' + this.approval.name;
+      if (response.status === 401 || (response.status === 403 && !limited) || (body && response.status === 404)) {
+        this.budget.epoch++;
+      } else if (approval && [404, 422].includes(response.status)) {
+        this.verifiedInstallation = null;
+      }
       if (response.status === 429 || response.status === 403) {
         const seconds = Number(response.headers.get('retry-after'));
         const reset = Number(response.headers.get('x-ratelimit-reset'));
-        this.budget.retryAt = Date.now() + Math.min(3600, 120 * 2 ** this.budget.failures++) * 1000;
+        const wait = Math.min(3600, 120 * 2 ** this.budget.failures++);
+        this.budget.retryAt = Math.max(this.budget.retryAt, Date.now() + wait * 1000);
         if (positive(seconds)) this.budget.retryAt = Math.max(this.budget.retryAt, Date.now() + seconds * 1000);
         if (positive(reset)) this.budget.retryAt = Math.max(this.budget.retryAt, reset * 1000);
       }
       if (response.status === 304 && cached?.tag) return cached;
       check(response.status === (body ? 201 : 200));
-      return { tag: response.headers.get('etag'), value: parse(await bounded(response)) };
+      const data = await bounded(response);
+      try {
+        return { tag: response.headers.get('etag'), value: parse(data) };
+      } catch (error) {
+        if (approval) this.verifiedInstallation = null;
+        throw error;
+      }
     } finally {
       await response.body?.cancel().catch(() => {});
     }
@@ -185,8 +211,9 @@ export class Repository {
 
   async authorize(valid?: () => Promise<boolean>) {
     // 만두의 편집 권한이나 버전이 바뀌어 중단된 요청은 다른 프로젝트에 영향을 주지 않는다.
+    const epoch = this.epoch;
     const failed = (): never => {
-      this.budget.epoch++;
+      if (this.epoch === epoch) this.localEpoch++;
       throw new Error('GitHub authorization failed');
     };
     if (valid) check(await valid());
@@ -199,8 +226,11 @@ export class Repository {
       return data.token;
     }, undefined, { repository_ids: [repository], permissions }).catch(failed);
     if (valid) check(await valid());
-    await this.request('/repos/' + name, token, (data) => check(data.id === repository && data.full_name === name)).catch(failed);
-    return { token, epoch: this.epoch };
+    check(this.epoch === epoch);
+    await this.request('/repos/' + name, token, (data) => this.checkIdentity(data)).catch(failed);
+    check(this.epoch === epoch);
+    this.verifiedInstallation = this.budget.epoch;
+    return { token, epoch };
   }
 
   async read(auth: { token: string; epoch: number }, number: number, previous?: Reading, valid?: () => Promise<boolean>): Promise<Reading> {
@@ -210,7 +240,10 @@ export class Repository {
     await verify();
     check(positive(number) && number <= 2147483647);
     const path = '/repos/' + this.approval.name;
-    const pr = await this.request(path + '/pulls/' + number, token, (data) => pull(data, number, this.approval), previous?.pr);
+    const pr = await this.request(path + '/pulls/' + number, token, (data) => {
+      this.checkIdentity(object(object(data.base).repo));
+      return pull(data, number);
+    }, previous?.pr);
     const head = pr.value.head;
     const same = previous?.pr.value.head === head ? previous : undefined;
     const commit = path + '/commits/' + head;
@@ -218,8 +251,8 @@ export class Repository {
     const checks = await this.request(commit + '/check-runs?filter=latest&per_page=100', token, (data) => runs(data, head), same?.checks);
     await verify();
     const state = await this.request(commit + '/status?per_page=1', token, (data) => statuses(data, head), same?.statuses);
-    this.budget.failures = 0;
     check(this.epoch === epoch);
+    if (Date.now() >= this.budget.retryAt) this.budget.failures = 0;
     return { epoch, pr, checks, statuses: state, result: combine(checks.value, state.value), at: Date.now() };
   }
 }
