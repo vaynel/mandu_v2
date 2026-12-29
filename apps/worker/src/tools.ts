@@ -517,7 +517,7 @@ export function createServer(client: ManduClient): McpServer {
       ref.split('/').every((part) => /^[A-Za-z0-9_]/.test(part) && !/\.lock$|\.$/i.test(part)));
   server.registerTool('mandu_create_pr', {
     title: 'PR 만들기와 다시 확인',
-    description: '내 업무의 작업 단계에서 연결된 저장소에 이미 올라간 브랜치로 PR을 만듭니다. 제목과 본문은 GitHub에 그대로 공개될 수 있습니다. @는 ＠로 바꾸고 업무 주소와 AI 표시를 덧붙입니다. 응답이 없으면 mandu_get_context에서 요청을 확인하고 check_only로 열린 PR만 찾으세요.',
+    description: '내 업무의 작업 단계에서 연결된 저장소에 이미 올라간 브랜치로 PR을 만듭니다. 제목과 본문은 GitHub에 그대로 공개될 수 있습니다. @는 ＠로 바꾸고 업무 주소와 AI 표시를 덧붙입니다. 응답이 없으면 mandu_get_context에서 요청을 확인하고 check_only로 기존 PR만 찾으세요.',
     inputSchema: z.strictObject({
       task_id: id('업무 id'), version, project_version: z.number().int().positive().describe('mandu_get_context에서 대상 저장소와 함께 읽은 프로젝트 버전'),
       head: branch.describe('원본 브랜치'), base: branch.describe('저장소의 기본 브랜치'),
@@ -529,10 +529,22 @@ export function createServer(client: ManduClient): McpServer {
       throw new LocalError('서로 다른 원본과 대상 브랜치, 제목과 본문을 적으세요. 다시 확인할 때는 제목과 본문을 빼세요.');
     }
     const params = check_only ? { projectVersion, head, base, checkOnly: true } : { projectVersion, head, base, title, body };
-    const saved = z.object({ version: z.number().int(), state: z.enum(['linked','unknown']), number: z.number().int().positive().nullable() })
+    const reasons = {
+      invalid: '원본 브랜치 이름과 저장소에 올렸는지 확인하세요.',
+      noChanges: '두 브랜치에 차이가 없습니다. 변경을 올린 뒤 다시 요청하세요.',
+      permission: 'PR 만들기 권한이 없습니다. 저장소 관리자에게 문의하세요.',
+      missing: '저장소를 찾을 수 없습니다. 연결과 접근 권한을 확인하세요.',
+      duplicate: '이미 열린 PR이 있습니다. 저장소에서 번호를 확인하세요.',
+      rate: 'GitHub 요청이 너무 많습니다. 잠시 후 다시 요청하세요.',
+    };
+    const saved = z.object({ version: z.number().int(), state: z.enum(['linked','unknown','rejected']),
+      reason: z.enum(['invalid','noChanges','permission','missing','duplicate','rate']).optional(), number: z.number().int().positive().nullable() })
       .parse(await client.write('POST', '/worker/v1/tasks/' + task_id + '/pulls/create', version, params, signal));
+    if (saved.state === 'rejected' && saved.reason) {
+      return result({ data: { task_id, ...saved }, text: 'GitHub가 PR 만들기를 거절했습니다. ' + reasons[saved.reason] + ' 업무 버전 ' + saved.version });
+    }
     return result({ data: { task_id, ...saved }, text: (saved.state === 'linked' ? 'PR #' + saved.number + ' 연결됨'
-      : '확인이 필요합니다. check_only로 열린 PR만 다시 확인하세요.') + ' 업무 버전 ' + saved.version });
+      : '확인이 필요합니다. check_only로 기존 PR만 다시 확인하세요.') + ' 업무 버전 ' + saved.version });
   }));
 
   for (const link of [true, false]) {

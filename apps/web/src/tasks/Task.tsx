@@ -314,6 +314,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   // 결정 사항과 AI의 작업 상태는 읽는 글보다 먼저 둔다. 답을 기다리거나 확인할 것이 있으면 내용을 읽기 전에 보인다.
   const decisionPanels = (
     <>
+      {task.pullPending && active !== 'result' && <Note tone="turn">{t('github.unconfirmed')}</Note>}
       <TaskDecisions decisions={task.decisions} total={task.decisionTotal} />
       {work === null ? null : <AgentWorkNow work={work} open={open} />}
       <AgentDecisions items={task.agentDecisions} />

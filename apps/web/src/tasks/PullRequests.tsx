@@ -1,4 +1,5 @@
 import { InspectionPanel } from './Inspections.js';
+import { useConfirm } from '../feedback.js';
 import { useState } from 'react';
 import { api, type PullInput, type TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
@@ -14,11 +15,15 @@ import { Row, Rows } from '../ui/Rows.js';
 import { TextLink } from '../ui/TextLink.js';
 import { Tag } from '../ui/Tag.js';
 
+type RefusedDraft = Extract<PullInput, { title: string }> & { message: string };
+
 export function PullRequests({ task, busy, change, send }: {
   send(run: () => Promise<unknown>, done: string | (() => string)): Promise<boolean>;
   task: TaskDetail; busy: boolean; change(number: number, link: boolean): Promise<boolean>;
 }) {
   const { t, dateTime } = useI18n();
+  const { ask, dialog } = useConfirm();
+  const [refused, setRefused] = useState<RefusedDraft | null>(null);
   const [number, setNumber] = useState('');
   const { result, reload } = useLoad(() => api.pulls(task.id), task.id + ':' + task.version);
   useRevisit(() => void reload(), result.state === 'ready' && result.data === null ? undefined : 30_000);
@@ -45,18 +50,34 @@ export function PullRequests({ task, busy, change, send }: {
     const ok = await send(async () => {
       const result = await api.createPull(task, input);
       if (result.state === 'linked') message = t('github.added');
+      if (result.state === 'dismissed') message = t('github.dismissed');
+      if ('title' in input) {
+        if (result.state === 'rejected' && result.reason) {
+          message = t(`github.rejected.${result.reason}`);
+          setRefused({ ...input, message });
+        } else setRefused(null);
+      }
     }, () => message);
     await reload();
     return ok;
   }
 
+  const retry = refused && creation?.allowed && creation.projectVersion === refused.projectVersion && creation.base === refused.base ? refused : null;
   const form = creation && (creation.allowed || creation.requests.length) ? (
     <div className="flex flex-col gap-3">
-      {creation.requests.map(({ head, base, at, by, number: pr }) => (
+      {retry && <Note tone="turn">{retry.message}</Note>}
+      {creation.requests.map(({ head, base, at, by, number: pr, canDismiss }) => (
         <Note key={head + ':' + base} live action={editable ? (
-          <Button size="sm" disabled={busy} onClick={() => void requestPull({
-            projectVersion: creation.projectVersion, head, base, checkOnly: true,
-          })}>{t('github.check')}</Button>
+          <div className="flex flex-col gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void requestPull({
+              projectVersion: creation.projectVersion, head, base, checkOnly: true,
+            })}>{t('github.check')}</Button>
+          {canDismiss && <Button size="sm" variant="quiet" disabled={busy} onClick={async () => {
+            if (await ask({ title: t('github.dismissTitle'), body: t('github.dismissBody'), action: t('github.dismiss') })) {
+              await requestPull({ projectVersion: creation.projectVersion, head, base, dismiss: true });
+            }
+          }}>{t('github.dismiss')}</Button>}
+          </div>
         ) : null}>
           <span className="wrap-anywhere">{head} → {base}{pr && ' #' + pr}{'\n'}{by.displayName}, {dateTime(at)}{'\n'}</span>
           {t('github.unknown')}
@@ -67,7 +88,7 @@ export function PullRequests({ task, busy, change, send }: {
   ) : linkForm;
   const action = creation?.allowed && items.length + creation.requests.length < 10
     ? <CreatePull key={task.id + ':' + creation.projectVersion + ':' + creation.base} repository={creation.repository}
-        base={creation.base} busy={busy} submit={(input) => requestPull({ ...input, projectVersion: creation.projectVersion })} /> : null;
+        base={creation.base} retry={retry} busy={busy} submit={(input) => requestPull({ ...input, projectVersion: creation.projectVersion })} /> : null;
   return (
     <>
     <Panel id="pulls-title" action={action} title={t('github.title')} flush={items.length > 0} footer={items.length ? form : null}>
@@ -97,18 +118,20 @@ export function PullRequests({ task, busy, change, send }: {
       )}
     </Panel>
     {inspection}
+    {dialog}
     </>
   );
 }
 
-function CreatePull({ repository, base, busy, submit }: {
+function CreatePull({ repository, base, retry, busy, submit }: {
+  retry: RefusedDraft | null;
   repository: string; base: string; busy: boolean; submit(input: { head: string; base: string; title: string; body: string }): Promise<boolean>;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [head, setHead] = useState('');
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const [head, setHead] = useState(retry?.head ?? '');
+  const [title, setTitle] = useState(retry?.title ?? '');
+  const [body, setBody] = useState(retry?.body ?? '');
   const invalid = head !== '' && (head === base || !/^[A-Za-z0-9_./-]+$/.test(head) || head.includes('..'));
   return <>
     <Button size="sm" disabled={busy} onClick={() => setOpen(true)}>{t('github.create')}</Button>

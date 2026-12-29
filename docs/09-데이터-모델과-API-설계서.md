@@ -150,7 +150,7 @@
 | GET, POST /api/v1/projects/{project}/github | 사람 소유자가 연결 가능 여부를 확인하고 프로젝트 버전과 `connect`로 연결 또는 해제 | 조회 시 가능 여부, 연결 여부와 승인된 저장소 이름, 변경 시 버전 |
 | GET /api/v1/tasks/{task}/inspections, /worker/v1/tasks/{task}/inspections | 구성원이 `offset`건을 건너뛰고 최신순으로 5건까지 조회 | 지금의 조건과 버전, 기록과 통과 권한, 검수 당시 조건, 결과와 무효 사유 |
 | POST /api/v1/projects/{project}/github/creation | 승인받은 사람 소유자가 프로젝트 버전과 `enabled`로 PR 만들기를 켜거나 끔 | 프로젝트 버전 |
-| POST /api/v1/tasks/{task}/pulls/create, /worker/v1/tasks/{task}/pulls/create | 업무 버전, `projectVersion`, `head`, `base`와 함께 `title`, `body` 또는 `checkOnly: true` 전달 | [PR 만들기와 재확인](#4214-pr-만들기와-재확인) 결과 `linked` 또는 `unknown`, 업무 버전과 PR 번호 또는 `null` |
+| POST /api/v1/tasks/{task}/pulls/create, /worker/v1/tasks/{task}/pulls/create | 업무 버전, `projectVersion`, `head`, `base`와 함께 생성 시 `title`과 `body`, 조회 시 `checkOnly: true`, 웹에서만 정리 시 `dismiss: true` 전달 | [PR 만들기와 재확인](#4214-pr-만들기와-재확인) 결과 `linked`, `rejected`, `unknown`, `dismissed` 중 하나, 거절 시 고정 사유 `reason`, 업무 버전과 PR 번호 또는 `null` |
 | GET /api/v1/tasks/{task}/pulls | 프로젝트 구성원이 업무의 PR 조회. 워커는 업무 조회 응답에 포함 | `pulls`의 편집 가능 여부, PR 번호, 이동 주소, 커밋 확인 시각과 현재 결과 |
 | POST /api/v1/tasks/{task}/pulls, /worker/v1/tasks/{task}/pulls | 업무 버전, PR 번호 `number`와 연결 여부 `link`로 변경 | 업무 버전. 같은 연결을 반복하면 그대로 유지 |
 | GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
@@ -303,7 +303,7 @@
 5. API 설정 `MANDU_GITHUB_FILE`에 JSON 경로를 지정하고 서버를 다시 시작. 소유자가 [프로젝트 설정에서 연결](10-프로젝트와-업무-관리-기능-명세서.md#421-업무의-github-pr). 경로를 지정하지 않으면 기능만 꺼지고, 지정한 파일이 잘못되면 서버 시작을 거절
 6. PR 만들기가 필요하면 앱 관리자가 [Pull requests만 읽기와 쓰기로 변경](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request)하고 설치 관리자가 변경을 승인. 나머지 권한은 그대로 유지. 코드 쓰기 권한은 필요 없음
 7. 운영자가 허용할 프로젝트의 `approvals` 항목에만 `"createPulls": true`를 추가하고 API 재시작. 이 값이 없거나 거짓이면 기존 파일 그대로 조회만 가능
-8. 연결된 프로젝트의 사람 소유자가 설정의 일반 화면에서 **업무에서 PR 만들기 허용**을 선택. 처음 연결하거나 다시 연결하면 꺼져 있음. 체크를 풀면 새 요청을 중지하며 기존 PR 조회는 유지
+8. 연결된 프로젝트의 사람 소유자가 설정의 일반 화면에서 **업무에서 PR 만들기 허용**을 선택. 처음 연결하거나 다시 연결하면 꺼져 있음. 체크를 풀면 새 요청을 중지하며 기존 PR 조회와 미확정 요청의 재확인은 유지
 
 - 개발 서버에서 `infra/dev-host/dev-host.sh setup`은 설정 폴더에 `github.json`이 있을 때만 그 경로를 `api.env`의 `MANDU_GITHUB_FILE`에 기록. 설정 파일을 만들거나 내용을 출력하지 않음
 - 개인별 GitHub 권한은 실시간으로 대조하지 않음. 공유 승인을 철회하면 즉시 프로젝트 연결을 끊고 운영자가 승인 항목을 제거한 뒤 서버를 다시 시작. 설정을 남긴 채 재시작하면 미연결 상태의 소유자에게 사전 승인 이름이 다시 보임. 필요하면 GitHub에서 앱의 저장소 접근도 회수
@@ -336,7 +336,15 @@
 - GitHub에서 읽은 기본 브랜치만 대상으로 허용. 원본은 같은 저장소에 올려 둔 다른 브랜치로 한정. 이름은 200자 이내로 각 경로가 영문, 숫자나 밑줄로 시작하고 점과 하이픈도 허용. 빈 경로, 연속 점, 끝의 점이나 `.lock`, `refs/` 접두어는 거절. 검색 값은 주소 매개변수로 인코딩
 - 열린 PR이 없을 때만 저장소 하나의 PR 쓰기로 제한한 [설치 토큰](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)을 새로 발급해 한 번 사용. 전송 직전 계정, 기기, 책임자, 단계, 보류, 업무와 프로젝트 버전, 연결과 허용 상태를 재검사
 - 전송 전에 `pull_requests`에 요청 번호, 요청자, 시각, 저장소와 양쪽 브랜치를 기록. 응답 후 PR 번호와 확인 및 연결 시각을 구분해 보존. 권한이 바뀌면 업무 변경은 거절. 토큰, 본문과 GitHub 응답 원문은 기록하지 않음
-- 요청 번호가 겹치거나 같은 저장소와 원본에서 전송한 적이 있으면 다시 보내지 않음. 업무를 삭제해도 전송 기록은 유지. 응답 유실이나 서버 종료 후에는 같은 대상의 열린 PR만 다시 찾아 연결. 찾지 못하면 확인 필요 상태 유지. 새 PR에는 새 원본 이름을 사용
+- 같은 요청 번호로 다시 보내지 않음. 저장소와 원본별로 처리 중인 발송은 한 건만 허용. 업무를 삭제해도 전송 기록을 보존
+
+#### 4.2.15 PR 요청의 거절과 원본 재사용
+
+- 만들기 요청에 GitHub가 읽을 수 있는 422, 403, 404로 답하면 거절 사유만 기록하고 새 요청 번호로 같은 원본 허용. 422는 같은 브랜치 쌍으로 열린 PR을 다시 찾아 있으면 연결
+- [GitHub의 속도 제한 안내](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit)에 따라 제한을 알리는 403과 429는 거절로 처리. 서버가 지정한 시간과 설치별 대기 시간이 모두 지난 뒤에만 새 요청 가능. 본문을 읽지 못해도 제한 헤더와 상태에 따른 대기는 유지
+- 시간 초과, 연결 끊김, 5xx, 읽을 수 없는 응답과 서버 종료는 미확정으로 유지. 자동 재전송 금지. 재확인은 같은 저장소와 브랜치의 열린 PR 또는 확인된 번호를 조회. 번호가 없으면 요청 시각 이후 닫힌 후보가 한 건일 때만 연결
+- 이전 발송의 PR 번호, 양쪽 저장소와 브랜치를 조회해 닫힘이나 병합을 확인하면 같은 원본 사용 가능. 저장할 때 확인한 발송 기록만 교체하고 다른 업무의 미연결 안내는 유지
+- 미확정 요청의 [사람에 의한 정리](10-프로젝트와-업무-관리-기능-명세서.md#421-업무의-github-pr)는 같은 원본과 대상의 모든 상태를 `state=all`로 한 번에 조회. 빈 목록일 때만 잠금 안에서 사람, 수정 권한, 경과 시간, 연결과 버전을 다시 확인. 정리한 사람과 시각을 보존
 
 ### 4.3 호환성과 크기 제한
 

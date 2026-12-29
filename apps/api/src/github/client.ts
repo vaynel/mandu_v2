@@ -145,7 +145,32 @@ export interface Reading {
 }
 
 export interface Branches { head: string; base: string }
-export interface OpenPull { number: number; sha: string }
+export const refusals = ['invalid', 'noChanges', 'permission', 'missing', 'rate', 'duplicate'] as const;
+export type Refusal = typeof refusals[number];
+
+export class PullRefused extends Error {
+  constructor(readonly reason: Refusal) { super('GitHub refused pull creation'); }
+}
+
+// 분류할 수 있는 생성 응답만 거절로 취급한다. 응답 본문은 이 함수 밖으로 내보내지 않는다.
+async function refusal(response: Response, limited: boolean): Promise<Refusal> {
+  const data = object(await bounded(response));
+  check(typeof data.message === 'string' && data.message.length > 0);
+  const messages = [data.message];
+  if (Array.isArray(data.errors)) for (const item of data.errors) {
+    if (typeof item === 'string') messages.push(item);
+    else if (typeof item?.message === 'string') messages.push(item.message);
+    if (item?.code === 'already_exists') messages.push('already exists');
+  }
+  if (response.status === 429 || (response.status === 403 && (limited || /rate limit/i.test(data.message)))) return 'rate';
+  if (response.status === 403) return 'permission';
+  if (response.status === 404) return 'missing';
+  if (messages.some((text) => /already exists/i.test(text))) return 'duplicate';
+  if (messages.some((text) => /no commits between/i.test(text))) return 'noChanges';
+  return 'invalid';
+}
+
+export interface MatchedPull { number: number; sha: string }
 
 export function validBranch(name: string) {
   return name.length <= 200 && !name.includes('..') && !name.startsWith('refs/') &&
@@ -196,6 +221,7 @@ export class Repository {
     });
     try {
       const limited = response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0';
+      const creation = mode === 'write' && path === '/repos/' + this.approval.name + '/pulls';
       const approval = mode === 'read' && (!!body || path === '/repos/' + this.approval.name);
       if (mode !== 'write') {
         if (response.status === 401 || (response.status === 403 && !limited) || (body && response.status === 404)) {
@@ -206,7 +232,8 @@ export class Repository {
       } else if ([401,403,404].includes(response.status)) {
         this.writeAllowed = false;
       }
-      if (response.status === 429 || (response.status === 403 && (mode !== 'write' || limited))) {
+      const reason = creation && [403,404,422,429].includes(response.status) ? await refusal(response, limited).catch(() => null) : null;
+      if (response.status === 429 || (response.status === 403 && (mode !== 'write' || limited || reason === 'rate'))) {
         const seconds = Number(response.headers.get('retry-after'));
         const reset = Number(response.headers.get('x-ratelimit-reset'));
         const wait = Math.min(3600, 120 * 2 ** limit.failures++);
@@ -214,6 +241,7 @@ export class Repository {
         if (positive(seconds)) limit.retryAt = Math.max(limit.retryAt, Date.now() + seconds * 1000);
         if (positive(reset)) limit.retryAt = Math.max(limit.retryAt, reset * 1000);
       }
+      if (reason) throw new PullRefused(reason);
       if (response.status === 304 && cached?.tag) return cached;
       check(response.status === (body ? 201 : 200));
       const data = await bounded(response);
@@ -265,24 +293,64 @@ export class Repository {
     return { token, epoch, branch };
   }
 
-  private openPull(data: Record<string, unknown>, refs: Branches): OpenPull {
+  private matchingPull(data: Record<string, unknown>, refs: Branches, state: 'open' | 'closed'): MatchedPull {
     const head = object(data.head);
     const base = object(data.base);
     this.checkIdentity(object(head.repo));
     this.checkIdentity(object(base.repo));
-    check(head.ref === refs.head && base.ref === refs.base && data.state === 'open');
+    check(head.ref === refs.head && base.ref === refs.base && data.state === state);
     check(positive(data.number) && data.number <= 2147483647 && typeof head.sha === 'string' && /^[0-9a-f]{40}$/.test(head.sha));
     return { number: data.number, sha: head.sha };
   }
 
-  async findOpen(auth: { token: string; epoch: number; branch?: string | undefined }, refs: Branches) {
-    check(this.verified && auth.epoch === this.epoch && auth.branch === refs.base && validBranch(refs.head) && refs.head !== refs.base);
+  async findOpen(auth: { token: string; epoch: number; branch?: string | undefined }, refs: Branches, recheck = false) {
+    check(this.verified && auth.epoch === this.epoch && (recheck || auth.branch === refs.base) && validBranch(refs.base) && validBranch(refs.head) && refs.head !== refs.base);
     const { name } = this.approval;
     const query = new URLSearchParams({ state: 'open', head: name.split('/')[0] + ':' + refs.head, base: refs.base, per_page: '2' });
     const { value } = await this.request('/repos/' + name + '/pulls?' + query, auth.token, ({ list }) => {
       check(Array.isArray(list) && list.length <= 1);
-      return list.length ? this.openPull(object(list[0]), refs) : null;
+      return list.length ? this.matchingPull(object(list[0]), refs, 'open') : null;
     }, undefined, undefined, 'list');
+    check(this.verified && auth.epoch === this.epoch);
+    return value;
+  }
+
+  async hasAnyPull(auth: { token: string; epoch: number }, refs: Branches) {
+    const { name } = this.approval;
+    check(this.verified && auth.epoch === this.epoch);
+    const query = new URLSearchParams({ state: 'all', head: name.split('/')[0] + ':' + refs.head, base: refs.base, per_page: '1' });
+    const { value } = await this.request('/repos/' + name + '/pulls?' + query, auth.token, ({ list }) => {
+      check(Array.isArray(list));
+      return list.length > 0;
+    }, undefined, undefined, 'list');
+    check(this.verified && auth.epoch === this.epoch);
+    return value;
+  }
+
+  // 이전에 같은 이름을 쓴 PR을 새 요청에 연결하지 않는다. 후보가 둘 이상이면 추정하지 않는다.
+  async recentClosed(auth: { token: string; epoch: number }, refs: Branches, requestedAt: string) {
+    const { name } = this.approval;
+    check(this.verified && auth.epoch === this.epoch);
+    const query = new URLSearchParams({ state: 'closed', head: name.split('/')[0] + ':' + refs.head,
+      base: refs.base, sort: 'created', direction: 'desc', per_page: '2' });
+    const { value } = await this.request('/repos/' + name + '/pulls?' + query, auth.token, ({ list }) => {
+      check(Array.isArray(list) && list.length <= 2);
+      const recent = list.map(object).filter((item) => {
+        check(typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)));
+        return Date.parse(item.created_at) >= Math.floor(Date.parse(requestedAt) / 1000) * 1000;
+      });
+      return recent.length === 1 ? this.matchingPull(recent[0]!, refs, 'closed') : null;
+    }, undefined, undefined, 'list');
+    check(this.verified && auth.epoch === this.epoch);
+    return value;
+  }
+
+  async confirmClosed(auth: { token: string; epoch: number }, refs: Branches, number: number) {
+    check(this.verified && auth.epoch === this.epoch && positive(number));
+    const { value } = await this.request('/repos/' + this.approval.name + '/pulls/' + number, auth.token, (data) => {
+      check(data.number === number);
+      return this.matchingPull(data, refs, 'closed');
+    });
     check(this.verified && auth.epoch === this.epoch);
     return value;
   }
@@ -304,7 +372,7 @@ export class Repository {
     if (!await reserve()) return null;
     check(allowed());
     const { head, base, title, body } = input;
-    const { value } = await this.request('/repos/' + name + '/pulls', token, (data) => this.openPull(data, input),
+    const { value } = await this.request('/repos/' + name + '/pulls', token, (data) => this.matchingPull(data, input, 'open'),
       undefined, { head, base, title, body }, 'write');
     return value;
   }

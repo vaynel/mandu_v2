@@ -106,7 +106,7 @@ export function Tasks({ me, project, view }: { me: Me; project: ProjectDetail; v
     setBusy(true);
     try {
       await api.updateTask(task, changeOf(action));
-      toast(actionText.done(action, task.title));
+      toast(task.pullPending && action.kind === 'next' ? t('github.unconfirmed') : actionText.done(action, task.title));
     } catch (error) {
       toast(errorText(error));
     } finally {
@@ -462,6 +462,11 @@ function Card({
             {t('work.state.attention')}
           </TaskCardChip>
         ) : null}
+        {task.pullPending && (
+          <TaskCardChip tone="turn" icon={<CircleAlert className={chipIconClass} aria-hidden="true" />} label={t('github.unconfirmed')}>
+            {t('github.processed')}
+          </TaskCardChip>
+        )}
         {task.decisionPending ? (
           <TaskCardChip tone="turn" icon={<CircleQuestionMark className={chipIconClass} aria-hidden="true" />} label={t('decision.state.open')}>
             {t('decision.state.open')}

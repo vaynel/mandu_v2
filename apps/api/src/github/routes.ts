@@ -20,7 +20,7 @@ const version = strict({ version: { type: 'integer' } });
 const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 const pullFields = strict({
   creation: strict({ projectVersion: { type: 'integer' }, repository: text, allowed: bool, base: text, requests: { type: 'array', maxItems: 10, items: strict({
-    head: text, base: text, at: text, by: personSchema, number: nullable(number), linked: bool,
+    head: text, base: text, at: text, by: personSchema, number: nullable(number), canDismiss: bool,
   }) } }),
   editable: bool,
   items: { type: 'array', maxItems: 10, items: strict({

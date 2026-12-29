@@ -1183,3 +1183,29 @@ it('PR 만들기는 원본과 기본 브랜치만 받고 다시 확인은 본문
     params: { projectVersion: 3, head: refs.head, base: refs.base, ...params },
   })));
 });
+
+it('거절된 PR의 고정 사유를 안내하고 AI가 미생성 정리를 요청하지 못한다', async () => {
+  const { call, writes } = await connect(() => ({ version: 6, state: 'rejected', number: null, reason: 'noChanges', message: 'private-response' }));
+  const refs = { task_id: TASK, version: 5, project_version: 3, head: 'feature/check', base: 'main' };
+  expect((await call('mandu_create_pr', { ...refs, dismiss: true })).isError).toBe(true);
+  const r = await call('mandu_create_pr', { ...refs, title: '제목', body: '본문' });
+  expect(r.text).toContain('차이가 없습니다');
+  expect(r.text).not.toContain('private-response');
+  expect(writes()).toHaveLength(1);
+});
+
+for (const gate of [true, false]) {
+  it('미확정 PR이 있어도 AI의 ' + (gate ? '리뷰 통과' : '단계 이동') + '를 허용하고 확인을 안내한다', async () => {
+    const pulls = { editable: true, items: [], creation: { projectVersion: 8, repository: 'example/repo', allowed: false,
+      base: 'main', requests: [{ head: 'fix/count', base: 'main', at: '2026-12-29T08:00:00Z', number: null }] } };
+    const { call, writes } = await connect((c) => c.path === '/worker/v1/me' ? account :
+      { task: detail({ pullPending: true, pulls, stepPosition: gate ? 3 : 2, status: gate ? 'review' : 'active' }) });
+    const context = await call('mandu_get_context', { task_id: TASK });
+    expect(context.text).toContain('확인되지 않은 PR');
+    expect(context.text).toContain('project_version=8');
+    expect(context.text).toContain('check_only');
+    const result = await call(gate ? 'mandu_review_task' : 'mandu_advance_task', { task_id: TASK, version: 5, ...(gate && { decision: 'pass' }) });
+    expect(result.text).toContain('확인되지 않은 PR');
+    expect(writes()).toHaveLength(1);
+  });
+}

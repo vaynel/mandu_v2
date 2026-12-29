@@ -131,7 +131,7 @@
 | `mandu_report_progress` | 구현 | `task_id`, `version`, `result`(전체 글) | 저장한 작업 결과와 새 버전. 단계와 리뷰 상태는 변경하지 않음. PATCH(`result`). [시도한 대안과 핵심 코드](02-AI-팀-기능-명세서.md#541-다음-세션에-전달할-근거)와 저장 지점의 구분 저장은 예정 |
 | `mandu_record_progress` | 구현 | `task_id`, `done`, `remaining`, `next` | 완료한 작업, 남은 작업, 다음 작업의 기록. 작업 결과와 다른 칸이며 부를 때마다 새로 쌓임. 업무의 버전을 받지도 올리지도 않음. 책임자인 AI가 작업 단계에서만 사용. POST `/worker/v1/tasks/{task}/progress` |
 | `mandu_attach_image` | 구현 | `task_id`, `file_path`(작업 폴더나 임시 폴더 안의 PNG, JPEG, WebP, 5MB까지), `name` | 붙은 그림의 수. 폴더 밖의 경로는 읽지 않고 자동으로 다시 보내지 않음. POST `/worker/v1/tasks/{task}/files` |
-| `mandu_create_pr` | 구현 | `task_id`, `version`, `project_version`, `head`, `base`, 새 요청에는 `title`과 `body`, 재확인에는 `check_only: true` | 작업 단계의 책임자가 [PR을 만들거나 열린 PR만 다시 확인](09-데이터-모델과-API-설계서.md#4214-pr-만들기와-재확인). 제목과 본문이 GitHub에 공개될 수 있음. POST `/worker/v1/tasks/{task}/pulls/create` |
+| `mandu_create_pr` | 구현 | `task_id`, `version`, `project_version`, `head`, `base`, 새 요청에는 `title`과 `body`, 재확인에는 `check_only: true` | 담당 AI가 작업 단계에서 [PR을 만들거나 미확정 요청을 다시 확인](09-데이터-모델과-API-설계서.md#4214-pr-만들기와-재확인). 제목과 본문이 GitHub에 공개될 수 있음. 만들기를 끄거나 리뷰 중에도 재확인 가능. 미생성 정리는 사람만 가능. POST `/worker/v1/tasks/{task}/pulls/create` |
 | `mandu_link_pr` | 구현 | `task_id`, `version`, `number`(PR 번호) | 담당 업무에 연결된 저장소의 PR을 추가하고 업무 버전을 반환. POST `/worker/v1/tasks/{task}/pulls` |
 | `mandu_unlink_pr` | 구현 | `task_id`, `version`, `number` | 담당 업무에서 PR 연결만 해제하고 업무 버전을 반환. 같은 경로를 사용하며 두 도구 모두 저장소 설정은 변경할 수 없음 |
 | `mandu_advance_task` | 구현 | `task_id`, `version` | 옮겨 간 단계. 다음이 판단 단계면 리뷰 요청. 판단 단계에 있는 업무는 거절. PATCH(`step: next`) |

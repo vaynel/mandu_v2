@@ -30,6 +30,7 @@ const cardShape = {
   openRequests: z.number(),
   // 작업이 멈춘 결정 요청의 답을 기다리는지. 025 전의 Mandu 서버는 싣지 않는다.
   decisionPending: z.boolean().optional(),
+  pullPending: z.boolean().optional(),
 };
 const card = z.object(cardShape);
 export type Card = z.infer<typeof card>;
@@ -656,6 +657,7 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
   }
   if (task.inspections?.canRecord) actions.push({ tool: 'mandu_record_inspection', why: task.inspections.canPass ? 'PR 검수 기록' : '수정 필요 의견만 가능' });
   if (task.pulls?.editable) {
+    if (!task.pulls.creation?.allowed && task.pulls.creation?.requests.length) actions.push({ tool: 'mandu_create_pr', why: 'check_only로 미확정 PR 다시 확인' });
     if (task.pulls.creation?.allowed) actions.push({ tool: 'mandu_create_pr', why: 'PR 만들기와 다시 확인' });
     actions.push({ tool: 'mandu_link_pr', why: '담당 업무에 PR 연결' });
     if (task.pulls.items.length) actions.push({ tool: 'mandu_unlink_pr', why: 'PR 연결 해제' });
@@ -812,6 +814,10 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
+  if (task.pullPending) {
+    data.pull_pending = true;
+    lines.push('확인되지 않은 PR이 있습니다. 이동이나 승인 전에 요청을 확인하세요. 단계 이동은 가능합니다.');
+  }
   if (task.inspections && !focused && (task.inspections.total || task.pulls?.items.length)) {
     const view = inspectionsView(fence, task.inspections, 0, true);
     data.inspections = view.data;
@@ -822,7 +828,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     if (creation) {
       data.pr_creation = { project_version: creation.projectVersion, repository: quote(creation.repository), allowed: creation.allowed, base: quote(creation.base),
         requests: creation.requests.map((r) => ({ ...r, head: quote(r.head), base: quote(r.base) })) };
-      if (creation.allowed) lines.push('PR 대상 ' + fence.wrap(quote(creation.repository)) + ', 기본 브랜치 ' +
+      if (creation.allowed || creation.requests.length) lines.push('PR 대상 ' + fence.wrap(quote(creation.repository)) + ', 기본 브랜치 ' +
         fence.wrap(quote(creation.base)) + ', project_version=' + creation.projectVersion);
       for (const r of creation.requests) lines.push('PR 확인 필요 ' + fence.wrap(quote(r.head)) + ' → ' + fence.wrap(quote(r.base)) + ', ' + r.at);
     }
@@ -978,6 +984,7 @@ export function writtenView(what: string, task: Detail, extra: Record<string, un
   const waitingOnOthers = step?.shape === 'gate' && !task.canAdvance;
   const data = { task_id: task.id, project_id: task.projectId, version: task.version, status: task.status, step, waiting_for_review: waitingOnOthers, open_requests: task.openRequests, ...extra };
   const lines = [`${what} 업무 id=${task.id}, 새 버전 ${task.version}, 상태 ${task.status}, 지금 단계 ${stepText(task)}.`];
+  if (task.pullPending) lines.push('확인되지 않은 PR이 있습니다. mandu_get_context에서 요청을 확인하세요.');
   if (waitingOnOthers) lines.push('판단 단계입니다. 다른 구성원의 판단을 기다립니다. 스스로 넘기지 말고 mandu_list_waiting으로 답을 확인하세요.');
   return { text: lines.join('\n'), data };
 }

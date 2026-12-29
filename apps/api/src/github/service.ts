@@ -19,7 +19,7 @@ export async function linksOf(tx: Transaction, task: string) {
 interface Creation {
   projectVersion: number;
   allowed: boolean;
-  requests: Array<{ head: string; base: string; number: number | null; at: string; by: { displayName: string }; linked: boolean }>;
+  requests: Array<{ head: string; base: string; number: number | null; at: string; by: { displayName: string }; canDismiss: boolean }>;
 }
 
 export async function creationOf(tx: Transaction, task: string, generation: string) {
@@ -81,7 +81,7 @@ export class Github {
     if (!info) return null;
     const repo = this.connected(info);
     const name = repo?.verified ? repo.approval.name : null;
-    const creation = name && repo?.approval.createPulls ? await creationOf(tx, task, info.generation) : null;
+    const creation = name ? await creationOf(tx, task, info.generation) : null;
     return {
       ...(creation && (repo?.canCreate || creation.requests.length) && {
         creation: { ...creation, repository: name, allowed: creation.allowed && !!repo?.canCreate, base: repo?.defaultBranch ?? '' },

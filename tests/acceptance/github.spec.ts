@@ -29,7 +29,8 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
   const state = { repo: 456, base: 456, head: '6ac45d21'.repeat(5), merged: false, checkError: 0, fail: false, revoked: false, unavailable: false,
     afterRead: async () => {}, title: '알림을 읽으면 읽지 않은 개수 갱신', unchanged: false };
   const creation = {
-    grant: true, issue: true, open: false, fork: false, writes: [] as Array<Record<string, string>>, searches: [] as string[],
+    grant: true, issue: true, open: false, fork: false, closed: false, merged: false, number: 43,
+    response: null as Response | null, closedFailure: false, closedAt: '', writes: [] as Array<Record<string, string>>, searches: [] as string[],
     beforeSend: async () => {}, afterSend: async () => {}, afterSearch: async () => {},
   };
   const calls: string[] = [];
@@ -58,13 +59,14 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
       if (state.revoked) return new Response(null, { status: 401 });
       return Response.json({ token: 'fixture-only', permissions }, { status: 201 });
     }
-    const open = (ref: string) => ({ number: 43, state: 'open', base: { ref: 'main', repo: identity },
+    const open = (ref: string) => ({ number: creation.number, state: 'open', base: { ref: 'main', repo: identity },
       head: { ref, repo: creation.fork ? { ...identity, id: 987 } : identity, sha: state.head } });
     if (path.pathname === repo + '/pulls' && init?.method === 'POST') {
       const input = JSON.parse(String(init.body));
       creation.writes.push(input);
       expect(auth).toBe('Bearer write-only');
       await creation.afterSend();
+      if (creation.response) return creation.response;
       creation.open = true;
       return Response.json(open(input.head), { status: 201 });
     }
@@ -73,9 +75,20 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' | 'creation' = 'appr
     if (path.pathname === repo) return Response.json({ ...identity, default_branch: 'main' });
     if (path.pathname === repo + '/pulls') {
       creation.searches.push(path.search);
+      if (path.searchParams.get('state') === 'closed') {
+        return Response.json(creation.closed ? [{ ...open(path.searchParams.get('head')!.slice('example:'.length)),
+          state: 'closed', created_at: creation.closedAt }] : []);
+      }
+      if (path.searchParams.get('state') === 'all') {
+        if (creation.closedFailure) return new Response(null, { status: 503 });
+        return Response.json(creation.closed || creation.open ? [{ ...open(path.searchParams.get('head')!.slice('example:'.length)), state: 'closed' }] : []);
+      }
       const existing = creation.open ? [open(path.searchParams.get('head')!.slice('example:'.length))] : [];
       await creation.afterSearch();
       return Response.json(existing);
+    }
+    if (path.pathname === repo + '/pulls/43' && mode === 'creation' && creation.closed) {
+      return Response.json({ ...open(creation.writes[0]!.head!), number: 43, state: 'closed', merged: creation.merged });
     }
     if (state.unchanged && new Headers(init?.headers).get('if-none-match') === '"v1"') return new Response(null, { status: 304 });
     const ok = (value: object) => Response.json(value, { headers: { etag: '"v1"' } });
@@ -1238,7 +1251,8 @@ for (const cause of ['응답 유실', '시간 초과']) {
       expect((await t.saved()).links).toBeNull();
       t.creation.open = true;
       expect((await t.check()).json()).toMatchObject({ number: 43, state: 'linked' });
-      expect(t.creation.searches).toHaveLength(5);
+      expect(t.creation.searches.filter(q => q.includes('state=open'))).toHaveLength(5);
+      expect(t.creation.searches.filter(q => q.includes('state=closed'))).toHaveLength(1);
       expect(t.creation.writes).toHaveLength(1);
     } finally { await t.close(); }
   });
@@ -1373,7 +1387,7 @@ test('PR 만들기에서 소유자가 켜면 휴대전화와 컴퓨터에 공개
     }
     t.creation.afterSend = async () => { throw new Error('lost'); };
     await dialog.getByRole('button', { name: 'PR 만들기' }).click();
-    await expect(page.getByText(/확인이 필요합니다. 열린 PR/)).toBeVisible();
+    await expect(page.getByText(/확인이 필요합니다. 다시 보내지/)).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('check-390.png') });
     expect(t.creation.writes[0]?.body).toContain('(human)');
     t.creation.open = true;
@@ -1381,4 +1395,304 @@ test('PR 만들기에서 소유자가 켜면 휴대전화와 컴퓨터에 공개
     await expect(page.getByRole('link', { name: /#43/ })).toBeVisible();
     expect(t.creation.writes).toHaveLength(1);
   } finally { await t.close(); }
+});
+
+for (const [status, message, reason] of [
+  [422, 'Head sha can’t be blank', 'invalid'], [422, 'No commits between main and topic', 'noChanges'],
+  [422, 'Validation Failed', 'invalid'], [403, 'Resource not accessible', 'permission'], [404, 'Not Found', 'missing'],
+] as const) {
+  test('PR 거절 ' + status + ' ' + message + ' 뒤에는 새 요청으로 같은 원본을 다시 보낼 수 있다', async () => {
+    const t = await writing();
+    try {
+      t.creation.response = Response.json({ message: 'private-response', errors: [{ message }] }, { status });
+      const op = randomUUID();
+      const first = (await t.submit(op)).json();
+      expect(first).toMatchObject({ state: 'rejected', reason });
+      expect((await t.saved()).requests).toMatchObject([{ rejection: reason }]);
+      expect(JSON.stringify([first, t.logs, await t.saved()])).not.toContain('private-response');
+      t.creation.response = null;
+      expect((await t.submit(op)).json()).toMatchObject({ state: 'rejected', reason });
+      expect(t.creation.writes).toHaveLength(1);
+      expect((await t.submit(randomUUID(), first.version)).json().state).toBe('linked');
+      expect(t.creation.writes).toHaveLength(2);
+    } finally { await t.close(); }
+  });
+}
+
+test('PR 거절 422 이미 열린 PR은 다시 찾아 연결하고 새로 보내지 않는다', async () => {
+  const t = await writing();
+  try {
+    t.creation.afterSend = async () => { t.creation.open = true; };
+    t.creation.response = Response.json({ message: 'Validation Failed', errors: [{ message: 'A pull request already exists for example:fix' }] }, { status: 422 });
+    expect((await t.submit()).json()).toMatchObject({ state: 'linked', number: 43 });
+    expect(t.creation.searches).toHaveLength(2);
+    expect(t.creation.writes).toHaveLength(1);
+    expect((await t.saved()).links).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+for (const status of [403, 429]) {
+  test('PR 속도 제한 ' + status + '은 거절로 남기고 대기 중에는 다시 보내지 않는다', async () => {
+    const t = await writing();
+    try {
+      t.creation.response = Response.json({ message: 'rate limit' }, { status, headers: { 'retry-after': '120' } });
+      const first = (await t.submit()).json();
+      expect(first).toMatchObject({ state: 'rejected', reason: 'rate' });
+      expect((await t.submit(randomUUID(), first.version)).statusCode).toBe(403);
+      expect((await t.saved()).requests[0].released_at).toBeTruthy();
+      expect(t.creation.writes).toHaveLength(1);
+    } finally { await t.close(); }
+  });
+}
+
+for (const status of [500, 503, 201, 422]) {
+  test('PR 미확정 ' + status + ' 응답을 신뢰할 수 없으면 조회만 한다', async () => {
+    const t = await writing();
+    try {
+      t.creation.response = status >= 500 ? Response.json({ message: 'error' }, { status }) : new Response('broken', { status });
+      expect((await t.submit()).json().state).toBe('unknown');
+      expect((await t.submit(randomUUID(), 3)).json().state).toBe('unknown');
+      expect(t.creation.writes).toHaveLength(1);
+    } finally { await t.close(); }
+  });
+}
+
+for (const merged of [true, false]) {
+  test('PR이 ' + (merged ? '병합' : '종료') + '된 번호를 확인한 뒤 같은 원본의 새 PR을 한 번 만든다', async () => {
+    const t = await writing();
+    try {
+      const first = randomUUID();
+      expect((await t.submit(first)).json().number).toBe(43);
+      t.creation.open = false;
+      expect((await t.submit(randomUUID(), 4)).statusCode).not.toBe(200);
+      expect(t.creation.writes).toHaveLength(1);
+      t.creation.closed = true;
+      t.creation.merged = merged;
+      t.creation.number = 44;
+      const results = await Promise.all([t.submit(randomUUID(), 4), t.submit(randomUUID(), 4)]);
+      expect(results.some(r => r.json().number === 44)).toBe(true);
+      await t.submit(first);
+      expect((await t.saved()).links).toHaveLength(2);
+      expect(t.creation.writes).toHaveLength(2);
+    } finally { await t.close(); }
+  });
+}
+
+async function unresolved(short = false) {
+  const t = await writing();
+  if (short) t.refs.head = t.input.head = 'fix/count-' + t.task.slice(0, 6);
+  t.creation.afterSend = async () => { throw new Error('lost'); };
+  expect((await t.submit()).json().state).toBe('unknown');
+  t.creation.afterSend = async () => {};
+  const age = async () => t.db.query("update mandu.pull_requests set requested_at=now()-interval '11 minutes' where operation=$1", [(await t.saved()).requests[0].operation]);
+  const dismiss = { ...t.refs, projectVersion: 3, dismiss: true };
+  return { ...t, age, dismiss, web: t.pulls + '/create' };
+}
+
+test('PR 정리는 10분이 지나고 열린 PR과 닫힌 PR이 모두 없을 때 편집할 수 있는 사람만 한다', async () => {
+  const t = await unresolved();
+  try {
+    await t.refused(t.owner, t.web, t.dismiss, 400, 'invalid_request', 3);
+    await t.age();
+    await t.refused(null, t.web, t.dismiss, 401, 'unauthenticated', 3);
+    for (const who of [t.member, t.other]) await t.refused(who, t.web, t.dismiss, 403, 'forbidden', 3);
+    await t.refused(t.ai, t.create, t.dismiss, 400, 'invalid_request', 3);
+    t.creation.open = true;
+    await t.refused(t.owner, t.web, t.dismiss, 400, 'invalid_request', 3);
+    t.creation.open = false;
+    t.creation.closed = true;
+    await t.refused(t.owner, t.web, t.dismiss, 400, 'invalid_request', 3);
+    t.creation.closed = false;
+    t.creation.closedFailure = true;
+    await t.refused(t.owner, t.web, t.dismiss, 400, 'invalid_request', 3);
+    t.creation.closedFailure = false;
+    const result = await t.call(t.owner, t.web, t.dismiss, 3);
+    expect(result.json()).toMatchObject({ state: 'dismissed', version: 4 });
+    const [record] = (await t.saved()).requests;
+    expect(record.dismissed_by).toBe(Number(t.owner.id));
+    expect(record.released_at).toBeTruthy();
+    expect((await t.call(t.ai, t.worker)).json().task.history[0].changes.pullDismissed).toBeTruthy();
+    expect((await t.submit(randomUUID(), 4)).json().state).toBe('linked');
+    expect(t.creation.writes).toHaveLength(2);
+  } finally { await t.close(); }
+});
+
+test('PR 정리와 새 요청이 동시에 오면 이전 버전으로 다시 보내지 않는다', async () => {
+  const t = await unresolved();
+  try {
+    await t.age();
+    const [dismissed] = await Promise.all([t.call(t.owner, t.web, t.dismiss, 3), t.submit(randomUUID(), 3)]);
+    expect(dismissed.json().state).toBe('dismissed');
+    expect(t.creation.writes).toHaveLength(1);
+    expect((await t.saved()).requests).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+test('PR 미확정 안내는 설정을 끄고 리뷰로 넘어가도 남고 담당 AI가 조회로 연결한다', async () => {
+  const t = await unresolved();
+  try {
+    await t.change(false, 3);
+    const edit = async (params: object, version: number) => t.call(t.ai, t.worker, params, version, randomUUID(), true);
+    expect((await edit({ result: '완료' }, 3)).statusCode).toBe(200);
+    expect((await edit({ step: 'next' }, 4)).statusCode).toBe(200);
+    const review = await edit({ step: 'next' }, 5);
+    expect(review.json().task).toMatchObject({ status: 'review', pullPending: true });
+    const view = (await t.call(t.ai, t.worker)).json().task.pulls.creation;
+    expect(view).toMatchObject({ allowed: false, requests: [t.refs] });
+    await t.refused(t.ai, t.create, { ...t.input, projectVersion: 4 }, 403, 'forbidden', 6);
+    t.creation.open = true;
+    const checked = await t.call(t.ai, t.create, { ...t.refs, projectVersion: 4, checkOnly: true }, 6);
+    expect(checked.json().state).toBe('linked');
+    expect(t.creation.writes).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+test('리뷰 중인 사람이 만들기를 끈 상태에서 미확정 안내를 보고 미생성 정리를 확인한다', async ({ page }, testInfo) => {
+  const t = await unresolved(true);
+  try {
+    await t.age();
+    await t.change(false, 3);
+    const edit = async (params: object, version: number) => t.call(t.ai, t.worker, params, version, randomUUID(), true);
+    await edit({ result: '알림을 읽으면 상단의 개수도 함께 줄어듭니다' }, 3);
+    await edit({ step: 'next' }, 4);
+    expect((await edit({ step: 'next' }, 5)).json().task.status).toBe('review');
+    await page.context().addCookies([{ name: SESSION_COOKIE, value: t.owner.sessionToken, url: t.origin }]);
+    await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
+    await expect(page.getByRole('button', { name: '다시 확인', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'PR 만들기' })).toHaveCount(0);
+    await page.getByRole('tab', { name: '내용', exact: true }).click();
+    await expect(page.getByText(/확인되지 않은 PR이 있습니다/)).toBeVisible();
+    await page.getByRole('tab', { name: '작업 결과' }).click();
+    const dismiss = page.getByRole('button', { name: '만들어지지 않음' });
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 930 });
+      await expect(dismiss).toBeVisible();
+      await dismiss.scrollIntoViewIfNeeded();
+      expect(await page.locator('html').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath('resolve-' + width + '.png') });
+    }
+    await dismiss.click();
+    await page.getByRole('dialog').getByRole('button', { name: '만들어지지 않음' }).click();
+    await expect(dismiss).toHaveCount(0);
+    await expect.poll(async () => (await t.saved()).requests[0].dismissed_by).toBe(Number(t.owner.id));
+    expect(t.creation.writes).toHaveLength(1);
+    await expect(page.getByRole('button', { name: '다시 확인', exact: true })).toHaveCount(0);
+  } finally { await page.close(); await t.close(); }
+});
+
+test('PR 정리는 보관된 프로젝트와 완료 업무에서 거절한다', async () => {
+  const t = await unresolved();
+  try {
+    await t.age();
+    await t.db.query("update mandu.projects set state='archived' where id=$1", [t.project.id]);
+    await t.refused(t.owner, t.web, t.dismiss, 403, 'forbidden', 3);
+    await t.db.query("update mandu.projects set state='active' where id=$1", [t.project.id]);
+    await t.db.query("update mandu.tasks set status='done',closed_at=now() where public_id=$1", [t.task]);
+    await t.refused(t.owner, t.web, t.dismiss, 403, 'forbidden', 3);
+    expect(t.creation.writes).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+test('연결 전 업무가 바뀌어 번호만 남은 PR도 종료를 확인한 뒤 같은 원본으로 새로 만들 수 있다', async () => {
+  const t = await writing();
+  try {
+    t.creation.afterSend = async () => {
+      await t.call(t.owner, t.pulls.slice(0, -6), { goal: '새 목표' }, 3, randomUUID(), true);
+    };
+    expect((await t.submit()).statusCode).toBe(409);
+    t.creation.afterSend = async () => {};
+    t.creation.closed = true;
+    t.creation.open = false;
+    t.creation.number = 44;
+    expect((await t.submit(randomUUID(), 4)).json()).toMatchObject({ state: 'linked', number: 44 });
+    expect(t.creation.writes).toHaveLength(2);
+  } finally { await t.close(); }
+});
+
+test('다른 업무의 미연결 요청은 원본 재사용으로 사라지지 않는다', async () => {
+  const t = await unresolved();
+  try {
+    await t.db.query('update mandu.pull_requests set number=43 where operation=$1', [(await t.saved()).requests[0].operation]);
+    t.creation.closed = true;
+    t.creation.number = 44;
+    const other = await t.call(t.owner, '/api/v1/projects/' + t.project.publicId + '/tasks', { title: '다른 업무', ownerId: t.ai.publicId }, 0);
+    const path = '/worker/v1/tasks/' + other.json().task.id;
+    expect((await t.call(t.ai, path, { status: 'active' }, 1, randomUUID(), true)).statusCode).toBe(200);
+    const created = await t.call(t.ai, path + '/pulls/create', t.input, 2);
+    expect(created.json()).toMatchObject({ state: 'linked', number: 44 });
+    expect(t.creation.writes).toHaveLength(2);
+    expect((await t.saved()).requests[0].released_at).toBeNull();
+    expect((await t.call(t.ai, t.worker)).json().task.pullPending).toBe(true);
+  } finally { await t.close(); }
+});
+
+test('깨진 속도 제한 응답은 미확정으로 두고 다른 원본의 쓰기도 대기한다', async () => {
+  const t = await writing();
+  try {
+    t.creation.response = new Response('broken', { status: 429, headers: { 'retry-after': '120' } });
+    expect((await t.submit()).json().state).toBe('unknown');
+    t.creation.response = null;
+    await t.refused(t.ai, t.create, { ...t.input, head: 'other' }, 403, 'forbidden', 3);
+    expect(t.creation.writes).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+test('PR 정리에서 다시 열린 PR을 놓치지 않도록 전체 상태를 한 번에 조회한다', async () => {
+  const t = await unresolved();
+  try {
+    await t.age();
+    t.creation.closed = true;
+    t.creation.afterSearch = async () => { t.creation.open = true; t.creation.closed = false; };
+    const before = t.creation.searches.length;
+    await t.refused(t.owner, t.web, t.dismiss, 400, 'invalid_request', 3);
+    expect(t.creation.searches.slice(before)).toHaveLength(1);
+    expect(t.creation.searches.at(-1)).toContain('state=all');
+    expect(t.creation.writes).toHaveLength(1);
+  } finally { await t.close(); }
+});
+
+test('응답을 잃은 뒤 같은 원본의 예전 PR은 제외하고 요청 이후 닫힌 한 건을 확인하면 다시 쓸 수 있다', async () => {
+  const t = await unresolved();
+  try {
+    t.creation.closed = true;
+    t.creation.closedAt = '2020-01-01T00:00:00Z';
+    expect((await t.check()).json().state).toBe('unknown');
+    t.creation.closedAt = new Date().toISOString();
+    expect((await t.check()).json()).toMatchObject({ number: 43, state: 'linked' });
+    expect(t.creation.writes).toHaveLength(1);
+    t.creation.number = 44;
+    expect((await t.submit(randomUUID(), 4)).json()).toMatchObject({ state: 'linked', number: 44 });
+    expect(t.creation.writes).toHaveLength(2);
+  } finally { await t.close(); }
+});
+
+test('PR 거절을 화면에서 확인하고 입력한 글을 유지한 채 다시 요청한다', async ({ page }, testInfo) => {
+  const t = await writing(true);
+  try {
+    t.creation.response = Response.json({ message: 'Validation failed', errors: [{ message: 'No commits between main and topic' }] }, { status: 422 });
+    await page.context().addCookies([{ name: SESSION_COOKIE, value: t.owner.sessionToken, url: t.origin }]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
+    await page.getByRole('tab', { name: '작업 결과' }).click();
+    const button = page.getByRole('button', { name: 'PR 만들기' });
+    await button.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('원본 브랜치').fill('fix/notice-' + t.task.slice(0, 6));
+    await dialog.getByLabel('PR 제목').fill('읽지 않은 알림 개수 갱신');
+    await dialog.getByLabel('PR 본문').fill('상단의 개수를 갱신합니다.');
+    await dialog.getByRole('button', { name: 'PR 만들기' }).click();
+    const note = page.getByRole('note').filter({ hasText: '두 브랜치에 차이가 없습니다' });
+    await expect(note).toBeVisible();
+    await expect(page.getByRole('button', { name: '다시 확인', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: '두 브랜치에 차이가 없습니다' })).toHaveCount(0, { timeout: 12_000 });
+    await expect(note).toBeVisible();
+    await expect(button).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('refused-390.png') });
+    t.creation.response = null;
+    await button.click();
+    await expect(dialog.getByLabel('PR 본문')).toHaveValue('상단의 개수를 갱신합니다.');
+    await dialog.getByRole('button', { name: 'PR 만들기' }).click();
+    await expect(page.getByRole('link', { name: /#43/ })).toBeVisible();
+    expect(t.creation.writes).toHaveLength(2);
+  } finally { await page.close(); await t.close(); }
 });
