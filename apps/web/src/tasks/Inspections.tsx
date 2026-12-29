@@ -40,8 +40,7 @@ function RecordRow({ item, latest, task }: { item: Inspection; latest: boolean; 
   const { t, dateTime } = useI18n();
   const step = useStepName();
   const [expanded, setExpanded] = useState(false);
-  const inspected = inspectionStep(task.history, item)
-    ?? (item.reason === null ? task.steps.find(s => s.key === item.step) : null);
+  const inspected = inspectionStep(task.history, item);
   const valid = !item.reason && item.verdict === 'pass';
   return <div className="flex min-w-0 flex-col gap-2">
     <div className="flex flex-wrap items-center gap-2">
