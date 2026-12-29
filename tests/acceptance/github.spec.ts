@@ -108,7 +108,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     await Promise.all([pool.end(), db.end()]);
   };
   return { owner, other, member, admin, ai, db, project, task, origin, settings, pulls, worker, state, logs, calls, call, linkSession, connect, saved, refused, close,
-    refresh: () => github.poll(pool) };
+    repo: github.approved(project.publicId, owner.publicId)!, refresh: () => github.poll(pool) };
 }
 
 const url = 'https://github.com/example/private/pull/42';
@@ -349,6 +349,28 @@ test('업무의 연결 한도에 닿으면 아직 연결하지 않은 번호를 
     const count = t.calls.length;
     await t.refused(t.owner, t.pulls, link, 400, 'invalid_request', 11);
     expect(t.calls.length).toBe(count);
+  } finally { await t.close(); }
+});
+
+test('연결 해제 전에 시작한 권한 확인이 늦게 끝나도 이전 승인으로 PR을 조회하지 않는다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    const auth = await t.repo.authorize();
+    const operation = randomUUID();
+    const before = t.calls.length;
+    const disconnect = () => t.call(t.owner, t.settings, { connect: false }, 2, operation);
+    // 다른 조회가 먼저 해제를 마쳤지만, 이미 시작한 DB 조회는 이전 연결을 반환한다.
+    const pending = t.repo.read(auth, 42, undefined, async () => {
+      expect((await disconnect()).statusCode).toBe(200);
+      return true;
+    });
+    await expect(pending).rejects.toThrow('verification');
+    expect(t.calls).toHaveLength(before);
+    expect((await t.call(t.owner, t.settings, { connect: true }, 3)).statusCode).toBe(200);
+    const current = await t.repo.authorize();
+    expect((await disconnect()).statusCode).toBe(200);
+    await expect(t.repo.read(current, 42)).resolves.toMatchObject({ pr: { value: { head: t.state.head } } });
   } finally { await t.close(); }
 });
 

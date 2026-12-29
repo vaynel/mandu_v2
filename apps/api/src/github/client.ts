@@ -155,6 +155,9 @@ export class Repository {
 
   get canPreview() { return this.verified || (this.verifiedInstallation === undefined && this.budget.epoch === 0); }
 
+  // 해제 전에 시작한 연결 확인이 이전 상태를 반환해도 이 프로젝트의 조회를 중단한다.
+  cancelPendingReads() { this.localEpoch++; }
+
   private checkIdentity(data: Record<string, unknown>) {
     if (data.id !== this.approval.repository || data.full_name !== this.approval.name) {
       this.verifiedInstallation = null;
@@ -217,7 +220,7 @@ export class Repository {
       if (this.epoch === epoch) this.localEpoch++;
       throw new Error('GitHub authorization failed');
     };
-    if (valid) check(await valid());
+    if (valid) check(await valid() && this.epoch === epoch);
     const { installation, repository, name } = this.approval;
     const { value: token } = await this.request('/app/installations/' + installation + '/access_tokens', jwt(this.settings), (data) => {
       const rights = object(data.permissions);

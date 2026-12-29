@@ -56,13 +56,18 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
       if (!repo || repo.approval.ownerId !== user.id) throw forbidden();
       await repo.authorize().catch(() => { throw forbidden(); });
     }
+    let disconnected = false;
     const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
       runOperation(tx, update, 'github.repository', project, params, async () => {
         if (params.connect && (!repo || info.connected)) throw forbidden();
         const result = await tx.query<{ version: string }>('select mandu.set_github($1,$2,$3,$4) as version',
           [project, update.expectedVersion, user.publicId, params.connect ? repo!.proof : null]);
-        return { status: 200, project, body: { version: Number(result.rows[0]!.version) } };
+        const version = Number(result.rows[0]!.version);
+        disconnected = !params.connect && version !== update.expectedVersion;
+        return { status: 200, project, body: { version } };
       }));
+    // 실제 해제가 확정된 뒤에만 중단한다. 예전 요청의 재전송은 새 연결에 영향을 주지 않는다.
+    if (disconnected) repo?.cancelPendingReads();
     return outcome.body;
   });
 
