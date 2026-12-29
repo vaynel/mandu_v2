@@ -5,6 +5,7 @@ import { decisionsChanged } from '../lib/decisions.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { onLinkClick } from '../lib/router.js';
+import { useLoad } from '../lib/load.js';
 import { AccountSettings } from '../Settings.js';
 import { Button } from '../ui/Button.js';
 import { Field } from '../ui/Field.js';
@@ -86,6 +87,7 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
         </div>
       </Panel>
 
+      {project.role === 'owner' && editable ? <Repository key={project.id} project={project} onChanged={onChanged} /> : null}
       {project.role === 'owner' ? (
         <Panel id="archive-title" title={t('archive.title')}>
           <Field label={t(editable ? 'archive.row' : 'restore.row')} hint={t(editable ? 'archive.hint' : 'restore.hint')}>
@@ -103,5 +105,37 @@ function General({ project, onChanged }: { project: ProjectDetail; onChanged(): 
       ) : null}
       {dialog}
     </>
+  );
+}
+
+function Repository({ project, onChanged }: { project: ProjectDetail; onChanged(): Promise<void> }) {
+  const { t, errorText } = useI18n();
+  const { result, reload } = useLoad(() => api.github(project.id), project.id);
+  const { ask, dialog } = useConfirm();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (result.state !== 'ready' || (!result.data.available && !result.data.connected)) return null;
+  const { connected } = result.data;
+
+  async function change() {
+    if (connected && !(await ask({ title: t('github.disconnect'), body: t('github.confirm'), action: t('github.disconnect'), danger: true }))) return;
+    setBusy(true);
+    try {
+      await api.setGithub(project, !connected);
+    } catch (error) {
+      toast(errorText(error));
+    } finally {
+      await Promise.all([onChanged(), reload()]);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel id="github-title" title={t('github.repository')}>
+      <Field label={t(connected ? 'github.connected' : 'github.approved')} hint={t('github.sharing')}>
+        <Button disabled={busy} onClick={() => void change()}>{t(connected ? 'github.disconnect' : 'github.connect')}</Button>
+      </Field>
+      {dialog}
+    </Panel>
   );
 }

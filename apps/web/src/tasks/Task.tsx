@@ -38,6 +38,7 @@ import { ChangeRequests, History } from './History.js';
 import { Links } from './Links.js';
 import { actionsOf, daysLate, todayIn } from './rules.js';
 import { Prose } from './Prose.js';
+import { PullRequests } from './PullRequests.js';
 import { Shots } from './Shots.js';
 import { Flow, useActionText, useStepName } from './steps.js';
 import { changeOf, Due, QuickAdd } from './Tasks.js';
@@ -421,6 +422,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
     />
   );
 
+  const pullPanel = (
+    <PullRequests key={task.id} task={task} busy={busy || editingResult}
+      change={(number, link) => send(() => api.setPull(task, number, link), t(link ? 'github.added' : 'github.removed'))} />
+  );
+
   const resultPanel = (
     <Panel
       id="task-result-title"
@@ -687,7 +693,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             {detailPanel}
             {workLog}
           </div>
-          <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
+          <div id={`${tabId}-result-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
+            {pullPanel}
             {resultPanel}
           </div>
           <div id={`${tabId}-related-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-related`} hidden={narrowActive !== 'related'}>
@@ -751,7 +758,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
               {requestsPanel}
             </div>
 
-            <div id={`${tabId}-result-panel`} role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
+            <div id={`${tabId}-result-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
+              {pullPanel}
               {resultPanel}
             </div>
 

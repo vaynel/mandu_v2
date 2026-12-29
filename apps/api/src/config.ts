@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 export interface Config {
+  githubFile?: string;
   host: string;
   port: number;
   /** 브라우저가 Mandu에 접속하는 주소. 쿠키 속성, 로그인 콜백, 요청 출처 확인의 기준이다. */
@@ -96,6 +97,8 @@ export function loadConfig(env: Env = process.env): Config {
   if (publicUrl.pathname !== '/' || publicUrl.search !== '' || publicUrl.hash !== '') {
     throw new ConfigError('MANDU_PUBLIC_URL', 'must be an origin without a path');
   }
+  const githubFile = env.MANDU_GITHUB_FILE || undefined;
+  if (githubFile && !isAbsolute(githubFile)) throw new ConfigError('MANDU_GITHUB_FILE', 'must be an absolute path');
   const filesDir = env.MANDU_FILES_DIR === undefined || env.MANDU_FILES_DIR === '' ? undefined : env.MANDU_FILES_DIR;
   if (filesDir !== undefined && (!isAbsolute(filesDir) || !existsSync(filesDir))) {
     throw new ConfigError('MANDU_FILES_DIR', 'must be an absolute path to an existing folder');
@@ -133,6 +136,7 @@ export function loadConfig(env: Env = process.env): Config {
     },
     logLevel: env.MANDU_LOG_LEVEL === undefined || env.MANDU_LOG_LEVEL === '' ? 'info' : env.MANDU_LOG_LEVEL,
     apiDocs: flag(env, 'MANDU_API_DOCS'),
+    ...(githubFile && { githubFile }),
     ...(filesDir === undefined ? {} : { filesDir }),
     ...(cliDir === undefined ? {} : { cliDir }),
     ...(webDir === undefined ? {} : { webDir }),

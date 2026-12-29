@@ -581,7 +581,18 @@ const document = (id: string) => `/api/v1/documents/${encodeURIComponent(id)}`;
 const documentRequest = (id: string) => `/api/v1/document-requests/${encodeURIComponent(id)}`;
 const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
+export interface Pulls {
+  editable: boolean;
+  items: Array<{ number: number; checkedAt: string; current: null | {
+    title: string; state: 'open' | 'draft' | 'closed' | 'merged'; checks: 'success' | 'failure' | 'pending' | 'none'; head: string;
+  } }>;
+}
+
 export const api = {
+  github: (id: string) => request<{ connected: boolean; available: boolean }>(`${project(id)}/github`),
+  setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
+  pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
+  setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),
   me: () => request<{ user: Me }>('/api/v1/me').then((body) => body.user),
   projects: () => request<{ projects: ProjectSummary[] }>('/api/v1/projects').then((body) => body.projects),
   project: (id: string) => request<{ project: ProjectDetail }>(project(id)).then((body) => body.project),

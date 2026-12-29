@@ -104,6 +104,14 @@ const detail = z.object({
   files: z.array(
     z.object({ id: z.string(), name: z.string(), contentType: z.string(), size: z.number(), createdAt: z.string(), uploadedBy: z.string().nullable(), uploadedByKind: z.string().nullable() }),
   ),
+  pulls: z.object({
+    editable: z.boolean(),
+    items: z.array(z.object({
+      number: z.number().int().positive(), checkedAt: z.iso.datetime({ offset: true }),
+      current: z.object({ title: z.string(), head: z.string().regex(/^[a-f0-9]{40}$/),
+        state: z.enum(['open', 'draft', 'closed', 'merged']), checks: z.enum(['none', 'pending', 'failure', 'success']) }).nullable(),
+    })).max(10),
+  }).nullish(),
   canAttach: z.boolean(),
 });
 export type Detail = z.infer<typeof detail>;
@@ -603,6 +611,10 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
     if (task.status === 'todo' && (myId === null || task.owner?.id === myId)) actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
     actions.push({ tool: 'mandu_update_task', why: task.status === 'todo' ? '내가 고칠 수 있는 업무. 시작 전이라 책임자도 바꿀 수 있음' : '내가 고칠 수 있는 업무' }, { tool: 'mandu_report_progress', why: '작업 결과를 적을 수 있음' });
   }
+  if (task.pulls?.editable) {
+    actions.push({ tool: 'mandu_link_pr', why: '담당 업무에 PR 연결' });
+    if (task.pulls.items.length) actions.push({ tool: 'mandu_unlink_pr', why: 'PR 연결 해제' });
+  }
   if (task.canAttach) actions.push({ tool: 'mandu_attach_image', why: '그림을 붙일 수 있음' });
   if (task.canAdvance && !blockedByDecision(task)) {
     actions.push(atGate(task) ? { tool: 'mandu_review_task', why: '남의 업무의 판단 단계를 통과시키거나 되돌릴 수 있음' } : { tool: 'mandu_advance_task', why: '다음 단계로 넘길 수 있음' });
@@ -755,6 +767,15 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
+  if (task.pulls && !focused) {
+    data.pulls = task.pulls.items.map(({ number, checkedAt, current }) => ({
+      number, checked_at: checkedAt, current: current && { ...current, title: quote(current.title) },
+    }));
+    for (const { number, checkedAt, current } of task.pulls.items) {
+      const summary = current ? [fence.wrap(quote(current.title)), current.state, current.head, '검사 ' + current.checks].join(' | ') : '확인하지 못함';
+      lines.push('GitHub PR #' + number + ' | ' + summary + ' | 마지막 확인 ' + checkedAt);
+    }
+  }
   if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason, reasonLimit))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);
   for (const field of ['goal', 'criteria', 'result'] as const) {
     lines.push(`${FIELD_LABEL[field]}: ${long[field].text === '' ? '(비어 있음)' : fence.wrap(long[field])}`);

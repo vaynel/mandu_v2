@@ -48,6 +48,7 @@ export const filesDir = join(tmpdir(), 'mandu-acceptance-files');
 mkdirSync(filesDir, { recursive: true });
 
 export const apiServerEnv: Record<string, string> = {
+  MANDU_GITHUB_FILE: '',
   MANDU_API_HOST: '127.0.0.1',
   MANDU_API_PORT: String(apiPort),
   MANDU_PUBLIC_URL: apiUrl,
