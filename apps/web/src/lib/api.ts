@@ -125,7 +125,6 @@ export interface TaskCard {
   /** 열려 있는 수정 요청의 수. */
   openRequests: number;
   /** 작업이 멈춘 결정 요청의 답을 기다리는지. 참이면 리뷰로 넘기거나 완료할 수 없다. */
-  pullPending?: boolean;
   decisionPending: boolean;
   subtasks: { total: number; open: number };
 }
@@ -627,9 +626,7 @@ export interface Inspections {
   canSolo: boolean; criteria: string[]; reference: string; items: Inspection[];
 }
 
-export type PullInput = { projectVersion: number; head: string; base: string } & ({ title: string; body: string } | { checkOnly: true } | { dismiss: true });
 export interface Pulls {
-  creation?: { projectVersion: number; repository: string; allowed: boolean; base: string; requests: Array<{ head: string; base: string; at: string; by: Person; number: number | null; canDismiss: boolean }> };
   editable: boolean;
   items: Array<{ number: number; url: string | null; checkedAt: string; current: null | {
     title: string; state: 'open' | 'draft' | 'closed' | 'merged'; checks: 'success' | 'failure' | 'pending' | 'none'; head: string;
@@ -641,10 +638,7 @@ export const api = {
   configureMock: (id: string, version: number, limits: object) => write(`${project(id)}/mock`, limits, version),
   mockStatus: (id: string) => request<{ run: MockStatus | null }>(`${task(id)}/mock`),
   controlMock: (id: string, version: number, change: object) => write(`${task(id)}/mock`, change, version),
-  github: (id: string) => request<{ connected: boolean; available: boolean; createPulls?: boolean; name: string | null }>(`${project(id)}/github`),
-  allowPulls: (target: ProjectDetail, enabled: boolean) => write(`${project(target.id)}/github/creation`, { enabled }, target.version),
-  createPull: (target: TaskDetail, input: PullInput) => write<{ version: number; number: number | null; state: 'unknown' | 'linked' | 'dismissed' | 'rejected'; reason?: 'invalid' | 'noChanges' | 'duplicate' | 'permission' | 'rate' | 'missing' }>(
-    `${task(target.id)}/pulls/create`, input, target.version),
+  github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
   inspections: (id: string, offset = 0) => request<Inspections>(task(id) + '/inspections?offset=' + offset),
   inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next' }) =>

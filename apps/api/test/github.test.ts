@@ -31,6 +31,10 @@ it('설정과 키의 소유자 전용 파일만 열고 잘못된 설정과 경�
     write(name);
     await expect(githubSettings(file)).rejects.toThrow(/^Invalid GitHub server configuration$/);
   }
+  for (const createPulls of [true, false]) {
+    writeFileSync(file, JSON.stringify({ appId: 10, keyFile, approvals: [{ ...approval, createPulls }] }), { mode: 0o600 });
+    await expect(githubSettings(file)).rejects.toThrow(/^Invalid GitHub server configuration$/);
+  }
   write(approval.name);
   chmodSync(keyFile, 0o644);
   await expect(githubSettings(file)).rejects.toThrow();
@@ -144,48 +148,30 @@ it('같은 설치에서 나중에 온 제한이 먼저 받은 대기 시간을 �
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-it('쓰기 제한 응답은 같은 설치의 다음 쓰기만 늦추고 읽기 권한을 유지한다', async () => {
-  const enabled = { ...approval, createPulls: true };
+it('한 저장소의 읽기 토큰만 POST로 발급하고 저장소, PR과 커밋 검사는 GET으로만 조회한다', async () => {
   const send = vi.fn<typeof fetch>().mockResolvedValueOnce(token())
-    .mockResolvedValueOnce(Response.json({ id: 30, full_name: approval.name, default_branch: 'main' }))
-    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '60' } }))
-    .mockResolvedValueOnce(token()).mockResolvedValueOnce(Response.json({ id: 30, full_name: approval.name, default_branch: 'main' }));
-  const repo = new Repository(settings, enabled, send);
-  await repo.authorize();
+    .mockResolvedValueOnce(Response.json({ id: 30, full_name: approval.name }))
+    .mockResolvedValueOnce(Response.json(pull)).mockResolvedValueOnce(Response.json(noChecks))
+    .mockResolvedValueOnce(Response.json({ sha: head, total_count: 0 }));
+  const repo = new Repository(settings, approval, send);
+  await repo.read(await repo.authorize(), 1);
+  const root = 'https://api.github.com/repos/team/one';
+  expect(send.mock.calls.map(([url, init]) => [url, init?.method, init?.body && JSON.parse(String(init.body))])).toEqual([
+    ['https://api.github.com/app/installations/42/access_tokens', 'POST', { repository_ids: [30], permissions }],
+    [root, 'GET', undefined],
+    [root + '/pulls/1', 'GET', undefined],
+    [root + '/commits/' + head + '/check-runs?filter=latest&per_page=100', 'GET', undefined],
+    [root + '/commits/' + head + '/status?per_page=1', 'GET', undefined],
+  ]);
+});
+
+it('승인 응답이 객체가 아니면 이전에 확인한 저장소도 숨긴다', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(token())
+    .mockResolvedValueOnce(Response.json({ id: 30, full_name: approval.name }))
+    .mockResolvedValueOnce(token()).mockResolvedValueOnce(Response.json([]));
+  const repo = new Repository(settings, approval, send);
   await repo.authorize();
   expect(repo.verified).toBe(true);
-  expect(send).toHaveBeenCalledTimes(5);
-});
-
-it('쓰기 토큰 응답이 다른 저장소를 포함하거나 권한이 넓으면 전송하기 전에 거절한다', async () => {
-  const approved = { ...approval, createPulls: true };
-  const identity = { id: 30, full_name: approval.name, default_branch: 'main' };
-  const write = { pull_requests: 'write', metadata: 'read' };
-  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(Response.json(identity))
-    .mockResolvedValueOnce(Response.json({ id: 42, app_id: 10, permissions: write }));
-  const repo = new Repository(settings, approved, send);
-  const auth = await repo.authorize();
-  const reserve = vi.fn(async () => true);
-  for (const extra of [{ permissions: { ...write, contents: 'write' } }, { permissions }, { repositories: [] },
-    { repositories: [identity, identity] }, { repositories: [{ ...identity, id: 31 }] }]) {
-    send.mockResolvedValueOnce(Response.json({ permissions: write, repositories: [identity], token: 'fake', ...extra }, { status: 201 }));
-    await expect(repo.createPull(auth.epoch, { head: 'topic', base: 'main', title: 'PR', body: '' }, reserve)).rejects.toThrow();
-  }
-  expect(reserve).not.toHaveBeenCalled();
-  expect(send.mock.calls.every(([url]) => !String(url).endsWith('/pulls'))).toBe(true);
-  expect(repo.proof).toBe(new Repository(settings, approval, send).proof);
-});
-
-it('기존 GitHub 설정과 명시적인 생성 허용만 읽고 문자열로 쓴 허용 값은 거절한다', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mandu-approval-'));
-  const file = join(dir, 'github.json');
-  const keyFile = join(dir, 'key.pem');
-  writeFileSync(keyFile, key.export({ type: 'pkcs1', format: 'pem' }), { mode: 0o600 });
-  const load = (createPulls: unknown) => {
-    writeFileSync(file, JSON.stringify({ appId: 10, keyFile, approvals: [{ ...approval, createPulls }] }), { mode: 0o600 });
-    return githubSettings(file);
-  };
-  expect((await load(undefined))?.approvals).toEqual([approval]);
-  expect((await load(true))?.approvals).toEqual([{ ...approval, createPulls: true }]);
-  await expect(load('false')).rejects.toThrow();
+  await expect(repo.authorize()).rejects.toThrow();
+  expect(repo.canPreview).toBe(false);
 });

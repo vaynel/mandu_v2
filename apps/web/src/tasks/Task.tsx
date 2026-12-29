@@ -220,12 +220,12 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => (current === null ? current : { ...current, [key]: value }));
 
   /** 요청 한 건을 보내고 화면을 새로 읽는다. 그사이 바뀌었거나 거절되면 이유를 알리고 최신 내용을 보여 준다. */
-  async function send(run: () => Promise<unknown>, done: string | (() => string)): Promise<boolean> {
+  async function send(run: () => Promise<unknown>, done: string): Promise<boolean> {
     setBusy(true);
     let ok = true;
     try {
       await run();
-      toast(typeof done === 'string' ? done : done());
+      toast(done);
     } catch (error) {
       ok = false;
       toast(errorText(error));
@@ -321,7 +321,6 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   // 결정 사항과 AI의 작업 상태는 읽는 글보다 먼저 둔다. 답을 기다리거나 확인할 것이 있으면 내용을 읽기 전에 보인다.
   const decisionPanels = (
     <>
-      {task.pullPending && active !== 'result' && <Note tone="turn">{t('github.unconfirmed')}</Note>}
       <TaskDecisions decisions={task.decisions} total={task.decisionTotal} />
       {work === null ? null : <AgentWorkNow work={work} open={open} />}
       <AgentDecisions items={task.agentDecisions} />

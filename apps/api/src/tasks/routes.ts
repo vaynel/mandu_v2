@@ -47,7 +47,6 @@ const cardProperties = {
   onHold: { type: 'boolean' },
   openRequests: { type: 'integer' },
   // 작업이 멈춘 결정 요청의 답을 기다리는지.
-  pullPending: { type: 'boolean' },
   decisionPending: { type: 'boolean' },
   subtasks: {
     type: 'object',

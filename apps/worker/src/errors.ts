@@ -15,7 +15,6 @@ const REASONS: Record<string, string> = {
   'inspection.changed': '검수한 커밋과 다릅니다. mandu_get_context로 모든 PR을 다시 확인하세요.',
   'inspection.invalid': '완료 조건별 결과, 의견과 판단을 확인하세요. 수정이 남으면 통과할 수 없습니다.',
   'inspection.unavailable': '최신 PR을 확인하지 못했습니다. 잠시 후 다시 확인하세요. 예외 처리는 사람만 가능합니다.',
-  'github.branch': '원본 브랜치 이름과 mandu_get_context에서 확인한 기본 브랜치를 대조하세요.',
   'github.limit': '업무마다 PR을 10건까지 연결할 수 있습니다. 기존 연결을 확인하세요.',
   'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 사용자에게 설정을 확인해 달라고 알리세요.',
   'task.gate_by_other': '자기가 만들었거나 맡았거나 넘겼거나 작업한 적이 있는 업무의 리뷰는 스스로 판단할 수 없습니다. 다른 구성원이 판단합니다. 다시 시도하지 말고 mandu_list_waiting으로 기다리세요.',
