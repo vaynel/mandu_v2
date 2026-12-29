@@ -1,3 +1,4 @@
+import { MockRun } from '../MockRuns.js';
 import { ChevronLeft, Ellipsis } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { LoadState, useConfirm, useToast } from '../feedback.js';
@@ -635,6 +636,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             {statusTag}
           </PageHead>
         )}
+        {project.mockRuns ? <MockRun key={task.id} task={task} /> : null}
         {task.createdBy === null && task.parent === null ? null : (
           <Text tone="faint" size="xs" block>
             {task.createdBy === null ? null : t('task.meta', { name: personName(task.createdBy.displayName, task.createdBy.kind), date: date(task.createdAt) })}

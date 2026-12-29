@@ -52,6 +52,7 @@ const projectDetailSchema = {
   properties: {
     ...projectSummarySchema.properties,
     // 스스로 나갈 수 있는지. 소유자와 AI 팀원은 나갈 수 없다. 화면은 이 값으로만 나가기 단추를 보인다.
+    mockRuns: { type: 'boolean' },
     canLeave: { type: 'boolean' },
     members: {
       type: 'array',
@@ -167,7 +168,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: { config: Conf
       const { rows } = await tx.query<{ members: unknown; can_leave: boolean }>('select mandu.project_members($1) as members, mandu.can_leave_project($1) as can_leave', [
         projectRef,
       ]);
-      return { ...summary, canLeave: rows[0]!.can_leave, members: rows[0]!.members };
+      return { ...summary, ...(config.mockRuns ? { mockRuns: true } : {}), canLeave: rows[0]!.can_leave, members: rows[0]!.members };
     });
     return { project };
   });
