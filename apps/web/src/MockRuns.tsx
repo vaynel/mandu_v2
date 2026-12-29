@@ -25,28 +25,40 @@ export function MockSettings({ project, onChanged }: { project: string; onChange
   );
 }
 
-const fields = [['parallelism', 1000], ['minutes', 10080], ['daily', 100000]] as const;
+const fields = [
+  ['parallelism', 1000],
+  ['minutes', 10080],
+  ['daily', 100000],
+] as const;
 function Limits({ project, limits, refresh }: { project: string; limits: MockLimits; refresh(): Promise<unknown> }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
   const [enabled, setEnabled] = useState(limits.enabled);
   const [busy, setBusy] = useState(false);
   return (
-    <form className="flex flex-col gap-3" onSubmit={async (event) => {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      setBusy(true);
-      try {
-        await api.configureMock(project, limits.version, { enabled, ...Object.fromEntries(fields.map(([key]) => [key, enabled ? Number(data.get(key)) : limits[key]])) });
-        toast(t('mock.saved'));
-      } catch (error) {
-        toast(errorText(error));
-      } finally {
-        await refresh();
-        setBusy(false);
-      }
-    }}>
-      <Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} hint={t('mock.hint')}>{t('mock.enable')}</Checkbox>
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        setBusy(true);
+        try {
+          await api.configureMock(project, limits.version, {
+            enabled,
+            ...Object.fromEntries(fields.map(([key]) => [key, enabled ? Number(data.get(key)) : limits[key]])),
+          });
+          toast(t('mock.saved'));
+        } catch (error) {
+          toast(errorText(error));
+        } finally {
+          await refresh();
+          setBusy(false);
+        }
+      }}
+    >
+      <Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} hint={t('mock.hint')}>
+        {t('mock.enable')}
+      </Checkbox>
       {enabled ? (
         <div className="grid gap-3 sm:grid-cols-3">
           {fields.map(([key, max]) => (
@@ -58,8 +70,12 @@ function Limits({ project, limits, refresh }: { project: string; limits: MockLim
       ) : null}
       {enabled || limits.enabled ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text tone="quiet" size="sm">{t(limits.enabled ? 'mock.reset' : 'mock.zone')}</Text>
-          <Button type="submit" disabled={busy}>{t('mock.save')}</Button>
+          <Text tone="quiet" size="sm">
+            {t(limits.enabled ? 'mock.reset' : 'mock.zone')}
+          </Text>
+          <Button type="submit" disabled={busy}>
+            {t('mock.save')}
+          </Button>
         </div>
       ) : null}
     </form>
@@ -78,7 +94,11 @@ export function MockRun({ task }: { task: TaskDetail }) {
   if (!run) return result.state === 'error' ? <Text tone="stop">{t('mock.unavailable')}</Text> : null;
 
   async function change(value: MockStatus, action: 'allow' | 'stop' | 'confirm') {
-    if (action === 'confirm' && !await ask({ title: t('mock.confirm'), body: t('mock.verify', { device: value.device ?? '' }), action: t('mock.confirm'), danger: true })) return;
+    if (
+      action === 'confirm' &&
+      !(await ask({ title: t('mock.confirm'), body: t('mock.verify', { device: value.device ?? '' }), action: t('mock.confirm'), danger: true }))
+    )
+      return;
     setBusy(true);
     try {
       await api.controlMock(task.id, task.version, { action, runId: value.runId, state: value.state });
@@ -94,18 +114,52 @@ export function MockRun({ task }: { task: TaskDetail }) {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Text strong>{t('mock.title')}</Text>
-        <span role="status"><Tag tone={run.state === 'check' ? 'turn' : run.state === 'stopped' ? 'stop' : 'neutral'}>{t(`mock.state.${run.state}`)}</Tag></span>
-        {run.canStop ? <Button size="sm" variant="danger" disabled={busy} onClick={() => void change(run, 'stop')}>{t('mock.stop')}</Button> : null}
-        {run.canAllow ? <Button size="sm" disabled={busy} onClick={() => void change(run, 'allow')}>{t('mock.allow')}</Button> : null}
-        {run.canConfirm ? <Button size="sm" disabled={busy} onClick={() => void change(run, 'confirm')}>{t('mock.confirm')}</Button> : null}
-        {run.history.length ? <Button size="sm" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t('mock.history')}</Button> : null}
+        <span role="status">
+          <Tag tone={run.state === 'check' ? 'turn' : run.state === 'stopped' ? 'stop' : 'neutral'}>{t(`mock.state.${run.state}`)}</Tag>
+        </span>
+        {run.canStop ? (
+          <Button size="sm" variant="danger" disabled={busy} onClick={() => void change(run, 'stop')}>
+            {t('mock.stop')}
+          </Button>
+        ) : null}
+        {run.canAllow ? (
+          <Button size="sm" disabled={busy} onClick={() => void change(run, 'allow')}>
+            {t('mock.allow')}
+          </Button>
+        ) : null}
+        {run.canConfirm ? (
+          <Button size="sm" disabled={busy} onClick={() => void change(run, 'confirm')}>
+            {t('mock.confirm')}
+          </Button>
+        ) : null}
+        {run.history.length ? (
+          <Button size="sm" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {t('mock.history')}
+          </Button>
+        ) : null}
       </div>
       {result.state === 'error' ? <Text tone="stop">{t('mock.unavailable')}</Text> : null}
-      {run.state === 'off' && !run.canAllow ? <Text tone="quiet" size="sm">{t('mock.require')}</Text> : null}
-      {run.device || run.reason ? <Text tone="quiet" size="sm">{[run.device, run.reason && reason(run.reason)].filter(Boolean).join(', ')}</Text> : null}
-      {expanded ? <ol className="flex flex-col gap-1">{run.history.map((item, index) => (
-        <li key={index}><Text tone="quiet" size="sm">{[dateTime(item.at), item.actor, item.device, t(`mock.state.${item.state}`), reason(item.reason)].filter(Boolean).join(', ')}</Text></li>
-      ))}</ol> : null}
+      {run.state === 'off' && !run.canAllow ? (
+        <Text tone="quiet" size="sm">
+          {t('mock.require')}
+        </Text>
+      ) : null}
+      {run.device || run.reason ? (
+        <Text tone="quiet" size="sm">
+          {[run.device, run.reason && reason(run.reason)].filter(Boolean).join(', ')}
+        </Text>
+      ) : null}
+      {expanded ? (
+        <ol className="flex flex-col gap-1">
+          {run.history.map((item, index) => (
+            <li key={index}>
+              <Text tone="quiet" size="sm">
+                {[dateTime(item.at), item.actor, item.device, t(`mock.state.${item.state}`), reason(item.reason)].filter(Boolean).join(', ')}
+              </Text>
+            </li>
+          ))}
+        </ol>
+      ) : null}
       {dialog}
     </div>
   );

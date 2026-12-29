@@ -141,7 +141,7 @@ begin
 end $$;
 
 create function mandu_private.mock_ready(k mandu.tasks, person bigint) returns boolean language sql stable set search_path='' as $$
-  select mandu_private.agent_can_work(k,k.owner_id) and k.held_at is null and btrim(k.goal)<>'' and btrim(k.criteria)<>''
+  select mandu_private.agent_can_work(k,k.owner_id) and k.held_at is null and k.goal ~ '[^[:space:]]' and k.criteria ~ '[^[:space:]]'
     and exists(select from mandu.users a join mandu.users h on h.id=a.managed_by
       where a.id=k.owner_id and h.id=person and a.disabled_at is null and h.disabled_at is null
         and mandu_private.role_of(k.project_id,h.id) in ('owner','admin','member'))
@@ -177,13 +177,16 @@ begin
   if mandu_private.role_of(k.project_id,actor) is null then perform mandu_private.deny(); end if;
   select * into r from mandu.mock_runs where task_id=k.id order by generation desc limit 1;
   phase:=mandu_private.mock_state(r);
-  if r.id is null and (mandu_private.role_of(k.project_id,k.owner_id) is distinct from 'agent'
-    or not exists(select from mandu.mock_limits where project_id=k.project_id and enabled)) then return null; end if;
+  if r.id is null and mandu_private.role_of(k.project_id,k.owner_id) is distinct from 'agent' then return null; end if;
+  if not exists(select from mandu.mock_limits where project_id=k.project_id and enabled)
+    and (phase is null or phase not in ('stopping','check')) then return null; end if;
   eligible:=mandu_private.mock_ready(k,actor);
   can_stop:=mandu_private.role_of(k.project_id,actor) in ('owner','admin') or
-    exists(select from mandu.users where id=k.owner_id and managed_by=actor);
+    exists(select from mandu.users where id=r.agent and managed_by=actor and actor=r.manager);
   return jsonb_build_object('runId',r.id,'state',coalesce(phase,'off'),
-    'reason',case when phase='queued' then mandu_private.mock_block(k,clock_timestamp()) else r.reason end,
+    'reason',case when phase='queued' then mandu_private.mock_block(k,clock_timestamp())
+      when phase='check' and r.state<>'check' then case when r.deadline<=clock_timestamp() then 'timeout' else 'expired' end
+      else r.reason end,
     'device',(select name from mandu.agent_devices where id=r.device),
     'canAllow',eligible and (phase is null or phase in ('completed','stopped','failed')),
     'canStop',coalesce(can_stop and phase in ('queued','claimed','running'),false),
@@ -205,7 +208,8 @@ declare
   info jsonb;
 begin
   select * into p from mandu.projects where id=k.project_id for share;
-  perform 1 from mandu.users where id in (actor,k.owner_id,p.owner_id) order by id for share;
+  perform 1 from mandu.users where id in (actor,k.owner_id,p.owner_id,
+    (select agent from mandu.mock_runs where task_id=k.id order by generation desc limit 1)) order by id for share;
   perform 1 from mandu.memberships where project_id=p.id and user_id in (actor,k.owner_id) order by user_id for share;
   if not exists(select from mandu.users where id=actor and kind='human' and disabled_at is null)
     then perform mandu_private.deny(); end if;
@@ -217,7 +221,9 @@ begin
       then raise exception using errcode='MD409'; end if;
     insert into mandu.mock_runs(task_id,project_id,agent,manager,generation)
       values(k.id,p.id,k.owner_id,actor,coalesce(r.generation,0)+1);
-  elsif action='stop' and (info->>'canStop')::boolean and r.id=prior then
+  -- 첫 실패와 중지가 겹치면 같은 허용에서 생긴 재시도까지 멈춘다.
+  elsif action='stop' and (info->>'canStop')::boolean and (r.id=prior or (r.retry and exists(
+    select from mandu.mock_runs where id=prior and task_id=k.id and generation=r.generation-1 and state='failed'))) then
     perform mandu_private.stop_mock(k.id,null,null,'requested');
   elsif action='confirm' and (info->>'canConfirm')::boolean and r.id=prior and seen='check' then
     update mandu.mock_runs set state='stopped',confirmed_at=clock_timestamp(),confirmed_by=actor,reason='verified' where id=r.id;
@@ -274,7 +280,10 @@ begin
     and expires_at>clock_timestamp() and last_used_at>clock_timestamp()-interval '14 days' for share;
   if not found or daemon is null or mandu_private.role_of(p.id,actor) is distinct from 'agent' then perform mandu_private.deny(); end if;
   select * into r from mandu.mock_runs where task_id=k.id and id=ref and agent=actor for update;
-  if not found or (r.device is not null and (r.device<>server or r.instance<>daemon)) then perform mandu_private.deny(); end if;
+  if not found then perform mandu_private.deny(); end if;
+  -- 같은 제안을 받은 다른 서버는 경합에서 져도 다음 배정을 기다린다.
+  if action='claim' and r.device is not null then raise exception using errcode='MD410'; end if;
+  if r.device is not null and (r.device<>server or r.instance<>daemon) then perform mandu_private.deny(); end if;
   if r.generation is distinct from epoch or r.confirmed_at is not null or r.state in ('stopped','completed','failed')
     then raise exception using errcode='MD410'; end if;
   moment:=clock_timestamp();

@@ -17,7 +17,9 @@ const childEnv = { MANDU_DEV_MOCK_RUNS: '1' };
 export function supervise(until: number) {
   const scenario = process.env.MANDU_MOCK_SCENARIO;
   const guard = fork(entry, ['worker', 'guard'], {
-    execArgv: [], detached: true, stdio: ['ignore','ignore','ignore','ipc'],
+    execArgv: [],
+    detached: true,
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     env: { ...childEnv, MANDU_MOCK_SCENARIO: scenario === 'fail' || scenario === 'orphan' ? scenario : 'normal' },
   });
   const result = new Promise<Result>((resolve) => {
@@ -43,7 +45,7 @@ function gone(group: number): boolean {
 
 // 리더의 exit만으로는 증빙할 수 없다. 우리가 만든 전용 그룹 전체가 없어졌는지 확인한다.
 async function terminate(group: number): Promise<boolean> {
-  for (const signal of ['SIGTERM','SIGKILL'] as const) {
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
     try {
       process.kill(-group, signal);
     } catch (error) {
@@ -88,7 +90,9 @@ export function guardRun(): void {
     deadline = until;
     if (runner) return;
     runner = spawn(process.execPath, [entry, 'worker', 'mock'], {
-      detached: true, stdio: 'ignore', env: { ...childEnv, MANDU_MOCK_SCENARIO: process.env.MANDU_MOCK_SCENARIO },
+      detached: true,
+      stdio: 'ignore',
+      env: { ...childEnv, MANDU_MOCK_SCENARIO: process.env.MANDU_MOCK_SCENARIO },
     });
     runner.once('error', () => void finish('failed'));
     runner.once('exit', (code) => void finish(code === 0 ? 'completed' : 'failed'));
