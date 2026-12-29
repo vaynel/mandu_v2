@@ -621,7 +621,7 @@ test('작업 결과에서 검수자와 항목별 결과를 읽고 이전 판단�
       await expect(panel.getByText(criteria.split('\n')[1]!)).toBeVisible();
       expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
       if (name === 'mobile') await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
-      else await page.evaluate(() => window.scrollTo(0,0));
+      else await page.evaluate('window.scrollTo(0, 0)');
       await page.screenshot({path:testInfo.outputPath('inspection-'+name+'.png')});
       await panel.getByRole('button',{name:'접기'}).click();
       await panel.getByRole('button',{name:'이전 검수 1건'}).click();
