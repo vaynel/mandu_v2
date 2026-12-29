@@ -34,7 +34,7 @@ async function main(): Promise<void> {
   const failConfig = (message: string, usage: string, usageError: boolean) => (usageError ? fail(`${message}\n${usage}`, 2) : fail(message));
 
   if (command === 'worker') {
-    if (process.env.MANDU_DEV_MOCK_RUNS !== '1' || process.platform !== 'linux') return fail('모의 실행은 Linux 개발 설정에서만 사용할 수 있습니다.');
+    if (process.env.MANDU_DEV_MOCK_RUNS !== '1' || process.platform !== 'linux') return fail('모의 실행은 Linux 개발 설정에서만 사용할 수 있습니다.', 2);
     if (rest.length === 0) {
       await (await import('./worker.js')).runWorker().catch(() => fail('배정 연결을 확인하세요.'));
       return;

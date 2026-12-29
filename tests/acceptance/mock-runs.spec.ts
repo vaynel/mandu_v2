@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { buildApp, loadConfig } from '@mandu/api';
-import { createPool } from '@mandu/db';
+import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
 import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, SESSION_COOKIE, type SeededUser } from './fixtures.js';
 import { expectError, write } from './http.js';
 
-const db = createPool({ ...migratorDb, max: 3 });
+let db: Pool;
+test.beforeAll(() => {
+  db = createPool({ ...migratorDb, max: 3 });
+});
 const clients: APIRequestContext[] = [];
 const children = new Set<ChildProcess>();
 const secret = apiServerEnv.MANDU_SESSION_SECRET!;
@@ -505,6 +508,13 @@ test('서버 기본 설정은 경로가 닫혀 있고 중앙을 다시 시작해
   try {
     const disabled = await start('');
     try {
+      const project = await disabled.inject({
+        method: 'GET',
+        url: `/api/v1/projects/${t.project.publicId}`,
+        headers: { cookie: `${SESSION_COOKIE}=${t.owner.sessionToken}` },
+      });
+      expect(project.statusCode).toBe(200);
+      expect(project.json().project).not.toHaveProperty('mockRuns');
       expect((await disabled.inject({ method: 'GET', url: changes, headers })).statusCode).toBe(404);
       expect((await disabled.inject({ method: 'GET', url: t.settings, headers: { cookie: `${SESSION_COOKIE}=${t.owner.sessionToken}` } })).statusCode).toBe(
         404,

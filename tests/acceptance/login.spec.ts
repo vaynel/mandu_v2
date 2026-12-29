@@ -128,6 +128,8 @@ test('프로젝트 상세에는 구성원과 역할만 보이고 내부 번호�
       version: 1,
       // 스스로 나갈 수 있는지. 팀원은 나갈 수 있다.
       canLeave: true,
+      // 시험 서버에서만 연 모의 실행 경로의 지원 여부. 한도와 허용 이력은 포함하지 않는다.
+      mockRuns: true,
       members: [
         { id: alice.me.id, displayName: '앨리스 시험', role: 'owner', kind: 'human', managedBy: null },
         { id: carol.me.id, displayName: '캐럴 시험', role: 'member', kind: 'human', managedBy: null },

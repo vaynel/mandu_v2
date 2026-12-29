@@ -282,7 +282,7 @@ test('주소가 https가 아니거나, 토큰 파일이 상대 경로이거나 �
     expect(run.stderr).not.toContain('mandu_agt_');
     expect(run.stderr).not.toContain(t.token);
   }
-  // 하위 명령이 mcp가 아니면 사용법만 알리고 끝난다.
+  // 개발 설정을 켜지 않은 worker 명령은 배정에 연결하지 않고 끝난다.
   const usage = await runCli({ MANDU_URL: apiUrl, MANDU_TOKEN_FILE: t.mcp.tokenFile }, undefined, ['worker']);
   expect(usage).toMatchObject({ code: 2, stdout: '' });
 });
