@@ -677,6 +677,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'GET /worker/v1/projects/{project}/members',
     'GET /worker/v1/projects/{project}/tasks',
     'GET /worker/v1/tasks/{task}',
+    'GET /worker/v1/tasks/{task}/inspections',
     'GET /worker/v1/waiting',
     'PATCH /worker/v1/documents/{document}',
     'PATCH /worker/v1/tasks/{task}',

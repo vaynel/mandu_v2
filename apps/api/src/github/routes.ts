@@ -1,3 +1,4 @@
+import { inspectionsOf, inspectionsSchema } from './inspections.js';
 import { type Pool, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import { requireUser } from '../auth/session.js';
@@ -86,6 +87,11 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
 }
 
 export function registerPullWrite(app: FastifyInstance, prefix: '/worker/v1' | '/api/v1', github: Github | undefined, access: WorkerAccess) {
+  app.get<{ Params: { task: string }; Querystring: { offset?: string } }>(prefix + '/tasks/:task/inspections', {
+    schema: { params: taskParams, querystring: { type: 'object', additionalProperties: false,
+      properties: { offset: { type: 'string', pattern: '^[0-9]{1,7}$' } } }, response: { 200: inspectionsSchema } },
+  }, (request) => access.read(request, (tx) => inspectionsOf(tx, request.params.task, github, Number(request.query.offset ?? 0))));
+
   app.post<{ Params: { task: string }; Body: WriteBody<{ number: number; link: boolean }> }>(prefix + '/tasks/:task/pulls', {
     schema: { params: taskParams, querystring: noQuery, body: writeBody('change', { required: ['number', 'link'], properties: { number, link: bool } }), response: { 200: version } },
   }, async (request) => {

@@ -1,7 +1,7 @@
 import { type Pool, type Transaction, withScope } from '@mandu/db';
 import { type Reading, Repository, type Settings } from './client.js';
 
-interface Target { link: string; number: number }
+export interface Target { link: string; number: number }
 interface Links {
   project: string;
   owner: string;
@@ -19,7 +19,7 @@ export async function linksOf(tx: Transaction, task: string) {
 const interval = 60_000;
 const slowInterval = 15 * interval;
 interface Snapshot { reading: Reading | null; ended: boolean; closed: boolean; round: number; epoch: number }
-interface Scheduled extends Target { ended: boolean }
+interface Scheduled extends Target { ended: boolean; checked: string }
 interface Job { slow: boolean; last: number; run(): Promise<void> }
 
 function closed(reading: Reading) {
@@ -58,6 +58,8 @@ export class Github {
     const repo = this.approved(info.project, info.owner);
     return repo?.proof === info.fingerprint ? repo : undefined;
   }
+
+  forget(link: string) { this.readings.delete(link); }
 
   remember(link: string, reading: Reading, ended = false, round = reading.at) {
     this.readings.set(link, { reading, ended, round, closed: closed(reading), epoch: reading.epoch });
@@ -106,7 +108,7 @@ export class Github {
       const params = [repo.approval.project, repo.approval.owner, repo.proof];
       const scope = { userId: repo.approval.ownerId, project: repo.approval.project };
       const targets = (link: string | null) => withScope(pool, scope, async (tx) =>
-        (await tx.query<Scheduled>('select * from mandu.github_schedule($1,$2,$3,$4)', [...params, link])).rows);
+        (await tx.query<Scheduled>('select * from mandu.scheduled_pulls($1,$2,$3,$4)', [...params, link])).rows);
       // PR이 없는 기존 연결도 재시작 후 저장소 이름을 공개하기 전에 다시 확인한다.
       const connected = () => withScope(pool, scope, async (tx) =>
         (await tx.query<{ ok: boolean }>("select mandu.github_settings($1)->>'fingerprint' = $2 as ok",
@@ -135,16 +137,21 @@ export class Github {
         if (slow && last && round - last < slowInterval) continue;
         jobs.push({ slow, last, run: async () => {
           const previous = this.readings.get(first.link)?.reading ?? undefined;
-          const reading = await repo.read(auth, number, previous, async () => (await targets(first.link)).length > 0).catch(() => null);
-          for (const { link, ended } of group) {
-            if (reading && repo.epoch === auth.epoch) {
-              const saved = await withScope(pool, { ...scope, access: 'write' }, (tx) =>
-                tx.query<{ ok: boolean }>('select mandu.observe_github_pull($1,$2,$3,$4,$5) as ok',
-                  [...params, link, reading.pr.value.head])).catch(() => null);
-              if (saved?.rows[0]?.ok) {
-                this.remember(link, reading, ended, round);
-                continue;
+          const updated = new Set<string>();
+          const reading = await repo.read(auth, number, previous, async () => (await targets(first.link)).length > 0,
+            async (head) => {
+              for (const { link, checked } of group) {
+                if (repo.epoch !== auth.epoch || !repo.verified) break;
+                const saved = await withScope(pool, { ...scope, access: 'write' }, (tx) =>
+                  tx.query<{ ok: boolean }>('select mandu.observe_current_pull($1,$2,$3,$4,$5,$6) as ok',
+                    [...params, link, head, checked])).catch(() => null);
+                if (saved?.rows[0]?.ok) updated.add(link);
               }
+            }).catch(() => null);
+          for (const { link, ended } of group) {
+            if (reading && repo.epoch === auth.epoch && updated.has(link)) {
+              this.remember(link, reading, ended, round);
+              continue;
             }
             // 일시 실패해도 느린 확인 주기는 유지하고 이전 판정만 지운다.
             this.readings.set(link, { reading: null, ended, round, epoch: auth.epoch,

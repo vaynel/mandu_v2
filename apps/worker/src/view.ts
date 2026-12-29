@@ -52,6 +52,42 @@ const decision = z.object({
 });
 type Decision = z.infer<typeof decision>;
 
+const verdict = z.enum(['pass','changes','exception','solo']);
+const invalid = z.enum(['commit','linked','unlinked','goal','criteria','participated','reopened','superseded','exception','unavailable']);
+export const inspections = z.object({
+  version: z.number().int(), revision: z.number().int(), total: z.number().int(), canRecord: z.boolean(), canPass: z.boolean(),
+  criteria: z.array(z.string()), reference: z.string().default(''),
+  items: z.array(z.object({
+    by: person, creator: z.boolean(), at: z.iso.datetime({ offset: true }), revision: z.number().int(), verdict,
+    reason: invalid.nullable(), reference: z.string().default(''), criteria: z.array(z.string()), results: z.array(z.enum(['pass','changes'])), opinion: z.string(),
+    heads: z.array(z.object({ number: z.number().int().positive(), head: z.string().regex(/^[a-f0-9]{40}$/) })).max(10),
+  })).max(5),
+});
+const reasonText = { commit: '새 커밋', linked: 'PR 추가', unlinked: 'PR 해제', goal: '목표 변경', criteria: '완료 조건 변경',
+  participated: '검수자 작업 참여', reopened: '다시 열림', superseded: '새 검수', exception: '사람이 예외 처리', unavailable: '최신 상태 확인 불가' };
+const verdictText = { pass: '통과', changes: '수정 필요', exception: 'GitHub 확인 불가로 진행', solo: '독립 검수 없이 진행' };
+
+export function inspectionsView(fence: Fence, state: z.infer<typeof inspections>, offset: number, summary = false): View {
+  const items = state.items.slice(0, summary ? 2 : 1);
+  const lines = [fence.notice, '독립 검수 ' + state.total + '건, 목표와 완료 조건 버전 ' + state.revision + ', 확인할 항목 ' + state.criteria.length + '개'];
+  if (!summary) lines.push('현재 완료 조건 ' + fence.wrap(quote(state.criteria.join('\n'),10000)));
+  if (!summary && state.reference) lines.push('확인 방법 (참고) ' + fence.wrap(quote(state.reference,10000)));
+  const records = items.map((item) => {
+    const why = item.reason ? '무효 (' + reasonText[item.reason] + ')' : item.verdict === 'exception' || item.verdict === 'solo' ? '예외' : '유효';
+    const commits = item.heads.map((h) => '#' + h.number + ' ' + h.head).join(', ');
+    const opinion = quote(item.opinion, summary ? SNIPPET_LIMIT : TEXT_LIMIT);
+    lines.push([item.at, personText(fence,item.by), item.creator ? '업무 등록자' : '', why, verdictText[item.verdict],
+      '조건 버전 ' + item.revision, commits, fence.wrap(opinion)].filter(Boolean).join(' | '));
+    if (!summary) lines.push(...item.results.map((value,i) => (i+1) + '. ' + verdictText[value] + ' ' + fence.wrap(item.criteria[i] || '작업 결과')));
+    if (!summary && item.reference) lines.push('당시 확인 방법 (참고) ' + fence.wrap(quote(item.reference,10000)));
+    return { ...item, by: personData(item.by), reference: summary ? undefined : quote(item.reference,10000), opinion, criteria: summary ? undefined : item.criteria.map((line) => quote(line,10000)) };
+  });
+  const next = offset + items.length < state.total ? offset + items.length : null;
+  if (summary || next !== null) lines.push('항목별 검수와 이전 기록은 mandu_list_inspections로 조회' + (summary ? '' : ' (offset=' + next + ')'));
+  return { text: lines.join('\n'), data: { version: state.version, revision: state.revision, total: state.total,
+    can_pass: state.canPass, can_record: state.canRecord, reference: summary ? undefined : quote(state.reference,10000), criteria: summary ? undefined : state.criteria.map((line) => quote(line,10000)), items: records, next_offset: next } };
+}
+
 const detail = z.object({
   ...cardShape,
   canAddSubtask: z.boolean().optional(),
@@ -105,6 +141,7 @@ const detail = z.object({
   files: z.array(
     z.object({ id: z.string(), name: z.string(), contentType: z.string(), size: z.number(), createdAt: z.string(), uploadedBy: z.string().nullable(), uploadedByKind: z.string().nullable() }),
   ),
+  inspections: inspections.optional(),
   pulls: z.object({
     editable: z.boolean(),
     items: z.array(z.object({
@@ -614,6 +651,7 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
     if (task.status === 'todo' && (myId === null || task.owner?.id === myId)) actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
     actions.push({ tool: 'mandu_update_task', why: task.status === 'todo' ? '내가 고칠 수 있는 업무. 시작 전이라 책임자도 바꿀 수 있음' : '내가 고칠 수 있는 업무' }, { tool: 'mandu_report_progress', why: '작업 결과를 적을 수 있음' });
   }
+  if (task.inspections?.canRecord) actions.push({ tool: 'mandu_record_inspection', why: task.inspections.canPass ? 'PR 검수 기록' : '수정 필요 의견만 가능' });
   if (task.pulls?.editable) {
     actions.push({ tool: 'mandu_link_pr', why: '담당 업무에 PR 연결' });
     if (task.pulls.items.length) actions.push({ tool: 'mandu_unlink_pr', why: 'PR 연결 해제' });
@@ -770,13 +808,18 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
+  if (task.inspections && !focused && (task.inspections.total || task.pulls?.items.length)) {
+    const view = inspectionsView(fence, task.inspections, 0, true);
+    data.inspections = view.data;
+    lines.push(view.text.slice(fence.notice.length + 1));
+  }
   if (task.pulls && !focused) {
     data.pulls = task.pulls.items.map(({ number, url, checkedAt, current }) => ({
       number, url: url ?? null, checked_at: checkedAt, current: current && { ...current, title: quote(current.title) },
     }));
     for (const { number, url, checkedAt, current } of task.pulls.items) {
       const summary = current ? [fence.wrap(quote(current.title)), current.state, current.head, '검사 ' + current.checks].join(' | ') : '확인하지 못함';
-      lines.push('GitHub PR #' + number + (url ? ' ' + url : '') + ' | ' + summary + ' | 마지막 확인 ' + checkedAt);
+      lines.push('GitHub PR #' + number + (url ? ' ' + url : '') + ' | ' + summary + ' | 커밋 마지막 확인 ' + checkedAt);
     }
   }
   if (task.hold !== null) lines.push(`보류 중: ${fence.wrap(quote(task.hold.reason, reasonLimit))} (${task.hold.at}, ${namedText(fence, task.hold.by, task.hold.byKind)})`);

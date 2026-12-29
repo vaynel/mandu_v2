@@ -19,6 +19,7 @@ import {
   documentPageView,
   documentView,
   documentWrittenView,
+  inspections, inspectionsView,
   membersView,
   ownerText,
   projectsView,
@@ -52,6 +53,8 @@ export const TOOL_NAMES = [
   'mandu_report_progress',
   'mandu_record_progress',
   'mandu_attach_image',
+  'mandu_list_inspections',
+  'mandu_record_inspection',
   'mandu_link_pr',
   'mandu_unlink_pr',
   'mandu_advance_task',
@@ -489,6 +492,25 @@ export function createServer(client: ManduClient): McpServer {
     }),
   );
 
+  const inspection = z.strictObject({
+    heads: z.array(z.strictObject({ number: z.number().int().positive().max(2147483647), head: z.string().regex(/^[a-f0-9]{40}$/) }))
+      .min(1).max(10).describe('직접 검수한 PR 전부를 번호순으로, 커밋 전체 40자와 함께 보냅니다'),
+    results: z.array(z.enum(['pass','changes'])).min(1).max(5000).describe('mandu_list_inspections의 현재 완료 조건 순서대로 통과 또는 수정 필요'),
+    verdict: z.enum(['pass','changes']), opinion: z.string().trim().min(1).max(2000).describe('확인한 근거와 필요한 수정'),
+  });
+  server.registerTool('mandu_list_inspections', {
+    title: '검수 기록 보기', description: '현재 완료 조건과 참고할 확인 방법, 검수한 커밋, 항목별 결과, 의견, 무효 사유를 최신순으로 한 건씩 읽습니다.',
+    inputSchema: z.strictObject({ task_id: id('업무 id'), offset: z.number().int().min(0).max(9999999).default(0) }), annotations: read,
+  }, guard('read', async (args, signal) => {
+    const state = inspections.parse(await client.get('/worker/v1/tasks/' + args.task_id + '/inspections', { offset: args.offset }, signal));
+    return result(inspectionsView(new Fence(), state, args.offset));
+  }));
+  server.registerTool('mandu_record_inspection', {
+    title: '독립 검수 기록', description: '작업 또는 리뷰 단계에서 검수 결과를 기록합니다. 등록과 관리만 한 AI도 가능하며 작업 참여자는 통과로 기록할 수 없습니다. 단계를 넘기지 않습니다.',
+    inputSchema: z.strictObject({ task_id: id('업무 id'), version, inspection }), annotations: { ...add, openWorldHint: true },
+  }, guard('write', async (args, signal) => result(writtenView('검수를 기록했습니다.',
+    await patch(args.task_id, args.version, { inspection: args.inspection }, signal)))));
+
   for (const link of [true, false]) {
     server.registerTool(
       link ? 'mandu_link_pr' : 'mandu_unlink_pr',
@@ -552,14 +574,16 @@ export function createServer(client: ManduClient): McpServer {
       title: '남의 리뷰 판단',
       description:
         '판단 단계에 있는 남의 업무를 통과시키거나(pass) 앞 단계로 되돌립니다(return). 일반 업무의 리뷰와 문서 리뷰만 됩니다. 자기가 만들었거나 맡았거나 넘겼거나 작업한 업무, 리뷰 필수 업무의 코드 리뷰, 최종 승인은 서버가 거절합니다. 판단하기 전에 mandu_get_context로 완료 조건과 작업 결과를 읽고, 조건을 실제로 확인한 것만 통과시킵니다. 내 판단은 이력에 AI 팀원이 한 것으로 남습니다.',
-      inputSchema: z.strictObject({ task_id: id('업무 id'), version, decision: z.enum(['pass', 'return']).describe('pass는 통과, return은 앞 단계로 되돌리기') }),
-      annotations: add,
+      inputSchema: z.strictObject({ task_id: id('업무 id'), version, inspection: inspection.optional().describe('통과와 함께 남길 독립 검수. 이미 유효한 검수가 있으면 생략'), decision: z.enum(['pass', 'return']).describe('pass는 통과, return은 앞 단계로 되돌리기') }),
+      annotations: { ...add, openWorldHint: true },
     },
     guard('write', async (args, signal) => {
       if (!atGate(await stepBefore(args.task_id, args.version, signal))) {
         throw new LocalError('이 업무는 지금 판단 단계에 있지 않습니다. 판단할 리뷰가 없습니다. 자기 업무를 다음 단계로 넘기려면 mandu_advance_task를 쓰세요.');
       }
-      const task = await patch(args.task_id, args.version, { step: args.decision === 'pass' ? 'next' : 'back' }, signal);
+      if (args.inspection && args.decision !== 'pass') throw new LocalError('되돌릴 때는 먼저 mandu_record_inspection으로 수정 필요 의견을 남기세요.');
+      const task = await patch(args.task_id, args.version, { step: args.decision === 'pass' ? 'next' : 'back',
+        ...(args.inspection && { inspection: args.inspection }) }, signal);
       return result(writtenView(args.decision === 'pass' ? '리뷰를 통과시켰습니다.' : '앞 단계로 되돌렸습니다.', task, { decision: args.decision }));
     }),
   );

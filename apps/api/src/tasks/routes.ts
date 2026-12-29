@@ -1,3 +1,5 @@
+import { applyChange, inspectionInput, opinionSchema, soloInput, verifyChange } from '../github/inspections.js';
+import type { Github } from '../github/service.js';
 import { type Pool, type Transaction, withScope } from '@mandu/db';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { requireUser } from '../auth/session.js';
@@ -225,6 +227,7 @@ export async function detailOf(tx: Transaction, taskId: string): Promise<Detail>
 }
 
 export interface TaskRouteDeps {
+  github?: Github;
   config: Config;
   pool: Pool;
   /** 그림의 저장소. 넘기지 않으면 설정의 폴더(MANDU_FILES_DIR)에 만든다. 시험에서 저장소에 무엇이 쓰이는지 볼 때 넘긴다. */
@@ -304,7 +307,7 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
               additionalProperties: false,
               minProperties: 1,
               // status로는 시작(active)과 시작 취소(todo)만 하고, 그 뒤의 이동은 단계를 넘기거나(next) 되돌려서(back) 한다.
-              properties: { ...fields, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, before: nullable({ type: 'string', pattern: UUID }) },
+              properties: { ...fields, inspection: inspectionInput, solo: soloInput, exceptionReason: opinionSchema, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, before: nullable({ type: 'string', pattern: UUID }) },
             },
           },
         },
@@ -315,9 +318,10 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
       const user = await requireUser(pool, config, request);
       const { task } = request.params as { task: string };
       const { update, params } = request.body;
+      const verification = await verifyChange(pool, deps.github, (run) => withScope(pool, { userId: user.id }, run), task, request.body);
       const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
         runOperation(tx, update, 'update_task', task, params, async () => {
-          await tx.query('select mandu.update_task($1, $2, $3)', [task, update.expectedVersion, JSON.stringify(params)]);
+          await applyChange(tx, task, request.body, verification);
           const detail = await detailOf(tx, task);
           return { status: 200, body: { task: detail }, project: detail.projectId };
         }),
