@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { ManduApiError, type ManduClient } from './client.js';
 import { redact } from './config.js';
-import { explain, LocalError } from './errors.js';
+import { explain, LocalError, SUBTASK_RULE } from './errors.js';
 import { CODEX_PART_BYTES, CODEX_RESULT_BYTES, CODEX_RULE_BYTES, Fence, limitResult, RESULT_LIMIT } from './untrusted.js';
 import {
   accountView,
@@ -373,7 +373,8 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 등록',
       description:
-        '프로젝트에 새 업무를 할 일 상태로 등록합니다. 책임자를 정하지 않으면 내가 책임자가 되고, 등록한 뒤 mandu_start_task로 시작합니다. 다른 AI 팀원이나 사람에게 맡기려면 owner_id를 줍니다. 그 업무는 책임자의 할 일에 나오며, 내가 시작하거나 진행하지 않습니다. 응답을 받지 못해 도구가 다시 보내도 한 건만 생깁니다. 같은 업무를 두 번 만들지 않게, 실패했다고 나오면 mandu_list_tasks로 먼저 확인하세요.',
+        '프로젝트에 새 업무를 할 일 상태로 등록합니다. 책임자를 정하지 않으면 내가 책임자가 되고, 등록한 뒤 mandu_start_task로 시작합니다. 다른 AI 팀원이나 사람에게 맡기려면 owner_id를 줍니다. 그 업무는 책임자의 할 일에 나오며, 내가 시작하거나 진행하지 않습니다. 응답을 받지 못해 도구가 다시 보내도 한 건만 생깁니다. 같은 업무를 두 번 만들지 않게, 실패했다고 나오면 mandu_list_tasks로 먼저 확인하세요. ' +
+        SUBTASK_RULE,
       inputSchema: z.strictObject({
         project_id: id('프로젝트 id'),
         title,
@@ -382,7 +383,7 @@ export function createServer(client: ManduClient): McpServer {
         priority: priority.default('normal').describe('우선순위'),
         start: date.optional().describe('시작일'),
         due: date.optional().describe('마감일'),
-        parent_id: id('상위 업무 id. 하위 업무로 만들 때만').optional(),
+        parent_id: id('상위 업무 id. mandu_get_context에서 하위 업무 추가가 가능할 때만 지정합니다. 필수 하위 업무가 남으면 상위 업무를 완료할 수 없습니다').optional(),
         owner_id: id('책임자로 지정할 구성원의 계정 id(mandu_list_members의 id). 주지 않으면 assign_to_me를 따릅니다').optional(),
         assign_to_me: z
           .boolean()

@@ -54,6 +54,7 @@ type Decision = z.infer<typeof decision>;
 
 const detail = z.object({
   ...cardShape,
+  canAddSubtask: z.boolean().optional(),
   projectId: z.string(),
   goal: z.string(),
   criteria: z.string(),
@@ -607,6 +608,7 @@ const FIELD_LABEL: Record<LongField, string> = { goal: '목표', criteria: '완�
 /** 이 업무에서 내가 지금 할 수 있는 동작. 서버가 준 값(canEdit 등)으로만 정한다. 실제 허용은 호출할 때 서버가 다시 판단한다. */
 function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why: string }> {
   const actions: Array<{ tool: string; why: string }> = [];
+  if (task.canAddSubtask) actions.push({ tool: 'mandu_create_task', why: '이 업무의 id를 parent_id로 주면 필수 하위 업무를 추가할 수 있음' });
   if (task.canEdit) {
     // 내가 만들어 다른 구성원에게 할당했거나 책임자가 없는 업무는 시작하라고 권하지 않는다. 내 계정을 읽지 못했으면 가리지 않는다.
     if (task.status === 'todo' && (myId === null || task.owner?.id === myId)) actions.push({ tool: 'mandu_start_task', why: '내 업무이고 시작 전' });
