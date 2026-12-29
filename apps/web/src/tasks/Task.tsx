@@ -41,6 +41,7 @@ import { actionsOf, daysLate, todayIn } from './rules.js';
 import { Prose } from './Prose.js';
 import { PullRequests } from './PullRequests.js';
 import { Shots } from './Shots.js';
+import { FlowEditor } from './FlowEditor.js';
 import { Flow, useActionText, useStepName } from './steps.js';
 import { changeOf, Due, QuickAdd } from './Tasks.js';
 
@@ -130,9 +131,11 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const [editing, setEditing] = useState(false);
   const [inspectionRefresh, setInspectionRefresh] = useState(0);
   const [editingResult, setEditingResult] = useState(false);
-  useNoticeRefresh(reloadTask, editing || editingResult);
+  const [editingFlow, setEditingFlow] = useState(false);
+  useNoticeRefresh(reloadTask, editing || editingResult || editingFlow);
   useEffect(() => {
     setTab(null);
+    setEditingFlow(false);
     setEditing(false);
     setEditingResult(false);
     setMore(false);
@@ -168,6 +171,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
 
   const open = task.status !== 'done' && task.status !== 'canceled';
   const editable = task.canEdit && open;
+  const editFlow = editable && task.flowLocked < task.steps.length ? (
+    <Button size="sm" disabled={busy || editing || editingResult} aria-haspopup="dialog" onClick={() => setEditingFlow(true)}>{t('flow.edit')}</Button>
+  ) : null;
   // 고칠 수 없는 팀원은 같은 입력란에 바꿀 내용을 적어 수정을 요청한다.
   const requesting = !editable && task.canRequest && project.state === 'active';
   // 길어지는 내용은 탭으로 나눈다. 내가 처리할 수정 요청이 있으면 그 탭을 먼저 보여 준다.
@@ -696,6 +702,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             <>
               {/* 옆으로 밀지 않는 한 줄의 흐름. 다른 업무로 넘어가면 고른 단계를 잊는다. */}
               <Flow key={task.id} task={task} line />
+              {editFlow && <div className="flex justify-end">{editFlow}</div>}
 
               <Tabs<NarrowKey> id={tabId} label={t('task.tabs.label')} items={narrowTabs} active={narrowActive} onChange={pickNarrow} />
 
@@ -715,7 +722,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             </>
           ) : (
             <>
-              <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
+              <Panel id="task-flow-title" action={editFlow} title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
                 {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
                 <Flow key={task.id} task={task} />
               </Panel>
@@ -815,6 +822,15 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             else void send(() => (kind === 'cancel' ? api.cancelTask(task, reason) : api.reopenTask(task, reason)), t(kind === 'cancel' ? 'task.canceled' : 'task.reopened'));
           }}
         />
+      )}
+      {editingFlow && (
+        <FlowEditor task={task} busy={busy} close={() => setEditingFlow(false)} save={(steps) => {
+          const proposed = task.status !== 'todo';
+          void send(() => api.editFlow(task, steps), t(proposed ? 'flow.sent' : 'task.saved')).then(ok => {
+            setEditingFlow(false);
+            if (ok && proposed) setTab('requests');
+          });
+        }} />
       )}
       {dialog}
     </div>

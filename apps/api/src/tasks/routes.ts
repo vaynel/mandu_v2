@@ -39,6 +39,7 @@ const cardProperties = {
       properties: { key: { type: 'string' }, label: { type: 'string' }, shape: { enum: ['step', 'gate'] }, backTo: nullable({ type: 'integer' }) },
     },
   },
+  flowLocked: { type: 'integer' },
   stepPosition: nullable({ type: 'integer' }),
   canEdit: { type: 'boolean' },
   canAdvance: { type: 'boolean' },
@@ -323,6 +324,40 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
       const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
         runOperation(tx, update, 'update_task', task, params, async () => {
           await applyChange(tx, task, request.body, verification);
+          const detail = await detailOf(tx, task);
+          return { status: 200, body: { task: detail }, project: detail.projectId };
+        }),
+      );
+      return reply.code(outcome.status).send(outcome.body);
+    },
+  );
+
+  app.post<{ Body: WriteBody<{ steps: unknown[] }> }>(
+    '/api/v1/tasks/:task/flow',
+    {
+      schema: {
+        params: taskParams,
+        body: writeBody('change', { required: ['steps'], properties: {
+          steps: { type: 'array', minItems: 2, maxItems: 50, items: {
+            ...cardProperties.steps.items,
+            properties: {
+              ...cardProperties.steps.items.properties,
+              key: { type: 'string', minLength: 1, maxLength: 40 },
+              label: { type: 'string', minLength: 1, maxLength: 40 },
+              backTo: nullable({ type: 'integer', minimum: 1, maximum: 49 }),
+            },
+          } },
+        } }),
+        response: { 200: wrap('task', detailSchema) },
+      },
+    },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      const { task } = request.params as { task: string };
+      const { update, params } = request.body;
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, update, 'edit_task_flow', task, params, async () => {
+          await tx.query('select mandu.edit_task_flow($1, $2, $3)', [task, update.expectedVersion, JSON.stringify(params.steps)]);
           const detail = await detailOf(tx, task);
           return { status: 200, body: { task: detail }, project: detail.projectId };
         }),

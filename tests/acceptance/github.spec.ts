@@ -1698,3 +1698,20 @@ test('PR 거절을 화면에서 확인하고 입력한 글을 유지한 채 다�
     expect(t.creation.writes).toHaveLength(2);
   } finally { await page.close(); await t.close(); }
 });
+
+test('업무 흐름 편집을 제안하면 검수가 유지되고 승인하면 기존 검수가 무효가 된다', async () => {
+  const t = await reviewTeam();
+  try {
+    const task = await t.change(t.manager, { inspection: inspect(t.state.head) });
+    const steps = task.steps.map((s: { key: string }) => s.key === 'check' ? { ...s, label: '인수 확인' } : s);
+    const proposal = await t.call(t.owner, t.path + '/flow', { steps }, t.current());
+    expect(proposal.statusCode, proposal.body).toBe(200);
+    expect((await t.history()).items[0].reason).toBeNull();
+    const request = proposal.json().task.changeRequests[0];
+    const approve = '/api/v1/change-requests/' + request.id + '/approve';
+    expect((await t.call(t.ai, approve.replace('/api/', '/worker/'), {}, 0)).statusCode).toBe(403);
+    const approved = await t.call(t.admin, approve, {}, 0);
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect((await t.history()).items[0].reason).toBe('flow');
+  } finally { await t.close(); }
+});

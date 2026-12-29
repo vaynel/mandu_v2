@@ -48,7 +48,7 @@ function lines(fence: Fence, item: Item, limit: number, now: Date): string[] {
     else notes.push(`다른 대화가 하던 업무(${seen(`마지막 활동 ${ago}`)})`);
   }
   return [
-    `- 업무 id=${item.id} | 프로젝트 ${fence.wrap(quote(item.project.name, 80))} | 제목 ${fence.wrap(quote(item.title, 120))} | 단계 ${item.step ?? '없음'}${notes.length === 0 ? '' : ` | ${notes.join(' | ')}`}`,
+    `- 업무 id=${item.id} | 프로젝트 ${fence.wrap(quote(item.project.name, 80))} | 제목 ${fence.wrap(quote(item.title, 120))} | 단계 ${item.step === null ? '없음' : fence.wrap(item.step)}${notes.length === 0 ? '' : ` | ${notes.join(' | ')}`}`,
     item.progress === null ? '  진행 상황: 기록 없음' : `  진행 상황(${agoText(item.progress.at, now)}): 완료한 작업 ${text(item.progress.done)} | 남은 작업 ${text(item.progress.remaining)} | 다음 작업 ${text(item.progress.next)}`,
   ];
 }

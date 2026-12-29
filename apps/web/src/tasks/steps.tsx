@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import type { Person, Step, TaskCard, TaskDetail } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
-import { en } from '../lib/messages.js';
+import { en, ko } from '../lib/messages.js';
 import { shapeOf } from '../lib/people.js';
 import { Who } from '../ui/Avatar.js';
 import { Entries, Entry } from '../ui/Changes.js';
@@ -17,7 +17,7 @@ export function useStepName(): (step: Pick<Step, 'key' | 'label'> | null) => str
   return (step) => {
     if (step === null) return t('step.done');
     const key = `step.${step.key}` as MessageKey;
-    return key in en ? t(key) : step.label;
+    return key in en && ko[key] === step.label ? t(key) : step.label;
   };
 }
 
@@ -99,7 +99,7 @@ export function Flow({ task, line = false }: { task: TaskDetail; line?: boolean 
   }));
   const detail =
     step === undefined ? null : (
-      <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner} backTo={line && step.backTo !== null ? (steps[step.backTo - 1] ?? null) : null} />
+      <StepDetail id={detailId} step={step} state={states[index] ?? 'next'} record={records[index]!} owner={task.owner} backTo={step.backTo !== null ? (steps[step.backTo - 1] ?? null) : null} />
     );
 
   if (line) {
@@ -130,7 +130,7 @@ const STATE_TONE: Record<StepState, TagTone> = { done: 'ok', now: 'neutral', nex
 
 /**
  * 고른 단계의 정보: 종류와 상태, 지금 단계의 책임자, 이 단계를 넘기거나 돌려보낸 기록(최근 것부터).
- * backTo는 돌아가는 길을 그림으로 그리지 않았을 때, 이 판단 단계가 돌려보내는 단계다. 글로 적는다.
+ * 판단을 되돌릴 때의 목적지는 그림을 보지 않고도 확인할 수 있게 글로 적는다.
  */
 function StepDetail({ id, step, state, record, owner, backTo }: { id: string; step: Step; state: StepState; record: StepRecord; owner: Person | null; backTo: Step | null }) {
   const { t, dateTime } = useI18n();

@@ -14,6 +14,7 @@ export const FIELD: Record<string, MessageKey> = {
   docsRequired: 'task.field.docs',
   status: 'history.field.status',
   step: 'history.field.step',
+  flow: 'flow.title',
   hold: 'history.field.hold',
   pull: 'github.number',
   pullDismissed: 'github.dismissEvent',

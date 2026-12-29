@@ -35,10 +35,11 @@ function Reference({ notes }: { notes: string }) {
   </div>;
 }
 
-function RecordRow({ item, latest }: { item: Inspection; latest: boolean }) {
+function RecordRow({ item, latest, task }: { item: Inspection; latest: boolean; task: TaskDetail }) {
   const { t, dateTime } = useI18n();
   const step = useStepName();
   const [expanded, setExpanded] = useState(false);
+  const inspected = task.steps.find(s => s.key === item.step);
   const valid = !item.reason && item.verdict === 'pass';
   return <div className="flex min-w-0 flex-col gap-2">
     <div className="flex flex-wrap items-center gap-2">
@@ -53,7 +54,7 @@ function RecordRow({ item, latest }: { item: Inspection; latest: boolean }) {
     {item.reason && <Text tone={latest ? 'stop' : 'quiet'}>{t('inspect.invalid')} — {t(`inspect.${item.reason}`)}</Text>}
     {(latest || expanded) && <Text block tone="text"><bdi>{expanded || item.opinion.length <= 140 ? item.opinion : Array.from(item.opinion).slice(0, 140).join('') + '…'}</bdi></Text>}
     {expanded && <>
-      <Text size="xs">{step({ key: item.step, label: item.step })} / {t('inspect.revision', { revision: item.revision })}</Text>
+      <Text size="xs">{inspected ? step(inspected) + ' / ' : ''}{t('inspect.revision', { revision: item.revision })}</Text>
       {item.heads.map(({ number, head }) => <Text size="xs" key={number}>#{number} {head}</Text>)}
       <Reference notes={item.reference} />
       {item.results.map((value, index) => <div key={index} className="flex items-start gap-2">
@@ -160,7 +161,7 @@ export function InspectionPanel(props: Props) {
     action={showEditor && !editing && (available || state.canMove) && <Button size="sm" disabled={busy}
       onClick={() => setEditing(available ? 'record' : 'exception')}>{t(available ? 'inspect.record' : 'inspect.bypass')}</Button>}>
     <div className="flex min-w-0 flex-col gap-3">
-      {current ? <RecordRow key={current.at} item={current} latest /> : !offset && !editing && <Text>{t('inspect.none')}</Text>}
+      {current ? <RecordRow task={task} key={current.at} item={current} latest /> : !offset && !editing && <Text>{t('inspect.none')}</Text>}
       {current?.reason && state.canRecord && <Text strong>{t('inspect.again')}</Text>}
       {showEditor && !editing && available && !valid && state.canSolo &&
         <div><Button size="sm" disabled={busy} onClick={() => setEditing('solo')}>{t('inspect.solo')}</Button></div>}
@@ -170,7 +171,7 @@ export function InspectionPanel(props: Props) {
         <div><Button variant="quiet" size="sm" aria-expanded={history} onClick={() => { setHistory(!history); setOffset(0); }}>
           {t('inspect.previous', { count: state.total - 1 })}
         </Button></div>
-        {history && state.items.slice(offset ? 0 : 1).map((item) => <RecordRow key={item.at} item={item} latest={false} />)}
+        {history && state.items.slice(offset ? 0 : 1).map((item) => <RecordRow task={task} key={item.at} item={item} latest={false} />)}
         {history && state.total > 5 && <div className="flex gap-2">
           <Button disabled={!offset} onClick={() => setOffset(offset - 5)}>{t('alerts.prev')}</Button>
           <Button disabled={offset + 5 >= state.total} onClick={() => setOffset(offset + 5)}>{t('alerts.next')}</Button>

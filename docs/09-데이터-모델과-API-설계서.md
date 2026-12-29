@@ -156,6 +156,7 @@
 | GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |
+| POST /api/v1/tasks/{task}/flow | 업무 버전과 순서대로 정렬한 `steps`. 각 단계는 `key`, `label`, `shape`, 돌아갈 작업 순번 `backTo`(작업은 `null`)로 구성 | [단계 편집](10-프로젝트와-업무-관리-기능-명세서.md#45-업무-흐름도) 결과를 업무 상세로 반환. 시작 후에는 `flowLocked`까지 고정하고 변경안을 수정 요청에 추가 |
 | GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 다섯 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
 | GET /api/v1/notifications, GET /api/v1/notifications/count | 로그인한 사람의 [읽지 않은 업무 알림](10-프로젝트와-업무-관리-기능-명세서.md#443-읽지-않은-업무-알림)을 현재 권한으로 조회. 목록의 `offset`은 건너뛸 건수 | 읽지 않은 건수. 목록에는 종류, 시각, 현재 제목이나 질문, 수정 요청의 항목 이름과 이동할 대상도 포함 |
 | POST /api/v1/notifications/{notification}/read | 수신자가 볼 수 있는 알림에 읽은 기록 생성. 예상 버전은 0이고 반복해도 처음 읽은 시각을 유지 | 읽음 여부 |

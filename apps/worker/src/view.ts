@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { type Fence, type Quoted, quote, SNIPPET_LIMIT, TEXT_LIMIT } from './untrusted.js';
+import { Fence, type Quoted, quote, SNIPPET_LIMIT, TEXT_LIMIT } from './untrusted.js';
 
 /* 서버의 응답을 도구의 결과로 바꾼다.
    - 서버의 응답은 여기 스키마로 다시 확인하고, 스키마에 없는 값은 버린다.
@@ -54,7 +54,7 @@ const decision = z.object({
 type Decision = z.infer<typeof decision>;
 
 const verdict = z.enum(['pass','changes','exception','solo']);
-const invalid = z.enum(['commit','linked','unlinked','goal','criteria','participated','reopened','superseded','exception','unavailable']);
+const invalid = z.enum(['commit','linked','unlinked','goal','criteria','participated','reopened','superseded','exception','flow','unavailable']);
 export const inspections = z.object({
   version: z.number().int(), revision: z.number().int(), total: z.number().int(), canRecord: z.boolean(), canPass: z.boolean(),
   criteria: z.array(z.string()), reference: z.string().default(''),
@@ -65,7 +65,7 @@ export const inspections = z.object({
   })).max(5),
 });
 const reasonText = { commit: '새 커밋', linked: 'PR 추가', unlinked: 'PR 해제', goal: '목표 변경', criteria: '완료 조건 변경',
-  participated: '검수자 작업 참여', reopened: '다시 열림', superseded: '새 검수', exception: '사람이 예외 처리', unavailable: '최신 상태 확인 불가' };
+  participated: '검수자 작업 참여', reopened: '다시 열림', flow: '업무 흐름 변경', superseded: '새 검수', exception: '사람이 예외 처리', unavailable: '최신 상태 확인 불가' };
 const verdictText = { pass: '통과', changes: '수정 필요', exception: 'GitHub 확인 불가로 진행', solo: '독립 검수 없이 진행' };
 
 export function inspectionsView(fence: Fence, state: z.infer<typeof inspections>, offset: number, summary = false): View {
@@ -267,14 +267,15 @@ function stepOf(task: Card) {
   return { position: task.stepPosition, total: task.steps.length, key: current.key, label: current.label, shape: current.shape };
 }
 
-/**
- * 단계 이름은 서버가 정한 고정 값(mandu_private.set_default_steps)이라 자료로 싸지 않는다.
- * 프로젝트마다 단계 이름을 정하는 기능이 생기면 이름은 남이 쓴 글이 된다. 그때는 여기와 writtenView에서 경계로 싸야 한다.
- */
-function stepText(task: Card): string {
+/** 단계 이름은 업무를 편집한 사람이 쓴 자료다. */
+function stepData<T extends { label: string }>(step: T | null) {
+  return step === null ? null : { ...step, label: quote(step.label) };
+}
+
+function stepText(fence: Fence, task: Card): string {
   const step = stepOf(task);
   if (step === null) return task.status === 'todo' ? '시작 전' : '없음';
-  return `${step.position}/${step.total} ${step.label}${step.shape === 'gate' ? '(판단 단계)' : ''}`;
+  return `${step.position}/${step.total} ${fence.wrap(step.label)}${step.shape === 'gate' ? '(판단 단계)' : ''}`;
 }
 
 /** 답변을 기다리는 멈춘 요청 때문에 다음 단계로 넘길 수 없는지. 판단 단계로 넘어가거나 완료하는 이동만 막힌다. */
@@ -315,7 +316,7 @@ function cardData(task: Card) {
     id: task.id,
     title: quote(task.title, SNIPPET_LIMIT),
     status: task.status,
-    step: stepOf(task),
+    step: stepData(stepOf(task)),
     owner: personData(task.owner),
     priority: task.priority,
     start: task.start,
@@ -334,7 +335,7 @@ function cardLine(fence: Fence, task: Card): string {
     `id=${task.id}`,
     `제목 ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
     `상태 ${task.status}`,
-    `단계 ${stepText(task)}`,
+    `단계 ${stepText(fence, task)}`,
     `책임자 ${task.owner === null ? '없음' : `${fence.wrap(quote(task.owner.displayName, SNIPPET_LIMIT))}(${kindLabel(task.owner.kind)})`}`,
     `우선순위 ${task.priority}`,
     ...(task.due === null ? [] : [`마감 ${task.due}`]),
@@ -720,8 +721,8 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     title: quote(task.title, SNIPPET_LIMIT),
     status: task.status,
     status_reason: task.statusReason === null ? null : quote(task.statusReason, reasonLimit),
-    step: stepOf(task),
-    steps: task.steps.map((step, index) => ({ position: index + 1, key: step.key, label: step.label, shape: step.shape })),
+    step: stepData(stepOf(task)),
+    steps: task.steps.map((step, index) => ({ position: index + 1, key: step.key, label: quote(step.label), shape: step.shape, back_to: step.backTo })),
     owner: personData(task.owner),
     owner_is_me: options.myId !== null && task.owner?.id === options.myId,
     created_by: personData(task.createdBy),
@@ -810,7 +811,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     ...(guided === null ? [] : guided.rules),
     `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,
     `제목: ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
-    `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason, reasonLimit))})`} | 지금 단계: ${stepText(task)} | 흐름: ${task.steps.map((s) => `${s.label}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
+    `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason, reasonLimit))})`} | 지금 단계: ${stepText(fence, task)} | 흐름: ${task.steps.map((s) => `${fence.wrap(s.label)}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
@@ -930,15 +931,15 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
       total: documentAsked.total,
       items: documentAsked.items.map((i) => ({ request_id: i.id, action: i.action, kind: i.kind, document_id: i.documentId, title: quote(i.title, SNIPPET_LIMIT), stale: i.stale, at: i.at })),
     },
-    to_review: { total: waiting.review.total, items: waiting.review.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: i.step, owner: who(i.owner), submitted_by: who(i.by), at: i.at })) },
+    to_review: { total: waiting.review.total, items: waiting.review.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: stepData(i.step), owner: who(i.owner), submitted_by: who(i.by), at: i.at })) },
     to_approve: { total: waiting.request.total, items: waiting.request.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, requested_by: who(i.by), at: i.at })) },
     my_open_requests: { total: waiting.sent.total, items: waiting.sent.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, owner: who(i.owner), at: i.at })) },
-    my_submitted_reviews: { total: waiting.submitted.total, items: waiting.submitted.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: i.step, on_hold: i.onHold, at: i.at })) },
+    my_submitted_reviews: { total: waiting.submitted.total, items: waiting.submitted.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, step: stepData(i.step), on_hold: i.onHold, at: i.at })) },
     answered_requests: {
       total: waiting.answered.total,
       items: waiting.answered.items.map((i) => ({ request_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, state: i.state, by: who(i.by), note: i.note === null ? null : quote(i.note, SNIPPET_LIMIT), at: i.at })),
     },
-    review_outcomes: { total: waiting.reviewed.total, items: waiting.reviewed.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, outcome: i.outcome, step: i.step, by: who(i.by), at: i.at })) },
+    review_outcomes: { total: waiting.reviewed.total, items: waiting.reviewed.items.map((i) => ({ task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, outcome: i.outcome, step: stepData(i.step), by: who(i.by), at: i.at })) },
   };
   const title = (t: { id: string; title: string }) => `id=${t.id} ${fence.wrap(quote(t.title, SNIPPET_LIMIT))}`;
   const lines = [fence.notice];
@@ -946,7 +947,7 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   lines.push(`내 차례: 추가 설명을 요청받은 결정 요청 ${clarify.length}건${some({ total: clarify.length, items: clarifyShown })}(mandu_explain_decision).`);
   for (const i of clarifyShown) lines.push(`- 결정 요청 id=${i.id} | 업무 ${title(i.task)} | 질문 ${fence.wrap(quote(i.question, SNIPPET_LIMIT))} | 추가 설명 요청 ${i.ask === null || i.ask === '' ? '(적은 글 없음)' : fence.wrap(quote(i.ask, SNIPPET_LIMIT))}`);
   lines.push(`내 차례: 내가 판단할 수 있는 리뷰 ${waiting.review.total}건${some(waiting.review)}(mandu_review_task).`);
-  for (const i of waiting.review.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step?.label ?? '없음'} | 넘긴 사람 ${personText(fence, i.by)} | ${i.at}`);
+  for (const i of waiting.review.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step === null ? '없음' : fence.wrap(i.step.label)} | 넘긴 사람 ${personText(fence, i.by)} | ${i.at}`);
   lines.push(`내 차례: 내가 승인할 수 있는 수정 요청 ${waiting.request.total}건${some(waiting.request)}(mandu_decide_request).`);
   for (const i of waiting.request.items) lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | 요청한 사람 ${personText(fence, i.by)} | ${i.at}`);
   lines.push(`결정 요청에 온 답변 ${decided.total}건${some(decided)}(끝나지 않은 업무 전부와 최근 7일).`);
@@ -964,13 +965,13 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   lines.push(`기다리는 것: 내가 올려 답을 기다리는 수정 요청 ${waiting.sent.total}건${some(waiting.sent)}.`);
   for (const i of waiting.sent.items) lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | ${i.at}`);
   lines.push(`기다리는 것: 내가 판단 단계로 넘겨 남의 판단을 기다리는 업무 ${waiting.submitted.total}건${some(waiting.submitted)}.`);
-  for (const i of waiting.submitted.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step.label}${i.onHold ? ' | 보류 중' : ''} | ${i.at}`);
+  for (const i of waiting.submitted.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${fence.wrap(i.step.label)}${i.onHold ? ' | 보류 중' : ''} | ${i.at}`);
   lines.push(`최근 7일에 온 답: 수정 요청 ${waiting.answered.total}건${some(waiting.answered)}.`);
   for (const i of waiting.answered.items) {
     lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | ${i.state === 'approved' ? '승인' : '반려'} | ${personText(fence, i.by)}${i.note === null || i.note === '' ? '' : ` | 글 ${fence.wrap(quote(i.note, SNIPPET_LIMIT))}`} | ${i.at}`);
   }
   lines.push(`최근 7일에 온 답: 내 업무의 판단 ${waiting.reviewed.total}건${some(waiting.reviewed)}.`);
-  for (const i of waiting.reviewed.items) lines.push(`- 업무 ${title(i.task)} | ${i.outcome === 'passed' ? '통과' : '되돌림'}${i.step === null ? '' : ` | 단계 ${i.step.label}`} | ${personText(fence, i.by)} | ${i.at}`);
+  for (const i of waiting.reviewed.items) lines.push(`- 업무 ${title(i.task)} | ${i.outcome === 'passed' ? '통과' : '되돌림'}${i.step === null ? '' : ` | 단계 ${fence.wrap(i.step.label)}`} | ${personText(fence, i.by)} | ${i.at}`);
   return { text: lines.join('\n'), data };
 }
 
@@ -978,12 +979,13 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
 export const ownerText = (task: Detail): string =>
   task.owner === null ? '책임자가 없습니다. 정할 때까지 시작할 수 없습니다.' : `책임자는 ${kindLabel(task.owner.kind)}(id=${task.owner.id})입니다. 책임자가 시작하고 진행합니다.`;
 
-/** 쓰기 뒤의 결과. 남이 쓴 글은 싣지 않는다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
+/** 쓰기 뒤의 결과. 단계 이름은 자료 경계 안에 둔다. 바뀐 버전과 지금 단계, 다음에 할 일만 알린다. */
 export function writtenView(what: string, task: Detail, extra: Record<string, unknown> = {}): View {
   const step = stepOf(task);
+  const fence = new Fence();
   const waitingOnOthers = step?.shape === 'gate' && !task.canAdvance;
-  const data = { task_id: task.id, project_id: task.projectId, version: task.version, status: task.status, step, waiting_for_review: waitingOnOthers, open_requests: task.openRequests, ...extra };
-  const lines = [`${what} 업무 id=${task.id}, 새 버전 ${task.version}, 상태 ${task.status}, 지금 단계 ${stepText(task)}.`];
+  const data = { task_id: task.id, project_id: task.projectId, version: task.version, status: task.status, step: stepData(step), waiting_for_review: waitingOnOthers, open_requests: task.openRequests, ...extra };
+  const lines = [fence.notice, `${what} 업무 id=${task.id}, 새 버전 ${task.version}, 상태 ${task.status}, 지금 단계 ${stepText(fence, task)}.`];
   if (task.pullPending) lines.push('확인되지 않은 PR이 있습니다. mandu_get_context에서 요청을 확인하세요.');
   if (waitingOnOthers) lines.push('판단 단계입니다. 다른 구성원의 판단을 기다립니다. 스스로 넘기지 말고 mandu_list_waiting으로 답을 확인하세요.');
   return { text: lines.join('\n'), data };

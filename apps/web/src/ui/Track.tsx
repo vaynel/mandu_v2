@@ -19,7 +19,7 @@ export function Track({ label, steps }: { label: string; steps: TrackStep[] }) {
         const last = index === steps.length - 1;
         const turn = step.gate && step.state === 'now';
         return (
-          <li key={step.key} className={cx('flex min-w-0 flex-col gap-1', last ? 'flex-none' : 'flex-1 pr-2')}>
+          <li key={step.key} className={cx('flex min-w-0 flex-col gap-1', last ? 'max-w-1/3 flex-none' : 'flex-1 pr-2')}>
             <span className="flex h-3 items-center gap-1.5 pl-0.5" aria-hidden="true">
               <span
                 className={cx(
