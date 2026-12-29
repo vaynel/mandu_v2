@@ -589,7 +589,8 @@ export interface InspectionInput {
   heads: Array<{ number: number; head: string }>;
 }
 export interface Inspection extends Omit<InspectionInput, 'verdict'> {
-  verdict: Verdict | 'exception';
+  verdict: Verdict | 'exception' | 'solo';
+  reference: string;
   reason: 'commit' | 'linked' | 'unlinked' | 'goal' | 'criteria' | 'participated' | 'reopened' | 'superseded' | 'exception' | 'unavailable' | null;
   creator: boolean;
   by: Person;
@@ -600,7 +601,7 @@ export interface Inspection extends Omit<InspectionInput, 'verdict'> {
 }
 export interface Inspections {
   version: number; revision: number; total: number; canPass: boolean; canRecord: boolean; canMove: boolean;
-  criteria: string[]; items: Inspection[];
+  canSolo: boolean; criteria: string[]; reference: string; items: Inspection[];
 }
 
 export interface Pulls {
@@ -614,7 +615,7 @@ export const api = {
   github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
   inspections: (id: string, offset = 0) => request<Inspections>(task(id) + '/inspections?offset=' + offset),
-  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; step?: 'next' }) =>
+  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next' }) =>
     write(task(target.id), params, target.version, 'PATCH'),
   pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
   setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),

@@ -1,4 +1,4 @@
-import { applyChange, inspectionInput, opinionSchema, verifyChange } from '../github/inspections.js';
+import { applyChange, inspectionInput, opinionSchema, soloInput, verifyChange } from '../github/inspections.js';
 import type { Github } from '../github/service.js';
 import { type Pool, type Transaction, withScope } from '@mandu/db';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
@@ -307,7 +307,7 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
               additionalProperties: false,
               minProperties: 1,
               // status로는 시작(active)과 시작 취소(todo)만 하고, 그 뒤의 이동은 단계를 넘기거나(next) 되돌려서(back) 한다.
-              properties: { ...fields, inspection: inspectionInput, exceptionReason: opinionSchema, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, before: nullable({ type: 'string', pattern: UUID }) },
+              properties: { ...fields, inspection: inspectionInput, solo: soloInput, exceptionReason: opinionSchema, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, before: nullable({ type: 'string', pattern: UUID }) },
             },
           },
         },

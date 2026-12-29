@@ -687,31 +687,94 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       {waitsForDecision ? <Note tone="turn">{t('reason.task.decision_pending')}</Note> : null}
       {waitsForSubtasks ? <Note>{t('reason.task.subtasks_open')}</Note> : null}
 
-      {narrow ? (
-        <>
-          {/* 옆으로 밀지 않는 한 줄의 흐름. 다른 업무로 넘어가면 고른 단계를 잊는다. */}
-          <Flow key={task.id} task={task} line />
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
+          {narrow ? (
+            <>
+              {/* 옆으로 밀지 않는 한 줄의 흐름. 다른 업무로 넘어가면 고른 단계를 잊는다. */}
+              <Flow key={task.id} task={task} line />
 
-          <Tabs<NarrowKey> id={tabId} label={t('task.tabs.label')} items={narrowTabs} active={narrowActive} onChange={pickNarrow} />
+              <Tabs<NarrowKey> id={tabId} label={t('task.tabs.label')} items={narrowTabs} active={narrowActive} onChange={pickNarrow} />
 
-          <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
-            {decisionPanels}
-            {detailPanel}
-            {workLog}
-          </div>
-          <div id={`${tabId}-result-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={narrowActive !== 'result'}>
+              <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={narrowActive !== 'detail'}>
+                {decisionPanels}
+                {detailPanel}
+                {workLog}
+              </div>
+              <div id={`${tabId}-related-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-related`} hidden={narrowActive !== 'related'}>
+                {subPanel}
+                {linksPanel}
+              </div>
+              <div id={`${tabId}-log-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-log`} hidden={narrowActive !== 'log'}>
+                {requestsPanel}
+                {historyPanel}
+              </div>
+            </>
+          ) : (
+            <>
+              <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
+                {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
+                <Flow key={task.id} task={task} />
+              </Panel>
+
+              <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />
+
+              <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
+                {decisionPanels}
+                {detailPanel}
+                {workLog}
+              </div>
+
+              <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>
+                {subPanel}
+              </div>
+
+              <div id={`${tabId}-links-panel`} role="tabpanel" aria-labelledby={`${tabId}-links`} hidden={active !== 'links'}>
+                {linksPanel}
+              </div>
+
+              <div id={`${tabId}-requests-panel`} role="tabpanel" aria-labelledby={`${tabId}-requests`} hidden={active !== 'requests'}>
+                {requestsPanel}
+              </div>
+
+              <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
+                {historyPanel}
+              </div>
+            </>
+          )}
+          {/* 화면 폭이 바뀌어도 검수 중인 커밋, 항목별 입력과 의견을 유지한다. */}
+          <div id={`${tabId}-result-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
             {pullPanel}
             {resultPanel}
           </div>
-          <div id={`${tabId}-related-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-related`} hidden={narrowActive !== 'related'}>
-            {subPanel}
-            {linksPanel}
-          </div>
-          <div id={`${tabId}-log-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-log`} hidden={narrowActive !== 'log'}>
-            {requestsPanel}
-            {historyPanel}
-          </div>
-
+        </div>
+        {!narrow && (
+          <aside className="order-first min-w-0 lg:sticky lg:top-4 lg:order-none lg:w-aside lg:flex-none" aria-label={t('task.side.label')}>
+            <Fold
+              id="task-plan-title"
+              title={t('task.section.plan')}
+              facts={
+                <>
+                  <span>{task.owner === null ? t('task.owner.none') : personName(task.owner.displayName, task.owner.kind)}</span>
+                  {late ? (
+                    <Text tone="stop" strong>
+                      {t('task.due.on', { date: date(task.due!) })}
+                    </Text>
+                  ) : (
+                    <span>{task.due === null ? t('task.due.none') : t('task.due.on', { date: date(task.due) })}</span>
+                  )}
+                  <span>{t(`priority.${task.priority}` as MessageKey)}</span>
+                </>
+              }
+              footer={planActions}
+            >
+              {planFields}
+            </Fold>
+          </aside>
+        )}
+      </div>
+      {narrow && (
+        <>
           {/* 지금 할 일은 화면 아래에 붙어 있다. 세부 정보와 덜 쓰는 동작은 … 단추로 여는 창에 있다. */}
           <ActionBar
             label={t('task.bar.label')}
@@ -736,68 +799,6 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             {planFields}
           </Sheet>
         </>
-      ) : (
-        <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-          <div className="flex min-w-0 flex-col gap-4 lg:flex-1">
-            <Panel id="task-flow-title" title={t('flow.title')} note={<FlowLegend step={t('flow.legend.step')} gate={t('flow.legend.gate')} back={t('flow.legend.back')} />} flush>
-              {/* 다른 업무로 넘어가면 고른 단계를 잊는다. */}
-              <Flow key={task.id} task={task} />
-            </Panel>
-
-            <Tabs<TabKey> id={tabId} label={t('task.tabs.label')} items={tabs} active={active} onChange={setTab} />
-
-            <div id={`${tabId}-detail-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-detail`} hidden={active !== 'detail'}>
-              {decisionPanels}
-              {detailPanel}
-              {workLog}
-            </div>
-
-            <div id={`${tabId}-sub-panel`} role="tabpanel" aria-labelledby={`${tabId}-sub`} hidden={active !== 'sub'}>
-              {subPanel}
-            </div>
-
-            <div id={`${tabId}-links-panel`} role="tabpanel" aria-labelledby={`${tabId}-links`} hidden={active !== 'links'}>
-              {linksPanel}
-            </div>
-
-            <div id={`${tabId}-requests-panel`} role="tabpanel" aria-labelledby={`${tabId}-requests`} hidden={active !== 'requests'}>
-              {requestsPanel}
-            </div>
-
-            <div id={`${tabId}-result-panel`} className="flex flex-col gap-4" role="tabpanel" aria-labelledby={`${tabId}-result`} hidden={active !== 'result'}>
-              {pullPanel}
-              {resultPanel}
-            </div>
-
-            <div id={`${tabId}-history-panel`} role="tabpanel" aria-labelledby={`${tabId}-history`} hidden={active !== 'history'}>
-              {historyPanel}
-            </div>
-          </div>
-
-          {/* 넓은 화면에서는 오른쪽에 늘 펼쳐 둔다. 중간 폭에서는 값 한 줄만 흐름도 위에 보여 주다가 누르면 입력란을 펼친다. */}
-          <aside className="order-first min-w-0 lg:sticky lg:top-4 lg:order-none lg:w-aside lg:flex-none" aria-label={t('task.side.label')}>
-            <Fold
-              id="task-plan-title"
-              title={t('task.section.plan')}
-              facts={
-                <>
-                  <span>{task.owner === null ? t('task.owner.none') : personName(task.owner.displayName, task.owner.kind)}</span>
-                  {late ? (
-                    <Text tone="stop" strong>
-                      {t('task.due.on', { date: date(task.due!) })}
-                    </Text>
-                  ) : (
-                    <span>{task.due === null ? t('task.due.none') : t('task.due.on', { date: date(task.due) })}</span>
-                  )}
-                  <span>{t(`priority.${task.priority}` as MessageKey)}</span>
-                </>
-              }
-              footer={planActions}
-            >
-              {planFields}
-            </Fold>
-          </aside>
-        </div>
       )}
 
       {reasonFor === null ? null : (

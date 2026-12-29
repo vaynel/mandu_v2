@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildApp, Github, loadConfig } from '@mandu/api';
 import { createPool } from '@mandu/db';
@@ -66,6 +67,13 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     return app.inject({ url, method: patch ? 'PATCH' : params ? 'POST' : 'GET', headers: { ...headers, origin },
       ...(params && { payload: { params, update: { operationId, expectedVersion } } }) });
   };
+  const linkSession = async (who: SeededUser, taskId: string) => {
+    const result = await app.inject({ url:'/worker/v1/agent-signals', method:'POST', headers:bearer(who.agentToken!),
+      payload:{ session: Buffer.from(randomUUID().replaceAll('-', ''), 'ascii').toString('base64url'),
+        tool:'claude-code', signal:'link', at:new Date().toISOString(), taskId } });
+    expect(result.statusCode,result.body).toBe(200);
+    return result.json().taskId;
+  };
   const root = '/api/v1/projects/' + project.publicId;
   const created = await call(owner, root + '/tasks', { title: '읽지 않은 알림 개수 갱신', ownerId: ai.publicId }, 0);
   expect(created.statusCode, created.body).toBe(201);
@@ -94,7 +102,7 @@ async function team(mode: 'approved' | 'wrong' | 'disabled' = 'approved') {
     await app.close();
     await Promise.all([pool.end(), db.end()]);
   };
-  return { owner, other, member, admin, ai, db, project, task, origin, settings, pulls, worker, state, logs, calls, call, connect, saved, refused, close,
+  return { owner, other, member, admin, ai, db, project, task, origin, settings, pulls, worker, state, logs, calls, call, linkSession, connect, saved, refused, close,
     refresh: () => github.poll(pool) };
 }
 
@@ -445,13 +453,13 @@ const criteria = '1. 알림을 읽으면 개수가 줄어든다\n2. 다른 사�
 const opinion = '두 계정으로 확인했습니다. 읽은 사람의 개수만 줄었습니다.';
 const inspect = (head: string, numbers = [42]) => ({ heads: numbers.map((number) => ({ number, head })), results: ['pass','pass'], verdict: 'pass', opinion });
 
-async function reviewTeam(required = false, result = '') {
+async function reviewTeam(required = false, result = '', mode: 'managed' | 'solo' | 'default' = 'default') {
   const t = await team();
   const manager = await addSignedInAgent(t.db, 'Claude', secret, t.admin.id);
   await t.db.query("insert into mandu.memberships(project_id,user_id,role) values($1,$2,'member')", [t.project.id, manager.id]);
   await t.connect();
   const created = await t.call(manager, '/worker/v1/projects/' + t.project.publicId + '/tasks',
-    { title: '알림 개수 갱신', criteria, result, ownerId: t.ai.publicId }, 0);
+    { title: '알림 개수 갱신', criteria, result, ownerId: mode === 'managed' ? t.member.publicId : t.ai.publicId }, 0);
   expect(created.statusCode,created.body).toBe(201);
   const task = created.json().task.id;
   const path = '/api/v1/tasks/' + task;
@@ -473,39 +481,60 @@ async function reviewTeam(required = false, result = '') {
     return response.json().task;
   }
   async function attach(number: number, link = true) {
-    const result = await t.call(t.ai,urlOf(t.ai)+'/pulls',{number,link},version);
+    const result = await t.call(worker,urlOf(worker)+'/pulls',{number,link},version);
     expect(result.statusCode,result.body).toBe(200);
     version = result.json().version;
   }
   const history = async (who: SeededUser = manager) => (await t.call(who,urlOf(who)+'/inspections')).json();
+  const worker = mode === 'solo' ? t.owner : t.ai;
+  if (mode === 'managed') {
+    await change(manager,{goal:'읽은 알림 제외', ownerId:manager.publicId});
+    // 훅은 등록자가 쓰는 두 도구 모두 연결 신호를 보낸다. 서버는 작업 중인 책임자만 연결한다.
+    expect(await t.linkSession(manager,task)).toBeNull();
+    const recorded = await t.call(manager,urlOf(manager)+'/agent-decisions',{content:'두 계정으로 검증',reason:'알림 분리 확인'},0);
+    expect(recorded.statusCode,recorded.body).toBe(201);
+    expect(await t.linkSession(manager,task)).toBeNull();
+    await change(t.owner,{priority:'high',ownerId:t.ai.publicId});
+  }
+  if (mode === 'solo') await change(t.owner,{ownerId:t.owner.publicId});
   if (required) await change(t.owner,{reviewRequired:true});
-  await change(t.ai,{status:'active'});
-  await change(t.ai,{step:'next',result:'읽은 알림을 뺀 개수를 표시합니다.'});
-  if (required) await change(t.ai,{step:'next'});
+  await change(worker,{status:'active'});
+  if (mode === 'managed') expect(await t.linkSession(t.ai,task)).toBe(task);
+  await change(worker,{step:'next',result:'읽은 알림을 뺀 개수를 표시합니다.'});
+  if (required) await change(worker,{step:'next'});
   await attach(42);
-  return { ...t, manager, task, path, change, attach, history, current: () => version };
+  async function lifecycle(verb: 'cancel' | 'reopen') {
+    const response = await t.call(t.owner,path+'/'+verb,{reason:'흐름 변경'},version);
+    expect(response.statusCode,response.body).toBe(200);
+    version=response.json().task.version;
+  }
+  return { ...t, manager, task, path, change, attach, history, lifecycle, current: () => version };
 }
 
-test('관리 AI 등록부터 작업 중 검수와 수정, 병합 뒤 사람 승인까지 검수 이력만 남고 GitHub 쓰기는 없다', async () => {
-  const t = await reviewTeam();
+test('관리 AI 등록부터 작업 중 검수와 수정, 병합 뒤 사람 승인까지 검수 이력만 남고 GitHub 쓰기는 없다', async ({page}) => {
+  const t = await reviewTeam(false,'','managed');
   try {
     const initial = inspect(t.state.head);
     await t.change(t.manager,{inspection:{ ...initial, results:['pass','changes'], verdict:'changes', opinion:'다른 사람의 개수도 확인해 주세요.' }});
     await t.change(t.ai,{result:'다른 계정의 개수가 유지되는 것을 확인했습니다.'});
     await t.change(t.manager,{inspection:initial});
     const context = (await t.call(t.manager,t.path.replace('/api/', '/worker/'))).json().task;
-    expect(context.inspections.items).toMatchObject([{ creator:true, opinion, verdict:'pass', reason:null, heads:initial.heads, revision:1,
+    expect(context.inspections.items).toMatchObject([{ creator:true, opinion, verdict:'pass', reason:null, heads:initial.heads, revision:2,
       results:initial.results, by:{id:t.manager.publicId,kind:'agent'} }, {verdict:'changes',reason:'superseded'}]);
     t.state.merged = true;
     await t.change(t.ai,{step:'next'});
     await t.change(t.manager,{step:'next'},400,'task.gate_by_other');
     const count = t.calls.length;
-    expect((await t.change(t.owner,{step:'next'})).status).toBe('done');
+    await page.context().addCookies([{name:SESSION_COOKIE,value:t.owner.sessionToken,url:t.origin}]);
+    await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
+    await page.getByRole('button',{name:'통과하고 완료',exact:true}).click();
+    await expect(page.getByRole('button',{name:/리뷰.*끝남/})).toBeVisible();
+    expect((await t.call(t.owner,t.path)).json().task.status).toBe('done');
     expect(t.calls.slice(count).filter((p) => p.endsWith('/pulls/42'))).toHaveLength(1);
     expect(t.calls.join(' ')).not.toMatch(/\/merge|deploy/);
     expect((await t.history()).total).toBe(2);
     await t.change(t.ai,{inspection:initial},403);
-  } finally { await t.close(); }
+  } finally { await page.close(); await t.close(); }
 });
 
 test('로그인하지 않은 사람, 외부인, 작업자, 보관한 프로젝트와 다른 서버의 이전 책임자는 검수를 통과시키지 못한다', async () => {
@@ -520,10 +549,10 @@ test('로그인하지 않은 사람, 외부인, 작업자, 보관한 프로젝�
     await t.change(t.owner,{ownerId:t.admin.publicId});
     await t.change(t.member,{inspection},400,'inspection.self');
     await t.change({...t.ai,agentToken:await addAgentToken(t.db,t.ai.id,'second')},{inspection},400,'inspection.self');
-    await t.change(t.owner,{inspection},400,'inspection.self');
+    await t.change(t.owner,{inspection});
     await t.db.query("update mandu.projects set state='archived' where id=$1",[t.project.id]);
     await t.change(t.manager,{inspection},403);
-    expect((await t.history()).total).toBe(0);
+    expect((await t.history()).total).toBe(1);
   } finally { await t.close(); }
 });
 
@@ -726,14 +755,18 @@ test('섞인 목록의 완료 조건도 빠짐없이 검수하고 조회 중 목
   } finally { await t.close(); }
 });
 
-test('이전에 작업한 세션만 남아 있는 AI도 다른 서버에서 통과 검수를 기록하지 못한다', async () => {
+test('세션 연결만 남은 등록자는 검수할 수 있고 진행 기록을 남기면 서버를 바꿔도 통과하지 못한다', async () => {
   const t = await reviewTeam();
   try {
     await t.db.query(`insert into mandu.agent_work(task_id,user_id,device_id,tool,session_key,resumed,state,signal_at,ended_at,end_reason)
       select k.id,d.user_id,d.id,'claude-code',$3,false,'ended',now(),now(),'session'
       from mandu.tasks k, mandu.agent_devices d where k.public_id=$1 and d.user_id=$2`,[t.task,t.manager.id,Buffer.alloc(32)]);
     const another = {...t.manager,agentToken:await addAgentToken(t.db,t.manager.id,'second')};
-    await t.change(another,{inspection:inspect(t.state.head)},400,'inspection.self');
+    await t.change(another,{inspection:inspect(t.state.head)});
+    await t.db.query(`insert into mandu.task_progress(task_id,written_by,done,remaining,next)
+      select id,$2,'작업','','' from mandu.tasks where public_id=$1`,[t.task,t.manager.id]);
+    expect((await t.history()).items[0].reason).toBe('participated');
+    await t.change(t.manager,{inspection:inspect(t.state.head)},400,'inspection.self');
   } finally { await t.close(); }
 });
 
@@ -755,4 +788,232 @@ test('이미 리뷰 중인 PR 업무는 현재 단계에서 검수하고 설정�
     expect(result.json().task.status).toBe('done');
     expect((await t.history()).total).toBe(0);
   } finally { await disabled.close(); await pool.end(); await t.close(); }
+});
+
+test('작업 참여와 관리 이력 각각을 구분하고 관리만 한 검수자의 통과는 유지한다', async () => {
+  const t = await reviewTeam();
+  try {
+    const from = {from:'이전',to:'이후'};
+    const step = (a: string, b: string) => ({step:{from:{key:a},to:{key:b}}});
+    const work = [
+      ['결과',{result:from}], ['그림 추가',{file:{from:null,to:'사진'}}], ['그림 삭제',{file:{from:'사진',to:null}}],
+      ['PR 연결',{pull:{from:null,to:11}}], ['PR 해제',{pull:{from:11,to:null}}],
+      ['작업 단계 이동',step('work','check')], ['여러 항목 중 결과',{priority:from,result:from}],
+    ] as const;
+    const management = [
+      ['목표',{goal:from}], ['완료 조건',{criteria:from}], ['우선순위',{priority:from}], ['시작일',{start:from}],
+      ['마감일',{due:from}], ['책임자',{owner:from}], ['리뷰 필수',{reviewRequired:from}],
+      ['보류',{hold:{from:null,to:'사유'}}], ['보류 해제',{hold:{from:'사유',to:null}}],
+      ['선행 관계',{predecessor:from}], ['결정 요청',{decisionRequested:from}], ['정한 사항',{agentDecision:from}],
+      ['수정 요청',{request:from}], ['수정 승인',{title:from}], ['판단 단계 이동',step('check','work')],
+      ['시작',{step:{from:null,to:{key:'req'}},status:{from:'todo',to:'active'}}],
+    ] as const;
+    for (const [name,changes] of [...work,...management]) {
+      await test.step(name,async () => {
+        const actor = await addSignedInUser(t.db,name,secret);
+        await t.db.query("insert into mandu.memberships(project_id,user_id,role) values($1,$2,'member')",[t.project.id,actor.id]);
+        await t.db.query(`insert into mandu.task_changes(task_id,version,changed_by,requested_by,changes)
+          select id,version,$2,$3,$4 from mandu.tasks where public_id=$1`,
+          [t.task,actor.id,name==='수정 승인'?t.member.id:null,changes]);
+        const blocked = work.some(([label]) => name === label);
+        expect((await t.history(actor)).canPass,name).toBe(!blocked);
+        if (blocked) await t.change(actor,{inspection:inspect(t.state.head)},400,'inspection.self');
+      });
+    }
+    await t.change(t.manager,{inspection:inspect(t.state.head)});
+    await t.change(t.manager,{priority:'urgent'});
+    expect((await t.history()).items[0].reason).toBeNull();
+    await t.change(t.manager,{criteria:criteria+' 변경'});
+    expect((await t.history()).items[0].reason).toBe('criteria');
+    await t.change(t.manager,{inspection:inspect(t.state.head)});
+    await t.change(t.owner,{ownerId:t.manager.publicId});
+    await t.change(t.owner,{ownerId:t.ai.publicId});
+    expect((await t.history()).items[0].reason).toBe('participated');
+    await t.change(t.manager,{inspection:inspect(t.state.head)},400,'inspection.self');
+  } finally { await t.close(); }
+});
+
+test('일반 업무의 사람 작업자는 최신 커밋에 한해 이유를 남기고 독립 검수 없이 진행한다', async () => {
+  const t = await reviewTeam(false,'','solo');
+  try {
+    const solo = {reason:'개인 작업으로 직접 확인',heads:inspect(t.state.head).heads};
+    await t.change(t.owner,{step:'next',solo},400,'inspection.invalid');
+    await t.change(t.owner,{step:'next'});
+    const params = {step:'next',solo};
+    await t.change(t.owner,{inspection:inspect(t.state.head)},400,'inspection.self');
+    await t.change(null,params,401);
+    await t.change(t.other,params,403);
+    await t.change(t.member,params,403);
+    await t.change(t.manager,params,400);
+    expect((await t.history(t.manager)).canSolo).toBe(false);
+    await t.change(t.owner,{...params,solo:{...solo,reason:'\u200b'}},400,'inspection.invalid');
+    await t.change(t.owner,{...params,inspection:inspect(t.state.head)},400,'inspection.invalid');
+    t.state.unavailable=true;
+    await t.change(t.owner,params,400,'inspection.unavailable');
+    t.state.unavailable=false;
+    t.state.head='a'.repeat(40);
+    await t.change(t.owner,params,400,'inspection.changed');
+    const heads = inspect(t.state.head).heads;
+    expect((await t.change(t.owner,{step:'next',solo:{...solo,heads}})).status).toBe('done');
+    await t.change(t.owner,{step:'next',solo:{...solo,heads}},403);
+    expect((await t.history()).items[0]).toMatchObject({verdict:'solo',results:[],heads,opinion:solo.reason,by:{id:t.owner.publicId}});
+  } finally { await t.close(); }
+});
+
+test('리뷰 필수 업무는 작업한 사람이 단계 권한이 있어도 독립 검수를 생략할 수 없다', async () => {
+  const t=await reviewTeam(true);
+  try {
+    await t.change(t.owner,{priority:'high',result:'결과 작성'});
+    await t.change(t.ai,{step:'next'});
+    expect((await t.history(t.owner)).canMove).toBe(true);
+    expect((await t.history(t.owner)).canSolo).toBe(false);
+    await t.change(t.owner,{step:'next',solo:{reason:'혼자 작업',heads:inspect(t.state.head).heads}},403);
+  } finally { await t.close(); }
+});
+
+test('제목과 확인 방법을 결과에서 분리하고 다른 절의 번호 없는 조건과 빈 조건을 보존한다', async () => {
+  const t=await reviewTeam();
+  try {
+    for (const title of ['[확인 방법]','## 확인 방법']) {
+      await t.change(t.ai,{criteria:['[완료 조건]',criteria,'일반 문장',title,'- 화면 확인','기록 확인','# 추가 조건','마지막 문장'].join('\r\n')});
+      expect(await t.history()).toMatchObject({criteria:[...criteria.split('\n'),'일반 문장','마지막 문장'],reference:'- 화면 확인\n기록 확인'});
+      await t.change(t.manager,{inspection:{...inspect(t.state.head),results:Array(4).fill('pass')}});
+    }
+    await t.change(t.ai,{criteria:'[기능] 알림을 표시한다 [확인]\n#42 관련 변경\n#제목\n조건'});
+    expect((await t.history()).criteria).toEqual(['[기능] 알림을 표시한다 [확인]','조건']);
+    await t.change(t.ai,{criteria:'[조건]\n# 확인 방법\n자료 확인'});
+    expect(await t.history()).toMatchObject({criteria:[''],reference:'자료 확인'});
+    await t.change(t.manager,{inspection:{...inspect(t.state.head),results:['pass']}});
+    expect((await t.history()).items[1].criteria).toHaveLength(4);
+  } finally { await t.close(); }
+});
+
+test('휴대전화와 컴퓨터에서 일곱 항목을 채우고 하나만 수정한 뒤 참고와 의견을 확인한다', async ({page},testInfo) => {
+  const t = await reviewTeam();
+  const lines = ['읽은 알림을 개수에서 제외한다','다른 사람의 개수는 유지한다','모든 알림을 읽으면 숫자를 숨긴다',
+    '새 알림이 오면 개수를 갱신한다','다시 접속해도 읽은 상태를 유지한다','목록에서 해당 업무를 연다','휴대전화와 컴퓨터에서 표시가 같다']
+    .map((line,i) => (i+1)+'. '+line);
+  try {
+    await t.change(t.manager,{criteria:['[완료 조건]',...lines,'','[확인 방법]','두 계정으로 로그인해 알림을 비교합니다.'].join('\n')});
+    await t.change(t.ai,{step:'next'});
+    await page.context().addCookies([{name:SESSION_COOKIE,value:t.member.sessionToken,url:t.origin}]);
+    await page.goto(t.origin+'/projects/'+t.project.publicId+'/tasks/'+t.task);
+    const panel = page.getByRole('region',{name:'독립 검수'});
+    await panel.getByRole('button',{name:'검수 기록'}).click();
+    await expect(panel.getByRole('combobox')).toHaveCount(8);
+    await panel.getByRole('button',{name:/확인 방법/}).click();
+    await expect(panel.getByText('두 계정으로 로그인해 알림을 비교합니다.')).toBeVisible();
+    await panel.getByRole('button',{name:/확인 방법/}).click();
+    await panel.getByRole('button',{name:'모두 통과로 채우기'}).click();
+    for (const label of [...lines,'최종 판단']) await expect(panel.getByLabel(label)).toHaveValue('pass');
+    await panel.getByLabel(lines[2]!).selectOption('changes');
+    await expect(panel.getByLabel('최종 판단')).toHaveValue('changes');
+    await expect(panel.getByLabel(lines[3]!)).toHaveValue('pass');
+    await expect(panel.getByRole('button',{name:'검수 기록 후 단계 통과'})).toHaveCount(0);
+    await panel.getByLabel('전체 의견').fill('모두 읽은 뒤에도 숫자 0이 보입니다.');
+    for (const [name,width,height] of [['desktop',1366,1080],['mobile',390,844]] as const) {
+      await page.setViewportSize({width,height});
+      await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
+      expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(width);
+      const fields = panel.getByRole('combobox');
+      const first = await fields.first().boundingBox();
+      const last = await fields.last().boundingBox();
+      expect(last!.y-first!.y).toBeLessThan(460);
+      await page.screenshot({path:testInfo.outputPath('form-'+name+'.png')});
+    }
+    await panel.getByRole('button',{name:'기록하기',exact:true}).click();
+    await expect(panel.getByRole('button',{name:'자세히'})).toBeVisible();
+    await expect(panel.getByText('모두 읽은 뒤에도 숫자 0이 보입니다.')).toBeVisible();
+    expect((await t.history()).items[0].results).toEqual(lines.map((_,i)=>i===2?'changes':'pass'));
+  } finally { await page.close(); await t.close(); }
+});
+
+test('작업한 사람이 화면에서 이유를 남기면 단독 진행이 검수 통과와 구분된다',async ({page},testInfo) => {
+  const t=await reviewTeam(false,'','solo');
+  try {
+    await t.change(t.owner,{step:'next'});
+    await page.context().addCookies([{name:SESSION_COOKIE,value:t.owner.sessionToken,url:t.origin}]);
+    await page.goto(t.origin+'/projects/'+t.project.publicId+'/tasks/'+t.task);
+    const panel=page.getByRole('region',{name:'독립 검수'});
+    await panel.getByRole('button',{name:'독립 검수 없이 진행'}).click();
+    const proceed=panel.getByRole('button',{name:'이유를 남기고 진행'});
+    await expect(proceed).toBeDisabled();
+    await panel.getByLabel('독립 검수 없이 진행하는 이유').fill('개인 작업으로 직접 확인했습니다.');
+    await panel.evaluate((element) => element.scrollIntoView({block:'center'}));
+    await page.screenshot({path:testInfo.outputPath('solo.png')});
+    await proceed.click();
+    await expect(page.getByRole('button',{name:/리뷰.*끝남/})).toBeVisible();
+    await page.getByRole('tab',{name:'작업 결과'}).click();
+    await expect(panel.getByText('독립 검수 없이 진행',{exact:true})).toBeVisible();
+    await expect(panel.getByText('유효한 검수')).toHaveCount(0);
+    await expect(panel.getByText('개인 작업으로 직접 확인했습니다.')).toBeVisible();
+  } finally { await page.close(); await t.close(); }
+});
+
+test('다시 열고 리뷰 필수로 바꿔도 이전 흐름에서 작업 단계를 넘긴 계정은 통과할 수 없다', async () => {
+  const t=await reviewTeam();
+  try {
+    await t.lifecycle('cancel');
+    await t.lifecycle('reopen');
+    await t.change(t.ai,{status:'active'});
+    await t.change(t.owner,{step:'next'});
+    expect((await t.history(t.owner)).canPass).toBe(false);
+    await t.lifecycle('cancel');
+    await t.lifecycle('reopen');
+    await t.change(t.admin,{reviewRequired:true});
+    await t.change(t.ai,{status:'active'});
+    await t.change(t.owner,{inspection:inspect(t.state.head)},400,'inspection.self');
+  } finally { await t.close(); }
+});
+
+test('이관 전 세션을 먼저 닫은 옛 책임자와 시작 전 관리 세션을 구분한다',async () => {
+  const t=await reviewTeam();
+  const tx=await t.db.connect();
+  try {
+    const former=await addSignedInAgent(t.db,'이전 담당',secret,t.owner.id);
+    await t.db.query("insert into mandu.memberships(project_id,user_id,role) values($1,$2,'member')",[t.project.id,former.id]);
+    await t.change(t.owner,{ownerId:former.publicId});
+    expect(await t.linkSession(former,t.task)).toBe(t.task);
+    await t.db.query("update mandu.agent_work set state='ended',ended_at=now(),end_reason='session' where user_id=$1",[former.id]);
+    await t.change(t.owner,{ownerId:t.ai.publicId});
+    await tx.query('begin');
+    await tx.query(`insert into mandu.agent_work(task_id,user_id,device_id,tool,session_key,resumed,state,signal_at,started_at,ended_at,end_reason)
+      select k.id,d.user_id,d.id,'claude-code',$3,false,'ended',k.created_at,k.created_at,k.created_at,'session'
+      from mandu.tasks k, mandu.agent_devices d where k.public_id=$1 and d.user_id=$2`,[t.task,t.manager.id,Buffer.alloc(32)]);
+    await tx.query(`insert into mandu.task_workers(task_id,user_id,confirmed)
+      select k.id,u.id,false from mandu.tasks k,mandu.users u where k.public_id=$1 and u.id in ($2,$3)
+      on conflict (task_id,user_id) do update set confirmed=false`,[t.task,t.manager.id,former.id]);
+    const participants = async () => (await tx.query(`select mandu_private.worked_on(k,$2) as former,
+      mandu_private.worked_on(k,$3) as manager from mandu.tasks k where k.public_id=$1`,[t.task,former.id,t.manager.id])).rows[0];
+    expect(await participants()).toEqual({former:false,manager:false});
+    await tx.query(readFileSync(new URL('../../packages/db/migrations/044_inspection_backfill.sql',import.meta.url),'utf8'));
+    await tx.query(readFileSync(new URL('../../packages/db/migrations/046_inspection_previous_owner.sql',import.meta.url),'utf8'));
+    expect(await participants()).toEqual({former:true,manager:false});
+  } finally { await tx.query('rollback'); tx.release(); await t.close(); }
+});
+
+test('보관한 프로젝트의 사람 작업자도 독립 검수 없이 진행할 수 없다',async () => {
+  const t=await reviewTeam(false,'','solo');
+  try {
+    await t.change(t.owner,{step:'next'});
+    await t.db.query("update mandu.projects set state='archived' where id=$1",[t.project.id]);
+    await t.change(t.owner,{step:'next',solo:{reason:'직접 확인',heads:inspect(t.state.head).heads}},403);
+  } finally { await t.close(); }
+});
+
+test('이관 시점에 취소된 업무에서도 진행 중 책임자였던 계정은 남는다', async () => {
+  const t=await reviewTeam();
+  const tx=await t.db.connect();
+  try {
+    await t.change(t.owner,{ownerId:t.manager.publicId});
+    expect(await t.linkSession(t.manager,t.task)).toBe(t.task);
+    await t.db.query("update mandu.agent_work set state='ended',ended_at=now(),end_reason='session' where user_id=$1",[t.manager.id]);
+    await t.lifecycle('cancel');
+    await tx.query('begin');
+    await tx.query('update mandu.task_workers set confirmed=false where user_id=$1',[t.manager.id]);
+    await tx.query(readFileSync(new URL('../../packages/db/migrations/044_inspection_backfill.sql',import.meta.url),'utf8'));
+    await tx.query(readFileSync(new URL('../../packages/db/migrations/046_inspection_previous_owner.sql',import.meta.url),'utf8'));
+    const row=await tx.query('select mandu_private.worked_on(k,$2) as participated from mandu.tasks k where public_id=$1',[t.task,t.manager.id]);
+    expect(row.rows[0].participated).toBe(true);
+  } finally { await tx.query('rollback'); tx.release(); await t.close(); }
 });

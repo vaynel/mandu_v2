@@ -14,12 +14,13 @@ const heads = { type: 'array', maxItems: 10, items: strict({
 }) };
 const results = { type: 'array', maxItems: 5000, items: { enum: ['pass', 'changes'] } };
 export const opinionSchema = { ...text, minLength: 1, maxLength: 2000, pattern: '\\S' };
+export const soloInput = strict({ reason: opinionSchema, heads: { ...heads, minItems: 1 } });
 export const inspectionInput = strict({ verdict: { enum: ['pass','changes'] }, opinion: opinionSchema,
   results: { ...results, minItems: 1 }, heads: { ...heads, minItems: 1 } });
 export const inspectionsSchema = strict({
-  version: integer, revision: integer, criteria: labels, total: integer, gate: bool, canMove: bool, canPass: bool, canRecord: bool,
+  version: integer, revision: integer, criteria: labels, reference: text, canSolo: bool, total: integer, gate: bool, canMove: bool, canPass: bool, canRecord: bool,
   items: { type: 'array', items: strict({ by: personSchema, creator: bool, at: text, step: text,
-    verdict: { enum: ['pass','changes','exception'] }, opinion: text, revision: integer, results, criteria: labels, heads,
+    verdict: { enum: ['pass','changes','exception','solo'] }, opinion: text, revision: integer, results, criteria: labels, reference: text, heads,
     reason: { anyOf: [text, { type: 'null' }] } }) },
 });
 
@@ -38,7 +39,7 @@ export async function inspectionsOf(tx: Transaction, task: string, github: Githu
     if (item.verdict === 'exception') continue;
     if (!pulls?.items.length || item.heads.length !== pulls.items.length ||
         item.heads.some(({ number, head }, i) => pulls.items[i]?.number !== number || pulls.items[i]?.current?.head !== head)) {
-      item.reason ??= 'unavailable';
+      if (item.verdict !== 'solo') item.reason ??= 'unavailable';
     }
     // 승인된 연결을 확인할 수 없으면 과거 커밋도 공개하지 않는다.
     if (!pulls?.items.some((pr) => pr.url)) item.heads = [];

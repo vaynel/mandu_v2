@@ -499,14 +499,14 @@ export function createServer(client: ManduClient): McpServer {
     verdict: z.enum(['pass','changes']), opinion: z.string().trim().min(1).max(2000).describe('확인한 근거와 필요한 수정'),
   });
   server.registerTool('mandu_list_inspections', {
-    title: '검수 기록 보기', description: '현재 완료 조건과 검수한 커밋, 항목별 결과, 의견, 무효 사유를 최신순으로 한 건씩 읽습니다.',
+    title: '검수 기록 보기', description: '현재 완료 조건과 참고할 확인 방법, 검수한 커밋, 항목별 결과, 의견, 무효 사유를 최신순으로 한 건씩 읽습니다.',
     inputSchema: z.strictObject({ task_id: id('업무 id'), offset: z.number().int().min(0).max(9999999).default(0) }), annotations: read,
   }, guard('read', async (args, signal) => {
     const state = inspections.parse(await client.get('/worker/v1/tasks/' + args.task_id + '/inspections', { offset: args.offset }, signal));
     return result(inspectionsView(new Fence(), state, args.offset));
   }));
   server.registerTool('mandu_record_inspection', {
-    title: '독립 검수 기록', description: '작업 또는 리뷰 단계에서 검수 결과를 기록합니다. 업무 등록만 한 AI도 가능하며 작업 참여자는 통과로 기록할 수 없습니다. 단계를 넘기지 않습니다.',
+    title: '독립 검수 기록', description: '작업 또는 리뷰 단계에서 검수 결과를 기록합니다. 등록과 관리만 한 AI도 가능하며 작업 참여자는 통과로 기록할 수 없습니다. 단계를 넘기지 않습니다.',
     inputSchema: z.strictObject({ task_id: id('업무 id'), version, inspection }), annotations: { ...add, openWorldHint: true },
   }, guard('write', async (args, signal) => result(writtenView('검수를 기록했습니다.',
     await patch(args.task_id, args.version, { inspection: args.inspection }, signal)))));
