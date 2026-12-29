@@ -701,7 +701,6 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'POST /worker/v1/tasks/{task}/files',
     'POST /worker/v1/tasks/{task}/progress',
     'POST /worker/v1/tasks/{task}/pulls',
-    'POST /worker/v1/tasks/{task}/pulls/create',
   ];
 
   async function routes(): Promise<string[]> {

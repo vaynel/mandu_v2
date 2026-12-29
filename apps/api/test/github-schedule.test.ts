@@ -29,7 +29,6 @@ function fixture(extra: number[] = []) {
       saved.set(args[3]!, { head: args[4]!, checkedAt: new Date().toISOString() });
       return { rows: [{ ok: true }] };
     }
-    if (sql.includes('mandu.pull_creation')) return { rows: [{ info: null }] };
     if (sql.includes('mandu.github_links')) {
       const row = rows[Number(args[0]) - 1]!;
       const info = { ...approval, fingerprint, items: [{ ...row, ...saved.get(row.link) }] };

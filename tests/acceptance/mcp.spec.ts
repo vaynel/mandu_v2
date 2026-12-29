@@ -31,7 +31,6 @@ const ALLOWED_TOOLS = [
   'mandu_attach_image',
   'mandu_cancel_request',
   'mandu_create_document',
-  'mandu_create_pr',
   'mandu_create_task',
   'mandu_decide_request',
   'mandu_explain_decision',

@@ -17,8 +17,6 @@ export const FIELD: Record<string, MessageKey> = {
   flow: 'flow.title',
   hold: 'history.field.hold',
   pull: 'github.number',
-  pullDismissed: 'github.dismissEvent',
-  pullRequested: 'github.requested',
   predecessor: 'history.field.predecessor',
   file: 'history.field.file',
   result: 'history.field.result',

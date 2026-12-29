@@ -38,7 +38,7 @@ function useValueText(): (field: string, value: unknown) => string {
 }
 
 /** 이전 값이 없는 기록: 등록과, 결정 요청에 관한 것. 무엇에서 바뀌었는지를 적지 않는다. */
-const isEvent = (field: string) => field === 'created' || field === 'pullRequested' || field === 'pullDismissed' || field === 'agentDecision' || field.startsWith('decision');
+const isEvent = (field: string) => field === 'created' || field === 'agentDecision' || field.startsWith('decision');
 
 /** 수정 이력. 최근 것부터, 버전마다 누가 무엇을 어떻게 바꿨는지 보여 준다. */
 export function History({ history }: { history: TaskRevision[] }) {
@@ -74,7 +74,7 @@ export function History({ history }: { history: TaskRevision[] }) {
                   <Change
                     key={field}
                     label={t(FIELD[field] ?? 'history.field.other')}
-                    from={isEvent(field) ? undefined : text(field, change.from)}
+                    from={isEvent(field) || !('from' in change) ? undefined : text(field, change.from)}
                     // 결정한 기록은 질문과 답을 두 줄로 적는다.
                     to={field === 'decisionAnswered' ? `${text(field, change.from)}\n${text(field, change.to)}` : text(field, change.to)}
                     toLabel={t('history.to')}

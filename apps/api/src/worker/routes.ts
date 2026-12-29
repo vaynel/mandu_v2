@@ -690,7 +690,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     );
 
     registerWorkerDocumentRoutes(worker, { read, write });
-    registerPullWrite(worker, '/worker/v1', deps, { read, write });
+    registerPullWrite(worker, '/worker/v1', deps.github, { read, write });
     if (config.mockRuns) registerMockWorker(worker, pool, { read, write });
     registerWorkerActivityRoutes(worker, { read, write, signal: (request, run) => withScope(pool, { ...who(request), access: 'write' }, run) });
 
