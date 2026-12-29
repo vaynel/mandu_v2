@@ -14,6 +14,8 @@ export const LINKING_TOOLS: ReadonlySet<string> = new Set([
   'mandu_report_progress',
   'mandu_record_progress',
   'mandu_attach_image',
+  'mandu_link_pr',
+  'mandu_unlink_pr',
   'mandu_advance_task',
   'mandu_request_decision',
   'mandu_record_decision',

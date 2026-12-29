@@ -1,3 +1,5 @@
+import { registerGithubRoutes } from './github/routes.js';
+import type { Github } from './github/service.js';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -82,6 +84,7 @@ function requestForLog(request: FastifyRequest) {
 }
 
 export interface AppDeps {
+  github?: Github;
   config: Config;
   pool: Pool;
   oidc: Oidc;
@@ -240,6 +243,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
+  registerGithubRoutes(app, deps);
+  if (deps.github) app.addHook('onClose', deps.github.start(deps.pool));
   registerInvitationRoutes(app, deps);
   await registerTaskRoutes(app, deps);
   registerDecisionRoutes(app, deps);

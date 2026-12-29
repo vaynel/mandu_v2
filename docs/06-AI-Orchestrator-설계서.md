@@ -176,7 +176,8 @@
 
 #### 4.2.1 GitHub 변경의 역방향 동기화
 
-- 사설망에서는 Mandu 서버가 연결된 PR, 검사, 리뷰와 댓글을 [조건부 조회](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests). 제한 응답 시 간격을 늘리고 마지막 확인 시각을 표시
+- **구현 범위** — [승인된 저장소의 PR과 검사](09-데이터-모델과-API-설계서.md#429-github-저장소-연결과-pr-조회)만 읽음. 리뷰와 댓글 조회, 수신 주소, 검수와 발행 제어는 예정
+- 사설망에서는 Mandu 서버가 연결된 PR과 검사를 [조건부 조회](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests). 제한 응답 시 간격을 늘리고 마지막 확인 시각을 표시
 - 수신 가능한 환경은 [서명 검증](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)과 설치, 저장소 대조 후 전달 번호로 중복 제거. 이벤트는 최신 상태 재조회를 유도하고 주기 대조로 누락을 복구
 - 새 커밋, 필수 검사 실패, 변경 요청은 해당 인수와 발행을 보류. 일반 댓글은 근거로만 연결하고 병합, 닫기, 재개는 별도 기록. 병합만으로 배포나 인수를 확정하지 않음
 - 충돌 시 담당자에게 기준 브랜치와 차이를 표시하고 자동 강제 푸시 금지. 해결 후 새 커밋으로 테스트와 영향받는 검수를 다시 수행

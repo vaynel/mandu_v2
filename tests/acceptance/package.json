@@ -12,6 +12,7 @@
     "@modelcontextprotocol/client": "2.6.0"
   },
   "dependencies": {
+    "@mandu/api": "0.0.0",
     "@mandu/contracts": "0.0.0",
     "@mandu/db": "0.0.0"
   }

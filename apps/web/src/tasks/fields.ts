@@ -15,6 +15,7 @@ export const FIELD: Record<string, MessageKey> = {
   status: 'history.field.status',
   step: 'history.field.step',
   hold: 'history.field.hold',
+  pull: 'github.number',
   predecessor: 'history.field.predecessor',
   file: 'history.field.file',
   result: 'history.field.result',

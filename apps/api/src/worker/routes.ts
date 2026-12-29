@@ -1,3 +1,5 @@
+import { pullsSchema, registerPullWrite } from '../github/routes.js';
+import type { Github } from '../github/service.js';
 import { enrollmentCodeHash, parseTokenHash, type Pool, redeemAgentEnrollment, type Transaction, withScope } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DECISION_LIMIT, decisionGroupSchema } from '../decisions/routes.js';
@@ -252,7 +254,7 @@ function shorten(detail: Detail, history: number = HISTORY_DEFAULT): Detail {
   return Array.isArray(detail.history) ? { ...detail, history: detail.history.slice(0, history) } : detail;
 }
 
-export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRouteDeps): Promise<void> {
+export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRouteDeps & { github?: Github }): Promise<void> {
   const { config, pool } = deps;
   const store = fileStoreOf(deps);
 
@@ -434,7 +436,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         schema: {
           params: taskParams,
           querystring: { type: 'object', additionalProperties: false, properties: { history: count(100) } },
-          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: detailSchema, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
+          response: { 200: { type: 'object', additionalProperties: false, required: ['task', 'guidance', 'progress'], properties: { task: { ...detailSchema, properties: { ...detailSchema.properties, pulls: pullsSchema } }, guidance: guidanceSchema, progress: nullable(progressSchema) } } },
         },
       },
       async (request) => {
@@ -442,6 +444,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
         const { history } = request.query as { history?: string };
         return read(request, async (tx) => {
           const detail = await detailOf(tx, task);
+          if (deps.github) detail.pulls = await deps.github.view(tx, task);
           return { task: shorten(detail, history === undefined ? HISTORY_DEFAULT : Number(history)), guidance: await guidanceOf(tx, detail.projectId), progress: (await taskWorkOf(tx, task)).progress };
         });
       },
@@ -681,6 +684,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     );
 
     registerWorkerDocumentRoutes(worker, { read, write });
+    registerPullWrite(worker, '/worker/v1', deps.github, { read, write });
     registerWorkerActivityRoutes(worker, { read, write, signal: (request, run) => withScope(pool, { ...who(request), access: 'write' }, run) });
 
     // 작업 결과에 화면 그림 붙이기. 브라우저의 올리기 경로와 같은 검사를 같은 순서로 한다(권한 먼저, 실제 형식, 5MB).

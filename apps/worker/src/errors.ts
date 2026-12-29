@@ -7,6 +7,8 @@ import { ConfigError } from './config.js';
 
 /** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
 const REASONS: Record<string, string> = {
+  'github.unverified': 'PR을 확인하지 못했습니다. 연결된 저장소의 번호인지 확인하고 잠시 뒤 다시 시도하세요.',
+  'github.limit': '업무마다 PR을 10건까지 연결할 수 있습니다. 기존 연결을 확인하세요.',
   'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 사용자에게 설정을 확인해 달라고 알리세요.',
   'task.gate_by_other': '자기가 만들었거나 맡았거나 넘겼거나 작업한 적이 있는 업무의 리뷰는 스스로 판단할 수 없습니다. 다른 구성원이 판단합니다. 다시 시도하지 말고 mandu_list_waiting으로 기다리세요.',
   'task.gate_by_person': '리뷰 필수 업무의 코드 리뷰는 사람이 판단합니다. 다시 시도하지 말고 기다리세요.',
