@@ -90,10 +90,16 @@ export async function runOperation(
   }
 
   const outcome = await run();
-  await tx.query(
+  const stored = await tx.query(
     `insert into mandu.operations (user_id, operation_id, action, request_digest, project_id, result)
-     values (mandu.current_user_id(), $1, $2, $3, (select p.id from mandu.projects p where p.public_id = $4), $5)`,
+     select mandu.current_user_id(), $1, $2, $3, p.id, $5
+     from (values ($4::uuid)) as scope(project) left join mandu.projects p on p.public_id = scope.project
+     where scope.project is null or p.id is not null or $2 = 'accept_invitation'
+     on conflict (user_id, operation_id) do nothing`,
     [update.operationId, action, digest, outcome.project ?? null, JSON.stringify({ status: outcome.status, body: outcome.body })],
   );
+  // 구성원이 아닌 AI 책임자의 초대 수락은 행 보안에서 따로 확인한다.
+  // 그 밖에는 사라진 범위를 개인 결과로 저장하지 않는다. 행 보안이 가린 이전 번호와 겹쳐도 전체 변경을 취소한다.
+  if (stored.rowCount === 0) throw forbidden();
   return outcome;
 }

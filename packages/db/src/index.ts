@@ -178,7 +178,29 @@ export interface Login {
 }
 
 /** 검증된 로그인 결과로 계정을 찾거나 새로 등록한다. 권한은 바꾸지 않는다. 정지된 계정이면 null. */
-export async function signIn(pool: Pool, login: Login): Promise<SignedInUser | null> {
+export async function signIn(pool: Pool, login: Login, expectedUserId?: string): Promise<SignedInUser | null> {
+  if (expectedUserId === undefined) return registerLogin(pool, login);
+  // 다른 계정으로 재인증한 경우 계정 등록과 마지막 로그인 시각 변경도 남기지 않는다.
+  const client = await pool.connect();
+  let failed = false;
+  try {
+    await client.query('begin');
+    const user = await registerLogin(client, login);
+    if (user?.id !== expectedUserId) {
+      await client.query('rollback');
+      return null;
+    }
+    await client.query('commit');
+    return user;
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    client.release(failed);
+  }
+}
+
+async function registerLogin(pool: Pool | pg.PoolClient, login: Login): Promise<SignedInUser | null> {
   const { rows } = await pool.query<{
     id: string;
     public_id: string;

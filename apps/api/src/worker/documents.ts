@@ -1,7 +1,7 @@
 import { myPersonaSchema } from '../projects/personas.js';
 import type { Transaction } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { DOCUMENT_KINDS, documentFields, documentOf, documentParams, documentRequestParams, documentRequestSummary, documentSummary, outcomeOf, reasonField } from '../documents/routes.js';
+import { DOCUMENT_KINDS, documentFields, documentOf, requestOf, documentParams, documentRequestParams, documentRequestSummary, documentSummary, outcomeOf, reasonField } from '../documents/routes.js';
 import { type Outcome, type WriteBody, writeBody } from '../operations.js';
 import { personSchema as person, projectParams, wrap } from '../projects/routes.js';
 
@@ -184,7 +184,8 @@ export function registerWorkerDocumentRoutes(worker: FastifyInstance, { read, wr
       const { request: id } = request.params as { request: string };
       const outcome = await write(request, 'withdraw_document_request', id, request.body, async (tx) => {
         await tx.query('select mandu.withdraw_document_request($1)', [id]);
-        return { status: 200, body: { requestId: id } };
+        const { project } = await requestOf(tx, id);
+        return { status: 200, body: { requestId: id }, ...(project && { project: project.id }) };
       });
       return reply.code(outcome.status).send(outcome.body);
     },

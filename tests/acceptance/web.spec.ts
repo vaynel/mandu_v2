@@ -292,10 +292,11 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await expect(page.getByRole('main').getByRole('region')).toHaveCount(3);
   await expect(menu.getByRole('link', { name: 'Wiki' })).toHaveAttribute('aria-current', 'page');
 
-  // 설정의 일반 탭에는 프로젝트 정보와 표시 언어가 있다.
+  // 설정의 일반 탭에는 프로젝트 정보와 소유자의 삭제 요청이 따로 있다.
   await menu.getByRole('link', { name: '설정' }).click();
   await expect(page.getByRole('heading', { name: '설정', level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: '프로젝트' })).toContainText(name);
+  await expect(page.getByRole('region', { name: '프로젝트', exact: true })).toContainText(name);
+  await expect(page.getByRole('region', { name: '프로젝트 삭제 요청', exact: true }).getByRole('button', { name: '영향 범위 확인' })).toBeVisible();
   // 내 계정 탭에는 표시 언어, 계정 코드와 로그아웃이 있다.
   await page.getByRole('navigation', { name: '설정 화면' }).getByRole('link', { name: '내 계정' }).click();
   await expect(page.getByLabel('표시 언어')).toHaveValue('ko');

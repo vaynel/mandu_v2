@@ -143,7 +143,7 @@ function DocumentScope({ route }: { route: Extract<Route, { page: 'document' | '
     );
   if (route.project === null) return <Page form>{screen}</Page>;
   return (
-    <ProjectScope projectId={route.project} narrow>
+    <ProjectScope projectId={route.project} narrow editingDocument={route.page === 'document' && route.edit}>
       {() => screen}
     </ProjectScope>
   );

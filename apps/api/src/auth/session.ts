@@ -48,12 +48,14 @@ export function tokenHash(secret: string, token: string | undefined): Buffer | n
   return createHmac('sha256', secret).update(token, 'utf8').digest();
 }
 
-export async function startSession(pool: Pool, config: Config, reply: FastifyReply, userId: string, refreshToken: string): Promise<void> {
+export async function startSession(pool: Pool, config: Config, reply: FastifyReply, userId: string, refreshToken: string,
+  deletion?: { project: string; authenticatedAt: Date },
+): Promise<void> {
   const cookies = sessionCookies(config);
   const token = newToken();
   const hash = tokenHash(config.sessionSecret, token);
   if (hash === null) throw new Error('Generated session token has an unexpected format');
-  await createSession(pool, hash, userId, config.sessionTtlSeconds, sealRefresh(config, hash, userId, refreshToken));
+  await createSession(pool, hash, userId, config.sessionTtlSeconds, sealRefresh(config, hash, userId, refreshToken), deletion);
   reply.setCookie(cookies.session, token, cookies.options(config.sessionTtlSeconds));
 }
 

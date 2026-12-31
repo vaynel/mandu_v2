@@ -18,23 +18,13 @@ import { PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
 import { Glyph, Row, Rows } from '../ui/Rows.js';
 import { Tag } from '../ui/Tag.js';
+import { useRevisit } from '../lib/revisit.js';
+import { PendingDeletions } from './PendingDeletions.js';
 
 /** 로그인한 뒤 첫 화면: 참여 중인 프로젝트, 받은 초대, 새 프로젝트 만들기. */
 export function Projects({ me }: { me: Me }) {
   const { t } = useI18n();
   const [creating, setCreating] = useState(false);
-  // 두 목록은 서로 기다리지 않게 함께 불러온다.
-  const { result, reload } = useLoad(() => Promise.all([api.projects(), api.receivedInvitations()]), 'projects');
-
-  if (result.state !== 'ready') {
-    return (
-      <Page form>
-        <LoadState result={result} retry={() => void reload()} />
-      </Page>
-    );
-  }
-  const [projects, invitations] = result.data;
-
   return (
     <Page form>
       <PageHead
@@ -51,6 +41,27 @@ export function Projects({ me }: { me: Me }) {
 
       {creating ? <CreateProject onDone={(project) => navigate(`/projects/${project.id}`)} onCancel={() => setCreating(false)} /> : null}
 
+      <ProjectLists me={me} />
+      <AccountCode me={me} />
+    </Page>
+  );
+}
+
+function ProjectLists({ me }: { me: Me }) {
+  const { t } = useI18n();
+  // 두 목록은 서로 기다리지 않게 함께 불러온다.
+  const { result, reload } = useLoad(() => Promise.all([api.projects(), api.receivedInvitations()]), 'projects');
+
+  useRevisit(() => void reload(), 30_000);
+  if (result.state !== 'ready') {
+    return (
+      <LoadState result={result} retry={() => void reload()} />
+    );
+  }
+  const [projects, invitations] = result.data;
+
+  return (
+    <>
       <Panel id="joined-title" title={t('projects.joined')} note={t('projects.count', { count: projects.length })} flush>
         {projects.length === 0 ? (
           <EmptyNote>
@@ -68,10 +79,10 @@ export function Projects({ me }: { me: Me }) {
         )}
       </Panel>
 
-      {invitations.length > 0 ? <Invitations invitations={invitations} onChanged={() => void reload()} /> : null}
+      {me.kind === 'human' ? <PendingDeletions /> : null}
 
-      <AccountCode me={me} />
-    </Page>
+      {invitations.length > 0 ? <Invitations invitations={invitations} onChanged={() => void reload()} /> : null}
+    </>
   );
 }
 
