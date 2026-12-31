@@ -694,6 +694,7 @@ describe('워커 주소의 경로 목록과 출처 확인의 예외', () => {
     'POST /worker/v1/enrollments',
     'POST /worker/v1/projects/{project}/document-requests',
     'POST /worker/v1/projects/{project}/documents',
+    'POST /worker/v1/projects/{project}/personas',
     'POST /worker/v1/projects/{project}/tasks',
     'POST /worker/v1/tasks/{task}/agent-decisions',
     'POST /worker/v1/tasks/{task}/change-requests',

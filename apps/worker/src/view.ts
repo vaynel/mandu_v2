@@ -1,3 +1,4 @@
+import { personaSchema, personaView } from './persona.js';
 import * as z from 'zod/v4';
 import { handoff, handoffText, sessionNotice, sessionsSchema, type Sessions } from './handoff.js';
 import { Fence, type Quoted, quote, SNIPPET_LIMIT, TEXT_LIMIT } from './untrusted.js';
@@ -167,6 +168,7 @@ const documentKind = z.enum(['rule', 'decision', 'reference', 'common']);
 /** 전체 내용이 실린 규칙이나 결정 한 건. approvedByManager는 승인한 사람이 이 AI를 지금 책임지는 사람인지로, 서버가 확인한 값이다. */
 const guide = z.object({ id: z.string(), title: z.string(), body: z.string(), version: z.number(), approvedBy: person.nullable(), approvedByManager: z.boolean(), at: z.string() });
 const guidance = z.object({
+  persona: personaSchema.nullish(),
   rules: z.array(guide),
   common: z.array(guide),
   decisions: z.object({ total: z.number(), items: z.array(guide) }),
@@ -211,7 +213,7 @@ export const responses = {
     // 이 토큰이 묶인 서버. 021 전의 Mandu 서버는 싣지 않는다.
     device: z.object({ id: z.string(), name: z.string() }).optional(),
   }),
-  projects: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string(), timeZone: z.string(), role: z.string(), state: z.string() })) }),
+  projects: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string(), version: z.number().int().optional(), timeZone: z.string(), role: z.string(), state: z.string() })) }),
   members: z.object({ members: z.array(z.object({ ...person.shape, role: z.string(), isMe: z.boolean() })) }),
   taskPage: z.object({ tasks: z.array(card), total: z.number(), limit: z.number(), offset: z.number(), hasMore: z.boolean(), nextOffset: z.number().nullable() }),
   task: z.object({ task: detail }),
@@ -369,9 +371,9 @@ export function accountView(fence: Fence, account: Account, device?: DeviceRef):
 }
 
 export function projectsView(fence: Fence, projects: Projects): View {
-  const data = { count: projects.length, projects: projects.map((p) => ({ id: p.id, name: quote(p.name, SNIPPET_LIMIT), role: p.role, state: p.state, time_zone: p.timeZone })) };
+  const data = { count: projects.length, projects: projects.map((p) => ({ id: p.id, name: quote(p.name, SNIPPET_LIMIT), role: p.role, state: p.state, time_zone: p.timeZone, version: p.version })) };
   const lines = [fence.notice, `내가 구성원인 프로젝트 ${projects.length}개.`];
-  for (const p of projects) lines.push(`- id=${p.id} | 이름 ${fence.wrap(quote(p.name, SNIPPET_LIMIT))} | 상태 ${p.state}`);
+  for (const p of projects) lines.push(`- id=${p.id} | 이름 ${fence.wrap(quote(p.name, SNIPPET_LIMIT))} | 상태 ${p.state}${p.version === undefined ? '' : ` | 프로젝트 버전 ${p.version}`}`);
   if (projects.length === 0) lines.push('참여한 프로젝트가 없습니다. 책임지는 사람이 초대를 수락해야 보입니다.');
   return { text: lines.join('\n'), data };
 }
@@ -710,6 +712,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const own = focused ? [] : allOwn.slice(0, Math.min(LIST_LIMIT, cap));
   // 규칙은 include와 상관없이 언제나 전부 싣는다. 한 칸에 집중할 때(full)만 빼고, 뺐다고 알린다.
   const guides = options.guidance;
+  const persona = guides?.persona ? personaView(fence, guides.persona) : null;
   const guided = guides === undefined || focused ? null : guidanceView(fence, guides, options.maxGuides ?? 30, options.shownRules);
 
   const latest = options.progress ?? null;
@@ -720,6 +723,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
   const data: Record<string, unknown> = {
     id: task.id,
     project_id: task.projectId,
+    ...(persona && { persona: persona.data }),
     version: task.version,
     title: quote(task.title, SNIPPET_LIMIT),
     status: task.status,
@@ -819,6 +823,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     ...(guided === null ? [] : guided.first),
     fence.notice,
     ...(guided === null ? [] : guided.rules),
+    ...(persona ? [persona.text] : []),
     `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,
     `제목: ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
     `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason, reasonLimit))})`} | 지금 단계: ${stepText(fence, task)} | 흐름: ${task.steps.map((s) => `${fence.wrap(s.label)}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,

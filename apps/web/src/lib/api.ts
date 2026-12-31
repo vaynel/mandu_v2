@@ -666,7 +666,44 @@ export interface Pulls {
   } }>;
 }
 
+export interface PersonaFields {
+  name: string;
+  role: string;
+  approach: string;
+  decide: string;
+  ask: string;
+}
+export interface PersonaRevision {
+  by: Person;
+  at: string;
+  version: number;
+  fields: PersonaFields | null;
+  restricted: boolean | null;
+  editors: Person[] | null;
+}
+export interface PersonaSettings {
+  version: number;
+  canEdit: boolean;
+  canConfigure: boolean;
+  members: Array<Person & { role: Role }>;
+  restricted: boolean;
+  editors: Person[];
+  history: PersonaRevision[];
+}
+
 export const api = {
+  personas: (id: string, agent: string | null, before?: number) => {
+    const query = new URLSearchParams();
+    if (agent) query.set('agent', agent);
+    if (before) query.set('before', String(before));
+    return request<PersonaSettings>(`${project(id)}/personas?${query}`);
+  },
+  setPersona: (id: string, version: number, agent: string, fields: PersonaFields) =>
+    write(`${project(id)}/personas`, { agent, ...fields }, version),
+  clearPersona: (id: string, version: number, agent: string) =>
+    write(`${project(id)}/personas`, { agent, clear: true }, version),
+  configurePersonas: (id: string, version: number, restricted: boolean, editors: string[]) =>
+    write(`${project(id)}/personas/permissions`, { restricted, editors }, version),
   mockSettings: (id: string) => request<MockLimits>(`${project(id)}/mock`),
   configureMock: (id: string, version: number, limits: object) => write(`${project(id)}/mock`, limits, version),
   mockStatus: (id: string) => request<{ run: MockStatus | null }>(`${task(id)}/mock`),

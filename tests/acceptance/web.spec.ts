@@ -280,10 +280,11 @@ test('왼쪽 메뉴에 참여 중인 프로젝트가 나오고, 프로젝트마�
   await expect(page.getByRole('region', { name: '업무', exact: true })).toContainText('등록한 업무가 없습니다');
   await expect(menu.getByRole('link', { name: '대시보드' })).toHaveAttribute('aria-current', 'page');
 
-  // 아직 만들지 않은 화면은 무엇이 들어올 자리인지와 준비 중임을 알린다.
+  // AI 팀원이 없는 새 프로젝트의 팀 화면은 역할을 정하는 방법을 안내한다.
   await menu.getByRole('link', { name: '팀' }).click();
   await expect(page.getByRole('heading', { name: '팀', level: 1 })).toBeVisible();
-  await expect(page.getByText('이 화면은 아직 만들고 있습니다')).toBeVisible();
+  await expect(page.getByRole('tab', { name: '페르소나', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('구성원에서 AI 팀원을 추가하면 역할을 정할 수 있습니다')).toBeVisible();
   await expect(menu.getByRole('link', { name: '팀' })).toHaveAttribute('aria-current', 'page');
 
   // Wiki에는 문서의 종류마다 묶음이 있다.

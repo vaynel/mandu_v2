@@ -21,7 +21,7 @@ function required(values: Record<string, string>, key: string): string {
 }
 
 const values = readEnvFile();
-const database = { host: '127.0.0.1', port: Number(required(values, 'MANDU_TEST_DB_PORT')), database: 'mandu' };
+const database = { host: '127.0.0.1', port: Number(required(values, 'MANDU_TEST_DB_PORT')), database: process.env.MANDU_TEST_DB_NAME ?? 'mandu' };
 
 /** 테이블을 소유한 마이그레이션 계정. 시험 자료를 넣을 때만 쓴다. */
 export const migratorDb = { ...database, user: 'mandu_migrator', password: required(values, 'MANDU_MIGRATOR_PASSWORD') };
