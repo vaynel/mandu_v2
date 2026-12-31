@@ -12,7 +12,7 @@ import { type APIRequestContext, type APIResponse, expect, request, test } from 
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb } from './env.js';
 import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, confirmDeletion, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
-import { write } from './http.js';
+import { expectError, write } from './http.js';
 import { handoffNames } from './handoff-names.js';
 import { handoffInput } from '../../apps/worker/src/handoff.js';
 
@@ -1132,12 +1132,21 @@ test('페르소나는 내 계정과 해당 프로젝트에만 전달되고 지�
 test('삭제를 요청하면 이미 연결한 업무 도구에서도 프로젝트가 사라지고 조회와 변경이 거절된다', async () => {
   const t = await team();
   const task = await createByHuman(t.lead, t.project, { title: '이전 업무', ownerId: t.ai.publicId });
-  await t.mcp.ok('mandu_get_context', { task_id: task.id });
+  const path = `/api/v1/projects/${t.project.publicId}/personas`;
+  const target = { project_id: t.project.publicId, agent_id: t.ai.publicId };
+  const fields = { name: '이전 검수자', role: '검수', approach: '확인', decide: '순서', ask: '기한' };
+  expect((await write(t.lead.context, path + '/permissions', { restricted: true, editors: [t.ai.publicId] }, { expectedVersion: 1 })).status()).toBe(200);
+  await t.mcp.ok('mandu_set_persona', { ...target, ...fields, project_version: 2 });
+  expect((await t.mcp.ok('mandu_get_context', { task_id: task.id })).data.persona.name.text).toBe(fields.name);
   await confirmDeletion(owner, t.lead.user, t.project);
-  const response = await write(t.lead.context, '/api/v1/projects/' + t.project.publicId + '/deletion', { name: t.project.name }, { expectedVersion: 1 });
+  const response = await write(t.lead.context, '/api/v1/projects/' + t.project.publicId + '/deletion', { name: t.project.name }, { expectedVersion: 3 });
   expect(response.status()).toBe(200);
   expect((await t.mcp.ok('mandu_list_projects')).data.projects).toEqual([]);
+  await expectError(await t.lead.context.get(path), 403, 'forbidden');
+  await expectError(await t.lead.context.get(path + '?agent=' + t.ai.publicId), 403, 'forbidden');
   for (const [name, args] of [
+    ['mandu_set_persona', { ...target, ...fields, project_version: 4 }],
+    ['mandu_clear_persona', { ...target, project_version: 4 }],
     ['mandu_get_context', { task_id: task.id }],
     ['mandu_list_tasks', { project_id: t.project.publicId, scope: 'all' }],
     ['mandu_start_task', { task_id: task.id, version: task.version }],
@@ -1146,5 +1155,6 @@ test('삭제를 요청하면 이미 연결한 업무 도구에서도 프로젝�
     const result = await t.mcp.call(name, args);
     expect(result.data.error, name).toMatchObject({ code: 'forbidden', retry: 'no' });
     expect(result.raw).not.toContain(task.title);
+    expect(result.raw).not.toContain(fields.name);
   }
 });
