@@ -224,7 +224,7 @@ const waitingSchema = {
     asked: group({
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'project', 'task', 'question', 'state', 'blocking', 'ask', 'at'],
+      required: ['id', 'project', 'task', 'question', 'state', 'blocking', 'dueAt', 'ask', 'at'],
       properties: {
         id: { type: 'string' },
         project: projectRef,
@@ -232,6 +232,7 @@ const waitingSchema = {
         question: { type: 'string' },
         state: { enum: ['open', 'clarify'] },
         blocking: { type: 'boolean' },
+        dueAt: nullable({ type: 'string' }),
         ask: nullable({ type: 'string' }),
         at: { type: 'string' },
       },
@@ -615,6 +616,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
               recommended: { type: 'integer', minimum: 1, maximum: 3 },
               recommendReason: { type: 'string', minLength: 1, maxLength: 1000 },
               blocking: { type: 'boolean' },
+              dueAt: { type: 'string', format: 'date-time', maxLength: 29, description: '지금보다 늦고 90일 이내인 답변 기한. 초와 시차를 포함하거나 기한이 없으면 생략합니다.' },
             },
           }),
           response: { 201: createdSchema('decisionId') },
@@ -623,6 +625,12 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
       async (request, reply) => {
         const { task } = request.params as { task: string };
         const outcome = await write(request, 'request_decision', task, request.body, async (tx) => {
+          // 같은 쓰기 번호로 저장된 응답을 다시 받을 때는 기한이 지났어도 그대로 돌려준다.
+          const { dueAt } = request.body.params;
+          if (typeof dueAt === 'string') {
+            const remaining = Date.parse(dueAt) - Date.now();
+            if (!(remaining > 0 && remaining <= 90 * 86_400_000)) throw invalidRequest('decision.due_invalid');
+          }
           const { rows } = await tx.query<{ id: string }>('select mandu.request_decision($1, $2) as id', [task, JSON.stringify(request.body.params)]);
           const detail = shorten(await detailOf(tx, task));
           return { status: 201, body: { task: detail, decisionId: rows[0]!.id }, project: detail.projectId };

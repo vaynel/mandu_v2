@@ -1,5 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import { useServerClock } from './lib/revisit.js';
+import { DecisionDue } from './DecisionDue.js';
 import { DECISION_MAX, lengthOf, TITLE_MAX } from './documents/DocumentForm.js';
 import { documentHref } from './documents/kinds.js';
 import { LoadState, useToast } from './feedback.js';
@@ -71,6 +73,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   const { t, dateTime, errorText } = useI18n();
   const personName = usePersonName();
   const toast = useToast();
+  const now = useServerClock(decision.now ?? null);
   const narrow = useNarrow();
   const ids = { background: useId(), notes: useId(), options: useId(), answer: useId(), comment: useId(), recordTitle: useId(), recordBody: useId() };
   // 권장안도 미리 고르지 않는다. 사람이 읽고 직접 고른다.
@@ -107,9 +110,15 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   async function send(run: () => Promise<DecisionPage>, done: string) {
     setBusy(true);
     try {
-      onSaved(await run());
-      setComment('');
-      setRecording(false);
+      const saved = await run();
+      onSaved(saved);
+      if (saved.state === 'open') {
+        // 미루기는 입력한 답변을 제출하지 않는다. 같은 화면에 머무르는 동안은 초안을 보존한다.
+        setSeen(saved.version);
+      } else {
+        setComment('');
+        setRecording(false);
+      }
       toast(done);
     } catch (error) {
       toast(errorText(error));
@@ -150,9 +159,17 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
             {decision.task.title}
           </TextLink>
         </Text>
-        <PageHead title={decision.question} />
+        <PageHead
+          title={decision.question}
+          actions={decision.canAnswer && decision.state === 'open' ? (
+            <Button size="sm" disabled={busy} onClick={() => void send(() => api.deferDecision(decision, !decision.deferred), t(decision.deferred ? 'decision.restored' : 'decision.deferred'))}>
+              {t(decision.deferred ? 'decision.restore' : 'decision.defer')}
+            </Button>
+          ) : null}
+        />
         <PageFacts>
           {waiting ? <Tag tone={decision.blocking ? 'turn' : 'neutral'}>{t(decision.blocking ? 'decision.blocking' : 'decision.notBlocking')}</Tag> : <Tag tone={decisionTone(decision)}>{t(stateKey(decision))}</Tag>}
+          {waiting ? <DecisionDue dueAt={decision.dueAt} now={now} /> : null}
           <span>{t('decision.by', { name: decision.requestedBy === null ? '' : personName(decision.requestedBy.displayName, decision.requestedBy.kind), at: dateTime(decision.createdAt) })}</span>
         </PageFacts>
       </div>

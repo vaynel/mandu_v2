@@ -1,8 +1,9 @@
+import { DecisionDue } from './DecisionDue.js';
 import { DocumentRequestRow } from './documents/kinds.js';
 import { LoadState } from './feedback.js';
 import { api, type Decisions as Inbox, type DecisionGroup, type DecisionItem } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
-import { useRevisit } from './lib/revisit.js';
+import { useRevisit, useServerClock } from './lib/revisit.js';
 import { useLoad } from './lib/load.js';
 import { usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
@@ -26,6 +27,7 @@ export function Decisions() {
   const { result, reload } = useLoad(() => api.decisions(), 'decisions');
 
   useRevisit(() => void reload(), 30_000);
+  const now = useServerClock(result.state === 'ready' ? result.data.now : null);
   if (result.state !== 'ready') {
     return (
       <Page form>
@@ -34,9 +36,9 @@ export function Decisions() {
       </Page>
     );
   }
-  const { decision, document, review, request, sent } = result.data;
+  const { decision, deferred, document, review, request, sent } = result.data;
   // 처리할 것의 개수. 위쪽 줄의 숫자와 같은 뜻이다. 내가 올린 요청은 세지 않는다.
-  const waiting = decision.total + document.total + review.total + request.total;
+  const waiting = decision.total + deferred.total + document.total + review.total + request.total;
 
   return (
     <Page form>
@@ -46,7 +48,8 @@ export function Decisions() {
           {t('decisions.none')}. {t('decisions.about')}. {t('decisions.own')}
         </EmptyNote>
       ) : null}
-      <DecisionRequests group={decision} />
+      <DecisionRequests group={decision} now={now} />
+      <DecisionRequests group={deferred} now={now} later />
       <DocumentRequests group={document} />
       <Group kind="review" group={review} />
       <Group kind="request" group={request} />
@@ -57,13 +60,13 @@ export function Decisions() {
   );
 }
 
-/** AI의 결정 요청. 작업이 멈춘 것이 먼저, 그 안에서는 오래 기다린 것이 위에 온다. 비어 있으면 그리지 않는다. */
-function DecisionRequests({ group }: { group: Inbox['decision'] }) {
+/** AI의 결정 요청. 미룬 요청도 따로 기한순으로 보여 준다. 비어 있으면 그리지 않는다. */
+function DecisionRequests({ group, now, later = false }: { group: Inbox['decision']; now: number; later?: boolean }) {
   const { t, dateTime } = useI18n();
   const personName = usePersonName();
   if (group.items.length === 0) return null;
   return (
-    <Panel id="decisions-decision" title={t('decisions.decision.title')} note={group.total > group.items.length ? t('decisions.more', { shown: group.items.length, total: group.total }) : t('decisions.count', { count: group.total })} flush>
+    <Panel id={later ? 'decisions-deferred' : 'decisions-decision'} title={t(later ? 'decisions.deferred.title' : 'decisions.decision.title')} note={group.total > group.items.length ? t('decisions.due.more', { shown: group.items.length, total: group.total }) : t('decisions.count', { count: group.total })} flush>
       <Rows>
         {group.items.map((item) => (
           <Row
@@ -79,6 +82,7 @@ function DecisionRequests({ group }: { group: Inbox['decision'] }) {
                   {item.project.name}, {item.task.title}
                 </span>
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <DecisionDue dueAt={item.dueAt} now={now} />
                   <Tag tone={item.blocking ? 'turn' : 'neutral'}>{t(item.blocking ? 'decision.blocking' : 'decision.notBlocking')}</Tag>
                   <span>{t('decision.meta', { name: item.by === null ? '' : personName(item.by.displayName, item.by.kind), at: dateTime(item.at) })}</span>
                 </span>

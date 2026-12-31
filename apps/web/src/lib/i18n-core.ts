@@ -5,6 +5,19 @@ export type Vars = Record<string, string | number>;
 
 export const catalogs: Record<Lang, Record<MessageKey, string>> = { ko, en };
 
+/** 기준 시각을 주면 보는 사람의 시간대에서 해가 다른 날짜에 연도도 표시한다. */
+export function dateTimeFormatter(lang: Lang) {
+  const locale = lang === 'ko' ? 'ko-KR' : 'en-US';
+  const options = { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const;
+  const short = new Intl.DateTimeFormat(locale, options);
+  const full = new Intl.DateTimeFormat(locale, { ...options, year: 'numeric' });
+  return (iso: string, now?: number) => {
+    const date = new Date(iso);
+    const showYear = now !== undefined && date.getFullYear() !== new Date(now).getFullYear();
+    return (showYear ? full : short).format(date);
+  };
+}
+
 /**
  * 앞말의 받침에 맞는 조사를 붙인다. forms는 "이/가", "을/를", "으로/로"처럼 받침 있는 쪽을 먼저 쓴다.
  * 한글로 끝나지 않는 말에는 두 형태를 함께 적는다.

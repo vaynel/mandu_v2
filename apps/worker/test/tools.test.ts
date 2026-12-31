@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handoffNames } from '../../../tests/acceptance/handoff-names.js';
 import { ManduApiError, type ManduClient, type Query } from '../src/client.js';
 import { ConfigError } from '../src/config.js';
@@ -228,6 +228,8 @@ describe('입력 스키마', () => {
       ['mandu_attach_image', { task_id: TASK, file_path: '/tmp/x.png', content_type: 'text/html' }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, options: QUESTION.options.slice(0, 1) }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, options: [...QUESTION.options, ...QUESTION.options] }],
+      ['mandu_request_decision', { ...QUESTION, task_id: TASK, due_at: '2027-01-06T18:00:00' }],
+      ['mandu_request_decision', { ...QUESTION, task_id: TASK, due_at: '2027-02-30T18:00:00Z' }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, recommended: 3 }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, answerer_id: OTHER }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, question: '가'.repeat(301) }],
@@ -243,6 +245,27 @@ describe('입력 스키마', () => {
       expect(result.isError, `${name} ${JSON.stringify(args).slice(0, 80)}`).toBe(true);
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it('답변 기한은 지금을 제외하고 90일 뒤까지 받으며 거절하면 고칠 방법을 알린다', async () => {
+    const { call, calls } = await connect(() => ({ task: detail(), decisionId: REQUEST }));
+    const now = Date.parse('2026-12-31T23:00:00+09:00');
+    const limit = 90 * 86_400_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const ask = (delta: number) => call('mandu_request_decision', { task_id: TASK, ...QUESTION, due_at: new Date(now + delta).toISOString() });
+    try {
+      for (const delta of [-1, 0, limit + 1]) {
+        const response = await ask(delta);
+        expect(response.isError).toBe(true);
+        expect(response.text).toContain('90일');
+        expect(response.text).toContain('due_at');
+      }
+      expect(calls).toHaveLength(0);
+      for (const delta of [1, limit]) expect((await ask(delta)).isError).toBe(false);
+      expect(calls).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('바꿀 항목이 없는 고치기와 수정 요청은 서버에 보내지 않는다', async () => {
@@ -308,6 +331,10 @@ describe('부르는 경로', () => {
     const { recommend_reason: recommendReason, ...asked } = QUESTION;
     expect(await run('mandu_request_decision', { task_id: TASK, ...QUESTION })).toMatchObject([
       { method: 'POST', path: `/worker/v1/tasks/${TASK}/decision-requests`, expectedVersion: 0, params: { ...asked, recommendReason } },
+    ]);
+    const dueAt = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await run('mandu_request_decision', { task_id: TASK, ...QUESTION, due_at: dueAt })).toMatchObject([
+      { params: { ...asked, recommendReason, dueAt } },
     ]);
     expect(await run('mandu_explain_decision', { decision_id: REQUEST, explanation: '두 대입니다' })).toMatchObject([
       { method: 'POST', path: `/worker/v1/decision-requests/${REQUEST}/explain`, expectedVersion: 0, params: { text: '두 대입니다' } },
@@ -595,6 +622,7 @@ describe('오류 변환', () => {
       [new ManduApiError(403, 'forbidden'), ['forbidden', '권한 밖', 'mandu_request_change']],
       [new ManduApiError(409, 'version_conflict'), ['version_conflict', 'mandu_get_context', '판단']],
       [new ManduApiError(400, 'invalid_request', 'session.read_only'), ['session.read_only', '읽기만']],
+      [new ManduApiError(400, 'invalid_request', 'decision.due_invalid'), ['decision.due_invalid', '지금보다 늦고 90일 이내', 'due_at을 빼세요']],
       [new ManduApiError(400, 'invalid_request', 'task.gate_by_other'), ['task.gate_by_other', '스스로 판단할 수 없습니다']],
       [new ManduApiError(400, 'invalid_request', 'task.owner_by_person'), ['task.owner_by_person', '이미 시작한 업무', '시작 전', '사람이 바꿉니다', '다시 시도하지 말고']],
       [new ManduApiError(400, 'invalid_request', 'task.owner_not_member'), ['task.owner_not_member', 'mandu_list_members']],

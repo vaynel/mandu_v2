@@ -214,6 +214,8 @@ export interface DecisionRequest {
   recommendReason: string;
   /** 답이 올 때까지 작업이 멈췄는지. */
   blocking: boolean;
+  dueAt: string | null;
+  deferred: boolean;
   requestedBy: Person | null;
   createdAt: string;
   askedAt: string;
@@ -233,6 +235,7 @@ export interface DecisionRequest {
 
 /** 결정 화면이 읽는 요청. 어느 업무의 것인지를 함께 싣는다. */
 export interface DecisionPage extends DecisionRequest {
+  now: string;
   project: { id: string; name: string };
   task: { id: string; title: string };
 }
@@ -414,8 +417,10 @@ export interface DocumentRequestDetail extends DocumentRequestSummary {
 }
 
 export interface Decisions {
-  /** 내 답변을 기다리는 AI의 결정 요청. 작업이 멈춘 것이 먼저다. */
-  decision: { total: number; items: Array<DecisionItem & { question: string; recommended: string; blocking: boolean }> };
+  now: string;
+  /** 내 답변을 기다리는 AI의 결정 요청. 두 묶음 모두 기한이 빠른 순서다. */
+  decision: { total: number; items: Array<DecisionItem & { question: string; recommended: string; blocking: boolean; dueAt: string | null }> };
+  deferred: Decisions['decision'];
   /** 내 승인을 기다리는 문서 변경 요청. 공통 규칙의 요청이면 project가 null이다. */
   document: { total: number; items: Array<DocumentRequestSummary & { project: { id: string; name: string } | null }> };
   /** 내 리뷰를 기다리는 업무. */
@@ -465,7 +470,7 @@ export interface ProjectAgentWork {
 /** 대시보드의 요약. 처리할 사항은 내 결정함에서 이 프로젝트의 것만 고른 것이다. */
 export interface ProjectDashboard {
   /** id는 눌러서 갈 곳의 식별자다: 결정 요청, 문서 변경 요청, 업무(리뷰와 수정 요청). 3건까지. */
-  inbox: { total: number; items: Array<{ kind: 'decision' | 'document' | 'review' | 'request'; id: string; title: string }> };
+  inbox: { total: number; items: Array<{ kind: 'decision' | 'document' | 'review' | 'request'; id: string; title: string; dueAt?: string }> };
   /** 상위 업무의 상태별 건수. 취소한 것은 세지 않는다. */
   tasks: Record<'todo' | 'active' | 'review' | 'done', number>;
   recentDone: RecentItem[];
@@ -816,6 +821,7 @@ export const api = {
   decisions: () => request<{ decisions: Decisions }>('/api/v1/decisions').then((body) => body.decisions),
   decision: (id: string) => request<{ decision: DecisionPage }>(decision(id)).then((body) => body.decision),
   answerDecision: (target: { id: string; version: number }, params: { option?: number; text?: string; comment?: string; record?: DocumentContent }) => write<{ decision: DecisionPage }>(`${decision(target.id)}/answer`, params, target.version).then((body) => body.decision),
+  deferDecision: (target: DecisionPage, deferred: boolean) => write<{ decision: DecisionPage }>(`${decision(target.id)}/defer`, { deferred }, target.version).then((body) => body.decision),
   clarifyDecision: (target: { id: string; version: number }, text: string) => write<{ decision: DecisionPage }>(`${decision(target.id)}/clarify`, text === '' ? {} : { text }, target.version).then((body) => body.decision),
   /** 위쪽 줄에 보일 개수: 내가 처리할 결정 요청, 문서 변경 요청, 리뷰와 수정 요청의 합. */
   decisionCount: () => request<{ count: number }>('/api/v1/decisions/count').then((body) => body.count),

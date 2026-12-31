@@ -52,7 +52,7 @@ export function Dashboard({ project }: { project: ProjectDetail }) {
         </>
       ) : (
         <>
-          <InboxBox projectId={project.id} inbox={summary.data.inbox} />
+          <InboxBox projectId={project.id} inbox={summary.data.inbox} now={now} />
           {agents === null ? (
             <TaskRatio projectId={project.id} tasks={summary.data.tasks} />
           ) : (

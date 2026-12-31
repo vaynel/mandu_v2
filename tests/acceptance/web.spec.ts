@@ -2461,7 +2461,7 @@ async function seedDecisions(projectName = unique('결정 화면')) {
     expect(response.status(), await response.text()).toBe(200);
     task = (await response.json()).task as SeededTask;
   }
-  const ask = async (over: Partial<typeof DECISION> = {}): Promise<string> => {
+  const ask = async (over: Partial<typeof DECISION> & { dueAt?: string } = {}): Promise<string> => {
     const response = await write(ai.api, `/worker/v1/tasks/${task.id}/decision-requests`, { ...DECISION, ...over });
     expect(response.status(), await response.text()).toBe(201);
     return (await response.json()).decisionId as string;
@@ -2486,6 +2486,56 @@ async function shots(page: Page, name: string): Promise<void> {
 
 for (const device of ['phone', 'desk'] as const) {
   const size = device === 'phone' ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 900 } };
+  test(`${size.viewport.width}px에서 답변 기한을 확인하고 미룬 요청을 다시 꺼낼 수 있다`, async ({ browser }) => {
+    const t = await seedDecisions('만두 개발');
+    const later = '연결 만료를 며칠 전에 알릴까요?';
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    await t.ask({
+      question: later, blocking: false, dueAt: future,
+      options: [{ name: '7일 전', impact: '재연결할 여유가 있습니다', reversible: true }, { name: '하루 전', impact: '바로 처리해야 합니다', reversible: true }],
+    });
+    const soon = Date.now() + 3000;
+    await t.ask({ dueAt: new Date(soon).toISOString() });
+    const { page, context, errors } = await inboxPage(browser, t.lead, { ...size, timezoneId: 'Asia/Seoul' });
+    await expect.poll(() => Date.now()).toBeGreaterThan(soon);
+    await page.goto(`/projects/${t.project.publicId}/dashboard`);
+    const box = page.getByRole('region', { name: '처리할 사항 2건' });
+    await expect(box.getByRole('link').first()).toContainText('기한 초과');
+    await expect(box.getByRole('link').last()).not.toContainText('기한 초과');
+    const local = new Date(Date.parse(future) + 9 * 3_600_000);
+    const year = local.getUTCFullYear() === new Date(soon + 9 * 3_600_000).getUTCFullYear() ? '' : `${local.getUTCFullYear()}년 `;
+    const label = `답변 기한 ${year}${local.getUTCMonth() + 1}월 ${local.getUTCDate()}일`;
+    await expect(box.getByRole('link').last()).toContainText(label);
+    await shots(page, 'due-dashboard');
+    await box.getByRole('link', { name: new RegExp(later.slice(0, 5)) }).click();
+    await expect(page.getByText(label, { exact: false })).toBeVisible();
+    const choice = page.getByRole('radio').first();
+    await choice.click();
+    await page.getByRole('button', { name: '나중에 답하기' }).click();
+    await expect(page.getByRole('button', { name: '결정 요청으로 돌리기' })).toBeEnabled();
+    await expect(choice).toBeChecked();
+    await page.goto('/decisions');
+    const active = page.getByRole('region', { name: '결정 요청', exact: true });
+    const deferred = page.getByRole('region', { name: '나중에 답할 요청' });
+    await expect(active.getByRole('link')).toContainText('기한 초과');
+    await expect(deferred.getByRole('link')).toContainText(later);
+    await expect(deferred).toContainText(label);
+    expect(await page.evaluate("document.querySelector('main').scrollWidth - document.querySelector('main').clientWidth")).toBe(0);
+    await shots(page, 'due-inbox');
+    await deferred.getByRole('link').click();
+    await page.getByRole('button', { name: '결정 요청으로 돌리기' }).click();
+    await expect(page.getByRole('button', { name: '나중에 답하기' })).toBeEnabled();
+    await page.goto('/decisions');
+    await expect(active.getByRole('link')).toHaveCount(2);
+    await expect(deferred).toHaveCount(0);
+    await active.getByRole('link').first().click();
+    await expect(page.getByText('기한 초과', { exact: true })).toBeVisible();
+    await shots(page, 'due-detail');
+    expect(errors).toEqual([]);
+    await context.close();
+    await t.dispose();
+  });
+
   test(`${size.viewport.width}px에서 결정함의 결정 요청을 열어 선택지를 고르고 결정하면 개수가 줄고 업무에 남는다`, async ({ browser }) => {
     test.setTimeout(90_000);
     const t = await seedDecisions();

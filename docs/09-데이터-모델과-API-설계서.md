@@ -45,7 +45,7 @@
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
 | task_reviewers | task_id, position, reviewer_id | 업무와 현재 리뷰 순번마다 한 명. 현재 단계에서 교체 가능. 단계 종료나 판단 자격 상실 시 해제 |
 | task_steps | task_id, position, key, shape, stage, back_to | 사람이 기록하는 업무의 흐름도. 단계의 순서, 작업과 판단 구분, 칸반 열과 되돌아갈 단계를 저장. 실행 상태를 갖는 steps는 Orchestrator와 함께 도입 |
-| decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않고 설명이 붙으면 버전만 오름. 답변자는 저장하지 않고 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
+| decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, due_at, deferred_by, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 기한은 절대 시각(`timestamptz`)으로 저장하고 올린 뒤 바뀌지 않음. 미루기와 복귀는 요청의 버전만 올리고, 설명 요청이나 종료 시 미룬 사람을 지움. 답할 권한은 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
 | agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
 | documents, document_versions | kind, project_id, owner_id, title, body, version, retired, written_by, approved_by, requested_by, decision_request_id / document_id, version, change, reason, device_id | (구현) 작업 규칙, 결정 기록, 참고 문서와 공통 규칙. 공통 규칙만 프로젝트 대신 사람(`owner_id`)에 속함. 승인한 계정이 사람임을 외래 키가 확인하고, 승인한 사람이 없는 내용은 참고 문서만 허용. 버전을 올리지 않는 수정은 트리거가 거절하고 버전마다 내용을 보존 |
 | document_requests | action, kind, project_id, owner_id, document_id, base_version, title, body, reason, requested_by, state, decided_by, decision_note | (구현) AI의 새 문서, 변경, 폐지 요청. 올린 계정은 AI, 결정한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않음. AI마다 프로젝트 하나에 열린 요청은 5건까지 |
@@ -162,10 +162,11 @@
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
 | PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경. 웹과 워커 모두 리뷰로 넘길 때 `step: next`와 선택 항목 `reviewerId`(계정 UUID)를 함께 전송. 현재 리뷰에서는 `reviewerId`만 보내 교체하거나 `null`로 해제 | 상태, 버전, 현재 `reviewer`. 상세에는 권한에 따라 다음 리뷰 후보 `reviewerOptions`와 현재 리뷰 후보 `currentReviewerOptions`를 구분해 제공 |
 | POST /api/v1/tasks/{task}/flow | 업무 버전과 순서대로 정렬한 `steps`. 각 단계는 `key`, `label`, `shape`, 돌아갈 작업 순번 `backTo`(작업은 `null`)로 구성 | [단계 편집](10-프로젝트와-업무-관리-기능-명세서.md#45-업무-흐름도) 결과를 업무 상세로 반환. 시작 후에는 `flowLocked`까지 고정하고 변경안을 수정 요청에 추가 |
-| GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 다섯 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
+| GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 여섯 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 100건까지, 처리할 것의 합. 결정 요청은 일반과 미룬 요청(`deferred`) 각각 기한순 |
 | GET /api/v1/notifications, GET /api/v1/notifications/count | 로그인한 사람의 [읽지 않은 업무 알림](10-프로젝트와-업무-관리-기능-명세서.md#443-읽지-않은-업무-알림)을 현재 권한으로 조회. 목록의 `offset`은 건너뛸 건수 | 읽지 않은 건수. 목록에는 종류, 시각, 현재 제목이나 질문, 수정 요청의 항목 이름과 이동할 대상도 포함 |
 | POST /api/v1/notifications/{notification}/read | 수신자가 볼 수 있는 알림에 읽은 기록 생성. 예상 버전은 0이고 반복해도 처음 읽은 시각을 유지 | 읽음 여부 |
-| GET /api/v1/decision-requests/{decision} | (구현) 결정 요청 하나. 그 프로젝트의 구성원이 조회 | 질문, 배경, 선택지, 오간 글, 답변, 버전, 내가 답할 수 있는지 |
+| GET /api/v1/decision-requests/{decision} | (구현) 결정 요청 하나. 그 프로젝트의 구성원이 조회 | 질문, 배경, 선택지, 오간 글, 답변, 버전, 기한(`dueAt`), 내가 미뤘는지와 답할 수 있는지 |
+| POST /api/v1/decision-requests/{decision}/defer | (구현) 지금 답할 사람이 `open`인 요청의 버전과 `deferred`를 보냄. 참이면 미루고 거짓이면 복귀 | 요청의 상태는 그대로 두고 표시가 달라질 때만 버전을 올림 |
 | POST /api/v1/decision-requests/{decision}/answer, POST /api/v1/decision-requests/{decision}/clarify | (구현) 책임지는 사람의 결정(선택지의 순서나 직접 입력한 글 가운데 하나, 의견)과 추가 설명 요청. 읽은 요청의 버전을 대조. `record`(제목, 내용)를 주면 프로젝트 결정 기록에도 등록하며 소유자나 팀장이 아니면 답변까지 거절 | 서버가 확정한 요청의 상태와 답변 |
 | GET /worker/v1/me, GET /worker/v1/projects | (구현) AI 팀원 계정과 책임지는 사람, 토큰이 묶인 서버, 참여한 프로젝트 | 계정 코드, 이름, 종류, 서버의 번호와 이름 |
 | GET /worker/v1/device | (구현) 토큰이 묶인 서버와 토큰의 만료 | 서버의 번호와 이름, 만료 시각 |
@@ -180,12 +181,12 @@
 | POST /api/v1/projects/{project}/personas, POST /worker/v1/projects/{project}/personas | (구현) `agent`와 [다섯 항목](02-AI-팀-기능-명세서.md#21-페르소나-구성)을 저장. 해제는 `agent`와 `clear: true`만 전달. 미지정 상태에서의 해제는 거절 | 새 프로젝트 버전 |
 | POST /api/v1/projects/{project}/personas/permissions | (구현) 소유자가 `restricted`와 구성원 계정 목록 `editors`를 저장 | 새 프로젝트 버전 |
 | GET /worker/v1/tasks/{task} | (구현) 업무 하나의 맥락(`task`)과 그 프로젝트의 내 페르소나, 규칙, 결정 기록, 참고 문서의 제목(`guidance`), 가장 최근의 진행 상황(`progress`)과 끝나지 않은 대화(`sessions`) | 규칙의 전체 내용과 승인한 사람, 목표, 완료 조건, 결과, 흐름과 지금 단계, 수정 요청, 최근 이력(AI 팀원의 변경에는 서버 이름), 버전, 할 수 있는 동작 |
-| GET /worker/v1/waiting | (구현) 내 결정함에서 결정 요청과 문서 변경 요청을 뺀 세 묶음과 내가 기다리는 것 | 내 결정 요청과 온 답변(마이그레이션 025), 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
+| GET /worker/v1/waiting | (구현) 내 결정함에서 결정 요청과 문서 변경 요청을 뺀 세 묶음과 내가 기다리는 것 | 내 결정 요청의 기한과 상태, 온 답변, 넘긴 리뷰, 답이 온 요청과 남긴 글, 통과와 되돌림(마지막 판단 단계의 통과 포함, 마이그레이션 020) |
 | GET /worker/v1/projects/{project}/members | (구현) 업무를 할당할 구성원의 목록. 구성원이 아니면 없는 프로젝트와 같은 거절 | 계정 id, 이름, 종류, 역할, 나인지 |
 | POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
 | POST /worker/v1/tasks/{task}/files | (구현) 작업 결과에 화면 그림 첨부 | 붙은 그림의 목록 |
 | POST /worker/v1/tasks/{task}/change-requests, POST /worker/v1/change-requests/{request}/cancel, POST /worker/v1/change-requests/{request}/approve | (구현) 수정 요청 올리기, 거두기, 내 업무에 온 요청의 승인 | 요청의 상태와 반영된 업무 |
-| POST /worker/v1/tasks/{task}/decision-requests, POST /worker/v1/decision-requests/{decision}/explain, POST /worker/v1/decision-requests/{decision}/withdraw | (구현) 결정 요청 올리기, 추가 설명, 거두기. 답변하는 경로는 워커 주소에 없음 | 요청의 id와 업무의 맥락 |
+| POST /worker/v1/tasks/{task}/decision-requests, POST /worker/v1/decision-requests/{decision}/explain, POST /worker/v1/decision-requests/{decision}/withdraw | (구현) 결정 요청 올리기(선택 사항 `dueAt`은 초와 시차를 포함하고 요청 시각보다 늦으며 90일 이내인 시각, 범위를 벗어나면 `decision.due_invalid`로 거절), 추가 설명, 거두기. 답변하는 경로는 워커 주소에 없음 | 요청의 id와 업무의 맥락 |
 | POST /worker/v1/tasks/{task}/agent-decisions | (구현) AI가 스스로 정한 내용과 사유 기록 | 기록의 id와 업무의 맥락 |
 | GET, POST /api/v1/projects/{project}/documents | (구현) 프로젝트의 문서 목록, 소유자와 팀장의 등록 | 종류마다의 건수와 제목, 등록할 수 있는지, 작업 규칙의 합계와 한도 |
 | GET, POST /api/v1/common-rules | (구현) 내 공통 규칙의 목록과 등록. 누구의 것인지는 로그인한 계정으로만 정함 | 제목, 합계와 한도 |
@@ -194,7 +195,7 @@
 | GET /api/v1/document-requests/{request}, POST /api/v1/document-requests/{request}/approve, POST /api/v1/document-requests/{request}/reject | (구현) AI의 변경 요청과 그때의 원문, 승인, 사유가 있는 반려 | 변경 전후의 내용, 원문이 바뀌었는지, 결정할 수 있는지 |
 | GET, POST /worker/v1/projects/{project}/documents, GET, PATCH /worker/v1/documents/{document} | (구현) 문서 목록과 내용, 참고 문서의 등록과 수정 | 제목과 버전, 바로 고칠 수 있는지 |
 | POST /worker/v1/projects/{project}/document-requests, POST /worker/v1/common-rules/requests, POST /worker/v1/documents/{document}/requests, POST /worker/v1/document-requests/{request}/withdraw | (구현) 새 문서, 공통 규칙, 변경과 폐지의 요청과 거두기. 승인과 반려 경로는 워커 주소에 없음 | 요청의 id |
-| GET /api/v1/projects/{project}/dashboard | (구현) 대시보드의 요약(마이그레이션 030). 구성원이 조회하며 처리할 사항은 내 결정함과 같은 판단으로 고름 | 처리할 사항 3건과 전체 건수, 상위 업무의 상태별 건수, 최근 완료와 결정 기록 3건씩, 주의할 업무 50건까지와 이유 |
+| GET /api/v1/projects/{project}/dashboard | (구현) 대시보드의 요약(마이그레이션 030). 구성원이 조회하며 처리할 사항은 내 결정함과 같은 판단으로 고름 | 처리할 사항 3건과 전체 건수, 결정 요청에 기한이 있으면 `dueAt`, 상위 업무의 상태별 건수, 최근 완료와 결정 기록 3건씩, 주의할 업무 50건까지와 이유 |
 | GET /api/v1/projects/{project}/agent-work | (구현) 프로젝트의 AI 작업 현황. 구성원이 조회 | 확인 필요가 먼저인 50건까지와 전체 건수, 업무 제목, 상태, 서버, 최근 진행 상황 |
 | GET /api/v1/tasks/{task}/agent-work | (구현) 업무 하나의 AI 작업 상태, 진행 상황, 작업 기록 | 이어진 대화(없으면 마지막에 끝난 것), 기록 50건과 전체 건수 |
 | POST /worker/v1/agent-signals | (구현) 훅의 신호(연결, 활동, 입력 대기, 종료). 요청 번호 없음 | 지금 이어진 업무의 식별자(없으면 null), 진행 상황을 요청할 때인지 |
@@ -416,6 +417,7 @@
 | 서버를 끊거나 다음 토큰으로 넘어간 뒤 옛 토큰으로 교체 요청 | 401. 끝난 토큰의 지문을 DB 함수에 직접 넘겨도 거절 |
 | AI 팀원이 워커 주소로 바꾼 업무의 상세를 구성원과 AI가 각각 조회 | 이력의 그 항목에 서버 이름만 있고 호스트와 서버 번호는 없음. 사람이 바꾼 항목은 null |
 | 책임지는 사람이 결정 요청에 두 번 답하거나, 읽은 뒤 설명이 붙은 요청에 예전 버전으로 답함 | 두 번째는 400과 `decision.closed`, 예전 버전은 409. 처음 답변이 그대로 |
+| 현재 답변자가 미룬 뒤 이전 버전으로 답변하거나 다른 구성원이 미루기를 요청 | 이전 버전은 409, 다른 구성원은 403. 미룬 표시와 답변 대기 상태 유지 |
 | 작업이 멈춘 결정 요청이 있는 업무를 AI나 팀장이 리뷰로 넘김 | 400과 `task.decision_pending`. 답변 뒤에는 넘어감 |
 | 요청한 뒤 원문이 바뀐 문서 변경 요청을 승인 | 400과 `document.request_stale`. 문서의 버전과 내용이 그대로이고 요청은 열려 있음 |
 | 합계 한도 근처에서 작업 규칙 두 건을 동시에 등록 | 한 건만 저장되고 다른 건은 400과 `document.rules_too_long` |

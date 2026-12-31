@@ -45,6 +45,8 @@ const decisionProperties = {
   recommended: { type: 'integer' },
   recommendReason: { type: 'string' },
   blocking: { type: 'boolean' },
+  dueAt: nullable({ type: 'string' }),
+  deferred: { type: 'boolean' },
   requestedBy: nullable(person),
   createdAt: { type: 'string' },
   // 사람이 답할 차례가 된 때. 추가 설명이 붙으면 그때다.
@@ -69,8 +71,11 @@ const decisionProperties = {
   record: nullable({ type: 'object', additionalProperties: false, required: ['id', 'title', 'retired'], properties: { id: { type: 'string' }, title: { type: 'string' }, retired: { type: 'boolean' } } }),
 } as const;
 
+// 기한을 도입하기 전에 저장한 쓰기 결과에는 이 세 필드가 없다.
+const requiredDecisionFields = (fields: object) => Object.keys(fields).filter((key) => !['dueAt', 'deferred', 'now'].includes(key));
+
 /** 업무 상세에 싣는 결정 요청. */
-export const decisionSchema = { type: 'object', additionalProperties: false, required: Object.keys(decisionProperties), properties: decisionProperties } as const;
+export const decisionSchema = { type: 'object', additionalProperties: false, required: requiredDecisionFields(decisionProperties), properties: decisionProperties } as const;
 
 /** AI가 스스로 정한 내용과 사유. */
 export const agentDecisionSchema = {
@@ -82,10 +87,11 @@ export const agentDecisionSchema = {
 
 const pageProperties = {
   ...decisionProperties,
+  now: { type: 'string' },
   project: { type: 'object', additionalProperties: false, required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } },
   task: { type: 'object', additionalProperties: false, required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string' } } },
 } as const;
-const pageSchema = { type: 'object', additionalProperties: false, required: Object.keys(pageProperties), properties: pageProperties } as const;
+const pageSchema = { type: 'object', additionalProperties: false, required: requiredDecisionFields(pageProperties), properties: pageProperties } as const;
 
 export const decisionParams = { type: 'object', required: ['decision'], properties: { decision: { type: 'string', pattern: UUID } } } as const;
 
@@ -96,7 +102,7 @@ interface DecisionPage {
 
 async function decisionOf(tx: Transaction, id: string): Promise<DecisionPage> {
   const { rows } = await tx.query<{ decision: DecisionPage }>('select mandu.decision_request($1) as decision', [id]);
-  return rows[0]!.decision;
+  return { ...rows[0]!.decision, now: new Date().toISOString() };
 }
 
 export function registerDecisionRequestRoutes(app: FastifyInstance, deps: { config: Config; pool: Pool }): void {
@@ -140,6 +146,32 @@ export function registerDecisionRequestRoutes(app: FastifyInstance, deps: { conf
             params.comment ?? null,
             params.record === undefined ? null : JSON.stringify(params.record),
           ]);
+          const body = await decisionOf(tx, decision);
+          return { status: 200, body: { decision: body }, project: body.project.id };
+        }),
+      );
+      return reply.code(outcome.status).send(outcome.body);
+    },
+  );
+
+  // 미루거나 다시 꺼낸다. 답변과 마찬가지로 지금 책임지는 사람이 읽은 요청에만 적용한다.
+  app.post<{ Body: WriteBody<{ deferred: boolean }> }>(
+    '/api/v1/decision-requests/:decision/defer',
+    {
+      schema: {
+        params: decisionParams,
+        querystring: { type: 'object', additionalProperties: false, properties: {} },
+        body: writeBody('change', { required: ['deferred'], properties: { deferred: { type: 'boolean' } } }),
+        response: { 200: wrap('decision', pageSchema) },
+      },
+    },
+    async (request, reply) => {
+      const user = await requireUser(pool, config, request);
+      const { decision } = request.params as { decision: string };
+      const { update, params } = request.body;
+      const outcome = await withScope(pool, { userId: user.id, access: 'write' }, (tx) =>
+        runOperation(tx, update, 'defer_decision', decision, params, async () => {
+          await tx.query('select mandu.defer_decision($1, $2, $3)', [decision, update.expectedVersion, params.deferred]);
           const body = await decisionOf(tx, decision);
           return { status: 200, body: { decision: body }, project: body.project.id };
         }),

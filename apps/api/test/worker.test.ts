@@ -60,6 +60,25 @@ async function app(overrides: Record<string, string> = {}, db: Pool = agentDb(),
   return instance;
 }
 
+it('워커 API는 지금까지의 시각과 90일을 넘긴 기한을 저장 함수에 넘기지 않는다', async () => {
+  const seen: string[] = [];
+  const instance = await app({}, agentDb(seen));
+  const headers = bearer(newAgentToken());
+  for (const delta of [-1, 0, 91 * 86_400_000]) {
+    const params = {
+      question: '언제 알릴까요?', background: '기한이 있습니다', blocking: false,
+      options: ['하루 전', '이틀 전'].map((name) => ({ name, impact: '알림', reversible: true })),
+      recommended: 1, recommendReason: '기억하기 쉽습니다', dueAt: new Date(Date.now() + delta).toISOString(),
+    };
+    const response = await instance.inject({
+      method: 'POST', url: `/worker/v1/tasks/${TASK}/decision-requests`, headers, payload: { update: createBody.update, params },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'invalid_request', message: 'decision.due_invalid' });
+  }
+  expect(seen.some((sql) => sql.includes('mandu.request_decision'))).toBe(false);
+});
+
 describe('워커 주소의 인증', () => {
   it('토큰으로 내 계정을 읽고, 응답에는 정해 둔 칸만 싣는다', async () => {
     const seen: string[] = [];
