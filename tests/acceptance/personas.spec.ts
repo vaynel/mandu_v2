@@ -72,3 +72,59 @@ test('구성원과 소유자의 권한을 구분하고 거절한 저장은 페�
     await Promise.all([lead, editor, outside, ai, worker].map(context => context.dispose()));
   }
 });
+
+for (const device of ['phone', 'desktop']) {
+  test(`${device} 팀 화면에서 페르소나와 권한을 지정하고 이전 내용을 확인한다`, async ({ browser }) => {
+    const { owner, member, agent, project } = await setup();
+    for (const [user, name] of [[owner, '김현'], [member, '이지원'], [agent, 'Codex']] as const) {
+      await db.query('update mandu.users set display_name=$1 where id=$2', [name, user.id]);
+    }
+    const phone = device === 'phone';
+    const context = await browser.newContext({ baseURL: apiUrl, locale: 'ko-KR', timezoneId: 'Asia/Seoul',
+      viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 960 }, isMobile: phone, hasTouch: phone });
+    try {
+      await context.addCookies([{ name: SESSION_COOKIE, value: owner.sessionToken, url: apiUrl }]);
+      const page = await context.newPage();
+      const shot = async (mode: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        if (process.env.MANDU_PERSONA_SHOTS) {
+          await page.mouse.move(0, 0);
+          await page.evaluate(() => { (document.activeElement as HTMLElement)?.blur(); window.scrollTo(0, 0); });
+          await page.screenshot({ path: `${process.env.MANDU_PERSONA_SHOTS}/${device}-${mode}.png`, fullPage: true });
+        }
+      };
+      await page.goto(`/projects/${project.publicId}/team`);
+      await expect(page.getByLabel('AI 팀원', { exact: true })).toHaveValue(agent.publicId);
+      for (const [key, value] of Object.entries(fields)) await page.locator('#persona-' + key).fill(value);
+      const save = page.getByRole('button', { name: '페르소나 저장' });
+      await save.click();
+      await expect(page.getByText('버전 2', { exact: true })).toBeVisible();
+      await page.getByLabel('페르소나 이름').fill('화면 검수 담당');
+      await save.click();
+      await expect(page.getByText('버전 3', { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel('페르소나 이름')).toHaveValue('화면 검수 담당');
+      await shot('persona');
+      await page.getByRole('button', { name: '내용 보기' }).last().click();
+      await expect(page.getByRole('dialog').getByText('검수 담당', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByRole('tab', { name: '페르소나 설정 권한' }).click();
+      const policy = page.getByRole('combobox', { name: /고칠 수 있는 구성원/ });
+      await policy.selectOption('selected');
+      await page.getByRole('checkbox', { name: /이지원/ }).check();
+      await page.getByRole('checkbox', { name: /Codex/ }).check();
+      await page.getByRole('button', { name: '권한 저장' }).click();
+      await expect(page.getByText('버전 4', { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.getByText('읽기 전용', { exact: true })).toBeVisible();
+      await expect(save).toHaveCount(0);
+      await page.getByRole('tab', { name: '페르소나 설정 권한' }).click();
+      await expect(policy).toHaveValue('selected');
+      await expect(page.getByRole('checkbox', { name: /Codex/ })).toBeChecked();
+      await shot('permissions');
+    } finally {
+      await context.close();
+    }
+  });
+}
