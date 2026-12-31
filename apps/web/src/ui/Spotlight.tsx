@@ -26,15 +26,19 @@ export function SpotlightRow({ kind, title, note, warning, href, onNavigate }: {
     <li>
       <a className={rowClass} href={href} onClick={onNavigate}>
         <span className="w-12 flex-none text-sm font-semibold text-turn-inverse">{kind}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium underline-offset-2 group-hover:underline" title={title}>{title}</span>
-          {note ? (
+        {note ? (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium underline-offset-2 group-hover:underline" title={title}>{title}</span>
             <span className="flex flex-wrap gap-x-2 text-xs">
               {warning ? <strong className="font-semibold text-turn-inverse">{warning}</strong> : null}
               {note}
             </span>
-          ) : null}
-        </span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate font-medium underline-offset-2 group-hover:underline" title={title}>
+            {title}
+          </span>
+        )}
         <ChevronRight className="size-4 flex-none opacity-60" aria-hidden="true" />
       </a>
     </li>
