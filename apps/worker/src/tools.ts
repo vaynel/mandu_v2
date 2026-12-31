@@ -7,7 +7,7 @@ import * as z from 'zod/v4';
 import { ManduApiError, type ManduClient } from './client.js';
 import { handoffInput, sessionNotice } from './handoff.js';
 import { redact } from './config.js';
-import { explain, LocalError, SUBTASK_RULE } from './errors.js';
+import { DECISION_DUE_GUIDE, explain, LocalError, SUBTASK_RULE } from './errors.js';
 import { CODEX_PART_BYTES, CODEX_RESULT_BYTES, CODEX_RULE_BYTES, Fence, limitResult, RESULT_LIMIT } from './untrusted.js';
 import {
   accountView,
@@ -715,8 +715,8 @@ export function createServer(client: ManduClient): McpServer {
           .describe('선택지 2개나 3개. 이름이 서로 달라야 합니다. 직접 입력은 화면에 늘 있으므로 넣지 않습니다'),
         recommended: z.number().int().min(1).max(3).describe('권장하는 선택지의 순서(1부터)'),
         recommend_reason: z.string().trim().min(1).max(1000).describe('권장하는 이유 한두 문장'),
-        due_at: z.iso.datetime({ offset: true }).regex(/T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/).optional()
-          .describe('답변 기한이 있을 때만 시차를 포함한 시각을 적습니다. 예: 2027-01-06T18:00:00+09:00. 기한이 지나도 승인되지 않습니다'),
+        due_at: z.iso.datetime({ offset: true, error: DECISION_DUE_GUIDE }).regex(/T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/, DECISION_DUE_GUIDE).optional()
+          .describe(`${DECISION_DUE_GUIDE} 기한이 지나도 자동 승인되지 않습니다.`),
         blocking: z.boolean().describe('답변이 없으면 이 업무를 더 진행할 수 없으면 true. 다른 작업을 계속할 수 있으면 false'),
       }),
       annotations: add,
@@ -724,6 +724,10 @@ export function createServer(client: ManduClient): McpServer {
     guard('write', async (args, signal) => {
       if (args.recommended > args.options.length) throw new LocalError('recommended는 options 가운데 하나의 순서(1부터)여야 합니다.');
       const { task_id, recommend_reason, due_at, ...rest } = args;
+      if (due_at !== undefined) {
+        const remaining = Date.parse(due_at) - Date.now();
+        if (!(remaining > 0 && remaining <= 90 * 86_400_000)) throw new LocalError(DECISION_DUE_GUIDE);
+      }
       const body = responses.requestedDecision.parse(await client.write('POST', `/worker/v1/tasks/${task_id}/decision-requests`, 0, { ...rest, recommendReason: recommend_reason, ...(due_at === undefined ? {} : { dueAt: due_at }) }, signal));
       return result(
         writtenView(

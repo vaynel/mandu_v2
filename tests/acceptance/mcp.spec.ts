@@ -916,7 +916,7 @@ test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구
     ],
     recommended: 1,
     recommend_reason: '관리 부담이 작습니다',
-    due_at: '2027-01-06T18:00:00+09:00',
+    due_at: new Date(Date.now() + 86_400_000).toISOString(),
     blocking: true,
   });
   const decisionId = asked.data.decision_id as string;

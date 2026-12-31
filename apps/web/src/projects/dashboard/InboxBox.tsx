@@ -26,7 +26,7 @@ export function InboxBox({ projectId, inbox, now }: { now: number; projectId: st
           key={`${item.kind}:${item.id}:${index}`}
           kind={t(`dashboard.inbox.${item.kind}`)}
           title={item.title}
-          note={item.dueAt ? t('decision.due', { at: dateTime(item.dueAt) }) : undefined}
+          note={item.dueAt ? t('decision.due', { at: dateTime(item.dueAt, now) }) : undefined}
           warning={item.dueAt && Date.parse(item.dueAt) <= now ? t('decision.overdue') : undefined}
           href={hrefOf(projectId, item)}
           onNavigate={onLinkClick}

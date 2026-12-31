@@ -142,7 +142,7 @@
 | `mandu_request_change` | 구현 | `task_id`, `changes`(제목, 목표, 완료 조건, 책임자, 우선순위, 일정), `note` | 올린 수정 요청의 id. POST `/worker/v1/tasks/{task}/change-requests` |
 | `mandu_cancel_request` | 구현 | `request_id` | 거둔 요청의 상태. POST `/worker/v1/change-requests/{request}/cancel` |
 | `mandu_decide_request` | 구현 | `request_id`, `note` | 내 업무에 온 요청의 승인과 반영된 업무. 반려는 받지 않음. POST `/worker/v1/change-requests/{request}/approve` |
-| `mandu_request_decision` | 구현 | `task_id`, `question`, `background`, `options`(이름, 영향, 변경 가능 여부의 2개나 3개), `recommended`, `recommend_reason`, `blocking`, 선택 사항 `due_at`(초와 시차를 포함한 시각, 예를 들어 `2027-01-06T18:00:00+09:00`) | 책임지는 사람에게 올린 결정 요청의 id. 기한이 지나거나 답변자가 미뤄도 답변 전 상태를 유지. `blocking`이면 답변 전에는 리뷰로 넘길 수 없음. POST `/worker/v1/tasks/{task}/decision-requests` |
+| `mandu_request_decision` | 구현 | `task_id`, `question`, `background`, `options`(이름, 영향, 변경 가능 여부의 2개나 3개), `recommended`, `recommend_reason`, `blocking`, 선택 사항 `due_at`(지금보다 늦고 90일 이내인 시각에 초와 시차 포함) | 책임지는 사람에게 올린 결정 요청의 id. 기한이 지나거나 답변자가 미뤄도 답변 전 상태를 유지. `blocking`이면 답변 전에는 리뷰로 넘길 수 없음. POST `/worker/v1/tasks/{task}/decision-requests` |
 | `mandu_explain_decision` | 구현 | `decision_id`, `explanation` | 추가 설명을 요청받은 요청에 글을 덧붙이고 다시 답변을 요청. POST `/worker/v1/decision-requests/{decision}/explain` |
 | `mandu_withdraw_decision` | 구현 | `decision_id` | 답변이 오기 전에 자기 요청을 거둠. POST `/worker/v1/decision-requests/{decision}/withdraw` |
 | `mandu_record_decision` | 구현 | `task_id`, `content`, `reason` | 스스로 정한 내용과 사유의 기록. 답변이 필요 없음. POST `/worker/v1/tasks/{task}/agent-decisions` |

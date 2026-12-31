@@ -34,6 +34,7 @@ declare
   v_recommended int;
   v_request uuid;
   v_due timestamptz;
+  v_now timestamptz;
 begin
   if mandu_private.role_of(v_task.project_id, v_user) is distinct from 'agent' or v_task.owner_id is distinct from v_user then perform mandu_private.deny(); end if;
   perform mandu_private.require_active_project(v_task.project_id);
@@ -77,8 +78,9 @@ begin
       perform mandu_private.reject('decision.due_invalid');
     end if;
     v_due := (p_fields ->> 'dueAt')::timestamptz;
-    -- 시차를 적용한 뒤에도 화면과 업무 도구가 읽을 수 있는 네 자리 연도여야 한다.
-    if v_due < timestamptz '0001-01-01 00:00:00+00' or v_due >= timestamptz '10000-01-01 00:00:00+00' then
+    -- 잠금을 기다린 시간까지 반영해 저장 직전에 한 시각을 기준으로 검사한다.
+    v_now := clock_timestamp();
+    if v_due <= v_now or v_due > v_now + interval '90 days' then
       perform mandu_private.reject('decision.due_invalid');
     end if;
   end if;

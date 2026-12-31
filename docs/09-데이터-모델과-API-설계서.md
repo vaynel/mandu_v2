@@ -43,7 +43,7 @@
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표와 완료 조건은 업무별 불변 버전으로 보존 |
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
 | task_steps | task_id, position, key, shape, stage, back_to | 사람이 기록하는 업무의 흐름도. 단계의 순서, 작업과 판단 구분, 칸반 열과 되돌아갈 단계를 저장. 실행 상태를 갖는 steps는 Orchestrator와 함께 도입 |
-| decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, due_at, deferred_by, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 기한은 올린 뒤 바뀌지 않음. 미루기와 복귀는 요청의 버전만 올리고, 설명 요청이나 종료 시 미룬 사람을 지움. 답할 권한은 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
+| decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, due_at, deferred_by, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 기한은 절대 시각(`timestamptz`)으로 저장하고 올린 뒤 바뀌지 않음. 미루기와 복귀는 요청의 버전만 올리고, 설명 요청이나 종료 시 미룬 사람을 지움. 답할 권한은 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
 | agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
 | documents, document_versions | kind, project_id, owner_id, title, body, version, retired, written_by, approved_by, requested_by, decision_request_id / document_id, version, change, reason, device_id | (구현) 작업 규칙, 결정 기록, 참고 문서와 공통 규칙. 공통 규칙만 프로젝트 대신 사람(`owner_id`)에 속함. 승인한 계정이 사람임을 외래 키가 확인하고, 승인한 사람이 없는 내용은 참고 문서만 허용. 버전을 올리지 않는 수정은 트리거가 거절하고 버전마다 내용을 보존 |
 | document_requests | action, kind, project_id, owner_id, document_id, base_version, title, body, reason, requested_by, state, decided_by, decision_note | (구현) AI의 새 문서, 변경, 폐지 요청. 올린 계정은 AI, 결정한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않음. AI마다 프로젝트 하나에 열린 요청은 5건까지 |
@@ -176,7 +176,7 @@
 | POST /worker/v1/projects/{project}/tasks, PATCH /worker/v1/tasks/{task} | (구현) 업무 등록, 내 업무 수정과 시작, 결과 기록, 단계 넘기기, 남의 일반 리뷰의 통과와 되돌리기 | 서버가 확정한 상태와 버전 |
 | POST /worker/v1/tasks/{task}/files | (구현) 작업 결과에 화면 그림 첨부 | 붙은 그림의 목록 |
 | POST /worker/v1/tasks/{task}/change-requests, POST /worker/v1/change-requests/{request}/cancel, POST /worker/v1/change-requests/{request}/approve | (구현) 수정 요청 올리기, 거두기, 내 업무에 온 요청의 승인 | 요청의 상태와 반영된 업무 |
-| POST /worker/v1/tasks/{task}/decision-requests, POST /worker/v1/decision-requests/{decision}/explain, POST /worker/v1/decision-requests/{decision}/withdraw | (구현) 결정 요청 올리기(선택 사항 `dueAt`은 시차를 포함한 시각), 추가 설명, 거두기. 답변하는 경로는 워커 주소에 없음 | 요청의 id와 업무의 맥락 |
+| POST /worker/v1/tasks/{task}/decision-requests, POST /worker/v1/decision-requests/{decision}/explain, POST /worker/v1/decision-requests/{decision}/withdraw | (구현) 결정 요청 올리기(선택 사항 `dueAt`은 초와 시차를 포함하고 요청 시각보다 늦으며 90일 이내인 시각, 범위를 벗어나면 `decision.due_invalid`로 거절), 추가 설명, 거두기. 답변하는 경로는 워커 주소에 없음 | 요청의 id와 업무의 맥락 |
 | POST /worker/v1/tasks/{task}/agent-decisions | (구현) AI가 스스로 정한 내용과 사유 기록 | 기록의 id와 업무의 맥락 |
 | GET, POST /api/v1/projects/{project}/documents | (구현) 프로젝트의 문서 목록, 소유자와 팀장의 등록 | 종류마다의 건수와 제목, 등록할 수 있는지, 작업 규칙의 합계와 한도 |
 | GET, POST /api/v1/common-rules | (구현) 내 공통 규칙의 목록과 등록. 누구의 것인지는 로그인한 계정으로만 정함 | 제목, 합계와 한도 |

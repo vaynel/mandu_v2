@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { format, initialLang, particle } from '../src/lib/i18n-core.js';
+import { dateTimeFormatter, format, initialLang, particle } from '../src/lib/i18n-core.js';
 import { en, ko } from '../src/lib/messages.js';
+
+it.each(['ko', 'en'] as const)('%s 화면은 현지 연도가 다른 기한에만 연도를 표시한다', (lang) => {
+  const formatTime = dateTimeFormatter(lang);
+  const before = new Date(2026, 11, 31, 23, 59);
+  const after = new Date(2027, 0, 1, 0, 1);
+  expect(formatTime(after.toISOString(), before.getTime())).toContain('2027');
+  expect(formatTime(before.toISOString(), after.getTime())).toContain('2026');
+  expect(formatTime(after.toISOString(), after.getTime())).not.toContain('2027');
+});
 
 describe('particle', () => {
   it.each([

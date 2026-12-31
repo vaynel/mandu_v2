@@ -8,6 +8,8 @@ import { handoffReasons } from './handoff.js';
 
 export const SUBTASK_RULE = '같은 프로젝트에서 완료하거나 취소하지 않은 최상위 업무에만 필수 하위 업무를 추가합니다. 내가 고칠 수 있거나, 지금 나를 책임지는 프로젝트 구성원이 만든 보류되지 않은 할 일 또는 진행 중 업무여야 합니다.';
 
+export const DECISION_DUE_GUIDE = '답변 기한은 지금보다 늦고 90일 이내인 시각으로 정해 주세요. 초와 시차(Z 또는 +09:00 등)를 포함하거나, 기한이 없으면 due_at을 빼세요.';
+
 /** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
 const REASONS: Record<string, string> = {
   'github.unverified': 'PR을 확인하지 못했습니다. 연결된 저장소의 번호인지 확인하고 잠시 뒤 다시 시도하세요.',
@@ -53,7 +55,7 @@ const REASONS: Record<string, string> = {
   'decision.too_many': '이 업무에 답변을 기다리는 결정 요청이 이미 3건입니다. 더 올리지 말고 답변을 기다리거나 필요 없는 요청을 거두세요.',
   'decision.closed': '이미 결정됐거나 거뒀거나 닫힌 요청입니다. mandu_get_context로 요청의 상태와 답변을 확인하세요.',
   'decision.not_asked': '추가 설명을 요청받은 결정 요청이 아닙니다. 답변을 기다리세요. 내용을 바꿔야 하면 거둔 뒤 새로 올립니다.',
-  'decision.due_invalid': '답변 기한은 날짜, 시각과 시차를 함께 적으세요. 예: 2027-01-06T18:00:00+09:00',
+  'decision.due_invalid': DECISION_DUE_GUIDE,
   'decision.options_invalid': '선택지는 이름이 서로 달라 보이는 2개나 3개이고, 권장안은 그 가운데 하나의 순서(1부터)여야 합니다.',
   'decision.text_required': '비어 있는 칸이 있습니다. 질문, 배경, 선택지의 이름과 영향, 사유를 모두 적으세요.',
   'decision.text_too_long': '글이 너무 깁니다. 줄여서 다시 보내세요.',

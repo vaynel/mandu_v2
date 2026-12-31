@@ -2487,20 +2487,26 @@ for (const device of ['phone', 'desk'] as const) {
   test(`${size.viewport.width}px에서 답변 기한을 확인하고 미룬 요청을 다시 꺼낼 수 있다`, async ({ browser }) => {
     const t = await seedDecisions('만두 개발');
     const later = '연결 만료를 며칠 전에 알릴까요?';
-    const past = new Date(Date.now() - 3_600_000).toISOString();
     const future = new Date(Date.now() + 86_400_000).toISOString();
     await t.ask({
       question: later, blocking: false, dueAt: future,
       options: [{ name: '7일 전', impact: '재연결할 여유가 있습니다', reversible: true }, { name: '하루 전', impact: '바로 처리해야 합니다', reversible: true }],
     });
-    await t.ask({ dueAt: past });
-    const { page, context, errors } = await inboxPage(browser, t.lead, size);
+    const soon = Date.now() + 3000;
+    await t.ask({ dueAt: new Date(soon).toISOString() });
+    const { page, context, errors } = await inboxPage(browser, t.lead, { ...size, timezoneId: 'Asia/Seoul' });
+    await expect.poll(() => Date.now()).toBeGreaterThan(soon);
     await page.goto(`/projects/${t.project.publicId}/dashboard`);
     const box = page.getByRole('region', { name: '처리할 사항 2건' });
     await expect(box.getByRole('link').first()).toContainText('기한 초과');
     await expect(box.getByRole('link').last()).not.toContainText('기한 초과');
+    const local = new Date(Date.parse(future) + 9 * 3_600_000);
+    const year = local.getUTCFullYear() === new Date(soon + 9 * 3_600_000).getUTCFullYear() ? '' : `${local.getUTCFullYear()}년 `;
+    const label = `답변 기한 ${year}${local.getUTCMonth() + 1}월 ${local.getUTCDate()}일`;
+    await expect(box.getByRole('link').last()).toContainText(label);
     await shots(page, 'due-dashboard');
     await box.getByRole('link', { name: new RegExp(later.slice(0, 5)) }).click();
+    await expect(page.getByText(label, { exact: false })).toBeVisible();
     const choice = page.getByRole('radio').first();
     await choice.click();
     await page.getByRole('button', { name: '나중에 답하기' }).click();
@@ -2511,7 +2517,7 @@ for (const device of ['phone', 'desk'] as const) {
     const deferred = page.getByRole('region', { name: '나중에 답할 요청' });
     await expect(active.getByRole('link')).toContainText('기한 초과');
     await expect(deferred.getByRole('link')).toContainText(later);
-    await expect(deferred).toContainText('답변 기한');
+    await expect(deferred).toContainText(label);
     expect(await page.evaluate("document.querySelector('main').scrollWidth - document.querySelector('main').clientWidth")).toBe(0);
     await shots(page, 'due-inbox');
     await deferred.getByRole('link').click();

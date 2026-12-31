@@ -7,7 +7,7 @@ export function DecisionDue({ dueAt, now }: { dueAt: string | null; now: number 
   return (
     <>
       {Date.parse(dueAt) <= now ? <Tag tone="stop">{t('decision.overdue')}</Tag> : null}
-      <time dateTime={dueAt}>{t('decision.due', { at: dateTime(dueAt) })}</time>
+      <time dateTime={dueAt}>{t('decision.due', { at: dateTime(dueAt, now) })}</time>
     </>
   );
 }

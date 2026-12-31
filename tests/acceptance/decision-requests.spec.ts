@@ -588,11 +588,20 @@ test('기한순으로 정렬하고, 기한을 넘겨 미룬 요청도 답변 전
   const t = await team();
   const task = await working(t.ai, t.project);
   const none = await ask(t.ai, task, { question: '기한 없음', blocking: false });
-  const later = await ask(t.ai, task, { question: '나중 기한', blocking: false, dueAt: '2031-01-06T11:00:00+09:00' });
-  const id = await ask(t.ai, task, { dueAt: '2020-01-01T09:00:00+09:00' });
+  const later = await ask(t.ai, task, { question: '나중 기한', blocking: false, dueAt: new Date(Date.now() + 90 * 86_400_000).toISOString() });
+  const operationId = randomUUID();
+  const due = Date.now() + 3000;
+  const dueAt = new Date(due + 9 * 3_600_000).toISOString().replace('Z', '+09:00');
+  const submit = () => post(t.ai, `/tasks/${task.id}/decision-requests`, { ...QUESTION, dueAt }, operationId);
+  const first = await submit();
+  expect(first.status()).toBe(201);
+  const id = (await first.json()).decisionId as string;
+  await expect.poll(() => Date.now()).toBeGreaterThan(due);
+  // 기한이 지나도 같은 쓰기 번호는 새 요청이 아니다.
+  expect((await (await submit()).json()).decisionId).toBe(id);
   const list = await inbox(t.carol);
   expect(list.items.map((item) => item.id)).toEqual([id, later, none]);
-  expect(Date.parse(list.items[0]!.dueAt)).toBe(Date.parse('2020-01-01T00:00:00Z'));
+  expect(Date.parse(list.items[0]!.dueAt)).toBe(due);
   expect(list.items[2]!.dueAt).toBeNull();
   await expect(owner.query('update mandu.decision_requests set due_at = now() where public_id = $1', [id])).rejects.toMatchObject({ message: 'decision.closed' });
   expect((await defer(t.carol.context, id, 1)).status()).toBe(200);
@@ -632,6 +641,19 @@ test('현재 책임자만 미룰 수 있고 설명이 오거나 책임자가 바
   await expectError(await defer(t.carol.context, id, 5, false), 403, 'forbidden');
   expect(await decisionOf(t.bob, id)).toMatchObject({ deferred: false, version: 5 });
   expect(await inbox(t.bob)).toMatchObject({ total: 1, items: [{ id }] });
+});
+
+test('이미 지났거나 90일을 넘긴 기한은 API와 DB에서 거절하며 요청을 남기지 않는다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  for (const delta of [-86_400_000, 0, 91 * 86_400_000]) {
+    const params = { ...QUESTION, dueAt: new Date(Date.now() + delta).toISOString() };
+    expect(await reasonOf(await post(t.ai, `/tasks/${task.id}/decision-requests`, params))).toBe('decision.due_invalid');
+    await expect(withScope(appPool, { userId: t.ai.user.id, access: 'write', channel: 'worker' }, (tx) =>
+      tx.query('select mandu.request_decision($1, $2)', [task.id, params]),
+    )).rejects.toMatchObject({ code: 'MD400', message: 'decision.due_invalid' });
+  }
+  expect(await count(t.carol)).toBe(0);
 });
 
 test('시차가 없거나 날짜가 잘못된 답변 기한으로는 결정 요청을 만들지 않는다', async () => {
