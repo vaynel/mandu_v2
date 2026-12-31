@@ -7,7 +7,7 @@ import { useI18n } from '../lib/i18n.js';
 import type { MessageKey } from '../lib/messages.js';
 import { useLoad } from '../lib/load.js';
 import { shapeOf, usePersonName } from '../lib/people.js';
-import { navigate } from '../lib/router.js';
+import { navigate, onLinkClick } from '../lib/router.js';
 import { Who } from '../ui/Avatar.js';
 import { Button } from '../ui/Button.js';
 import { Field } from '../ui/Field.js';
@@ -149,7 +149,7 @@ export function Members({ me, project, onChanged }: { me: Me; project: ProjectDe
 
   return (
     <>
-      <Panel id="members-title" title={t('members.title')} note={t('members.count', { count: project.members.length })} footer={addAgentForm()} flush>
+      <Panel id="members-title" title={t('members.title')} note={t('members.count', { count: project.members.length })} action={<Button href={`/projects/${project.id}/team`} size="sm" onClick={onLinkClick}>{t('persona.title')}</Button>} footer={addAgentForm()} flush>
         <Table
           columns={[
             { key: 'name', label: t('members.name') },

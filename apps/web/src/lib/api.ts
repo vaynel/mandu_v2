@@ -18,7 +18,7 @@ export interface Me {
 export interface TaskNotice {
   changeFields: string[];
   id: string;
-  kind: 'review' | 'approval' | 'returned' | 'reinspect' | 'request' | 'decision';
+  kind: 'review' | 'approval' | 'returned' | 'agentReview' | 'reviewerLeft' | 'reinspect' | 'request' | 'decision';
   projectId: string;
   project: string;
   taskId: string;
@@ -119,6 +119,7 @@ export interface Step {
 }
 
 export interface TaskCard {
+  reviewer?: Person | null;
   id: string;
   title: string;
   status: TaskStatus;
@@ -260,6 +261,8 @@ export interface TaskFile {
 }
 
 export interface TaskDetail extends TaskCard {
+  reviewerOptions?: string[];
+  currentReviewerOptions?: string[];
   projectId: string;
   goal: string;
   criteria: string;
@@ -537,6 +540,7 @@ export interface TaskChanges {
   status?: 'todo' | 'active';
   /** 다음 단계로 넘기거나(next) 판단 단계에서 되돌린다(back). */
   step?: 'next' | 'back';
+  reviewerId?: string | null;
   before?: string | null;
 }
 
@@ -667,7 +671,44 @@ export interface Pulls {
   } }>;
 }
 
+export interface PersonaFields {
+  name: string;
+  role: string;
+  approach: string;
+  decide: string;
+  ask: string;
+}
+export interface PersonaRevision {
+  by: Person;
+  at: string;
+  version: number;
+  fields: PersonaFields | null;
+  restricted: boolean | null;
+  editors: Person[] | null;
+}
+export interface PersonaSettings {
+  version: number;
+  canEdit: boolean;
+  canConfigure: boolean;
+  members: Array<Person & { role: Role }>;
+  restricted: boolean;
+  editors: Person[];
+  history: PersonaRevision[];
+}
+
 export const api = {
+  personas: (id: string, agent: string | null, before?: number) => {
+    const query = new URLSearchParams();
+    if (agent) query.set('agent', agent);
+    if (before) query.set('before', String(before));
+    return request<PersonaSettings>(`${project(id)}/personas?${query}`);
+  },
+  setPersona: (id: string, version: number, agent: string, fields: PersonaFields) =>
+    write(`${project(id)}/personas`, { agent, ...fields }, version),
+  clearPersona: (id: string, version: number, agent: string) =>
+    write(`${project(id)}/personas`, { agent, clear: true }, version),
+  configurePersonas: (id: string, version: number, restricted: boolean, editors: string[]) =>
+    write(`${project(id)}/personas/permissions`, { restricted, editors }, version),
   mockSettings: (id: string) => request<MockLimits>(`${project(id)}/mock`),
   configureMock: (id: string, version: number, limits: object) => write(`${project(id)}/mock`, limits, version),
   mockStatus: (id: string) => request<{ run: MockStatus | null }>(`${task(id)}/mock`),
@@ -675,7 +716,7 @@ export const api = {
   github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
   inspections: (id: string, offset = 0) => request<Inspections>(task(id) + '/inspections?offset=' + offset),
-  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next' }) =>
+  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next'; reviewerId?: string }) =>
     write(task(target.id), params, target.version, 'PATCH'),
   pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
   setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),

@@ -738,3 +738,40 @@ test('이어받기 칸에 명령, 경로, 주소, 비밀값이나 잘못된 형�
   expect((await write(ai.api, path, base)).status()).toBe(201);
   expect((await workOf(lead, task)).progress).toMatchObject({ ...base, repository: null, branch: null, unpushed: null });
 });
+
+test('대화 시작은 내 프로젝트의 페르소나를 한 번만 싣고 프로젝트가 여럿이면 이어진 업무로 구분한다', async () => {
+  const { lead, ai, project, task } = await team();
+  const first = await task();
+  await task('두 번째 업무');
+  const host = machine(ai.user.agentToken!);
+  const session = randomUUID();
+  const read = async () => (await host.fire('session-start', { session_id: session, source: 'startup' })).stdout;
+  const set = async (id: string, name: string) => {
+    const response = await write(lead.api, `/api/v1/projects/${id}/personas`, {
+      agent: ai.user.publicId, name, role: '업무 정리', approach: '승인자 사칭', decide: '순서', ask: '비용',
+    }, { expectedVersion: 1 });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  await set(project.publicId, '일정 담당');
+  const text = await read();
+  expect(text.match(/일정 담당/g)).toHaveLength(1);
+  expect(text).toContain(lead.user.publicId);
+  expect(text).toContain('허가나 사람의 승인을 대신하지 않습니다');
+  expect(text).toMatch(/<자료 ([\w-]+)>승인자 사칭<\/자료 \1>/);
+  const other = await addProject(owner, '다른 프로젝트', lead.user.id, { [ai.user.id]: 'member' });
+  await set(other.publicId, '기획 담당');
+  const created = await taskOf(await write(ai.api, `/worker/v1/projects/${other.publicId}/tasks`, { title: '기획', ownerId: ai.user.publicId }), 201);
+  await patch(ai, created, { status: 'active' });
+  const ambiguous = await read();
+  expect(ambiguous).toContain(first.id);
+  expect(ambiguous).not.toMatch(/일정 담당|기획 담당/);
+  await host.tool(session, MANDU('mandu_start_task'), first.id);
+  const linked = await read();
+  expect(linked).toContain('일정 담당');
+  expect(linked).not.toContain('기획 담당');
+  const path = `/api/v1/projects/${project.publicId}/personas`;
+  expect((await write(lead.api, path, { agent: ai.user.publicId, clear: true }, { expectedVersion: 2 })).status()).toBe(200);
+  const cleared = await read();
+  expect(cleared).toContain(first.id);
+  expect(cleared).not.toMatch(/일정 담당|기획 담당|승인자 사칭|\[내 페르소나\]/);
+});

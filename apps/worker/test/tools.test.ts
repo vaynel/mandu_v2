@@ -211,6 +211,9 @@ describe('입력 스키마', () => {
       ['mandu_report_progress', { task_id: TASK, version: 5, result: '가'.repeat(20_001) }],
       ['mandu_report_progress', { task_id: TASK, version: 5, result: '   ' }],
       ['mandu_advance_task', { task_id: TASK, version: 5, step: 'back' }],
+      ['mandu_set_reviewer', { task_id: TASK, version: 5 }],
+      ['mandu_set_reviewer', { task_id: TASK, version: 5, reviewer_id: 'invalid' }],
+      ['mandu_set_reviewer', { task_id: TASK, version: 5, reviewer_id: null, step: 'next' }],
       ['mandu_review_task', { task_id: TASK, version: 5, decision: 'approve' }],
       ['mandu_list_documents', { project_id: PROJECT, kind: 'all' }],
       ['mandu_create_document', { project_id: PROJECT, title: '제목', body: '내용', kind: 'rule' }],
@@ -591,6 +594,28 @@ describe('그림 붙이기', () => {
 });
 
 describe('오류 변환', () => {
+  it('페르소나 해제 결과가 불분명하면 재시도하지 않고 팀 화면의 이력을 확인하도록 안내한다', async () => {
+    const { call, writes } = await connect(() => new ManduApiError(0, 'unreachable', null, null, true));
+    const result = await call('mandu_clear_persona', { project_id: PROJECT, agent_id: OTHER, project_version: 3 });
+    expect(result.data).toMatchObject({ error: { code: 'unreachable', retry: 'no' } });
+    expect(result.text).toContain('변경 이력');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('페르소나 지정과 해제의 충돌은 프로젝트 버전과 사용자 의도를 다시 확인하게 한다', async () => {
+    const { call, writes } = await connect(() => new ManduApiError(409, 'version_conflict'));
+    const target = { project_id: PROJECT, agent_id: OTHER, project_version: 3 };
+    const fields = { name: '검수', role: '화면 검수', approach: '시험', decide: '순서', ask: '비용' };
+    for (const result of [await call('mandu_set_persona', { ...target, ...fields }), await call('mandu_clear_persona', target)]) {
+      expect(result.data).toMatchObject({ error: { code: 'version_conflict', retry: 'no' } });
+      expect(result.text).toContain('mandu_list_projects');
+      expect(result.text).toContain('project_version');
+      expect(result.text).toContain('사용자');
+      expect(result.text).not.toContain('mandu_get_context');
+    }
+    expect(writes()).toHaveLength(2);
+  });
+
   it('서버의 거절을 고정된 낱말과 한국어 한 줄로 돌려주고, 401은 서버를 다시 붙이라고 안내한다', async () => {
     const cases: Array<[ManduApiError, string[]]> = [
       [new ManduApiError(401, 'unauthenticated'), ['unauthenticated', '토큰이 끝났거나 회수', '이 서버가 끊겼습니다', 'mandu enroll']],

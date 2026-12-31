@@ -6,6 +6,7 @@ export const FIELD: Record<string, MessageKey> = {
   goal: 'task.field.goal',
   criteria: 'task.field.criteria',
   owner: 'task.field.owner',
+  reviewer: 'task.reviewer',
   ownerId: 'task.field.owner',
   priority: 'task.field.priority',
   start: 'task.field.start',

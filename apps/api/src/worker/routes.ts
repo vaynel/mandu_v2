@@ -1,3 +1,4 @@
+import { registerPersonaWorker } from '../projects/personas.js';
 import { applyChange, inspectionInput, inspectionsOf, inspectionsSchema, verifyChange } from '../github/inspections.js';
 import { pullsSchema, registerPullWrite } from '../github/routes.js';
 import type { Github } from '../github/service.js';
@@ -515,7 +516,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
                 type: 'object',
                 additionalProperties: false,
                 minProperties: 1,
-                properties: { ...editable, inspection: inspectionInput, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] } },
+                properties: { ...editable, inspection: inspectionInput, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, reviewerId: nullable({ type: 'string', pattern: UUID }) },
               },
             },
           },
@@ -702,6 +703,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
     );
 
     registerWorkerDocumentRoutes(worker, { read, write });
+    registerPersonaWorker(worker, { read, write });
     registerPullWrite(worker, '/worker/v1', deps.github, { read, write });
     if (config.mockRuns) registerMockWorker(worker, pool, { read, write });
     registerWorkerActivityRoutes(worker, { read, write, signal: (request, run) => withScope(pool, { ...who(request), access: 'write' }, run) });

@@ -16,6 +16,7 @@ import { inspectionStep } from './rules.js';
 import { useStepName } from './steps.js';
 
 interface Props {
+  reviewerId: string;
   task: TaskDetail;
   busy: boolean;
   send(run: () => Promise<unknown>, done: string): Promise<boolean>;
@@ -66,7 +67,7 @@ function RecordRow({ item, latest, task }: { item: Inspection; latest: boolean; 
   </div>;
 }
 
-function Editor({ state, task, pulls, busy, send, refresh, close, mode }: Props & {
+function Editor({ state, reviewerId, task, pulls, busy, send, refresh, close, mode }: Props & {
   state: Inspections; close(): void; mode: Mode;
 }) {
   const { t } = useI18n();
@@ -85,7 +86,7 @@ function Editor({ state, task, pulls, busy, send, refresh, close, mode }: Props 
       : mode === 'exception' ? { exceptionReason: opinion } : {
       inspection: { heads, opinion, results: answers as Verdict[], verdict: verdict as Verdict },
     };
-    const ok = await send(() => api.inspect(task, { ...params, ...(advance && { step: 'next' as const }) }),
+    const ok = await send(() => api.inspect(task, { ...params, ...(advance && { step: 'next' as const }), ...(advance && reviewerId && { reviewerId }) }),
       t(advance ? 'inspect.moved' : 'inspect.saved'));
     if (ok) close();
     else await refresh();

@@ -12,7 +12,8 @@ import { Row, Rows } from '../ui/Rows.js';
 import { TextLink } from '../ui/TextLink.js';
 import { Tag } from '../ui/Tag.js';
 
-export function PullRequests({ task, busy, change, send }: {
+export function PullRequests({ task, busy, change, send, reviewerId }: {
+  reviewerId: string;
   send(run: () => Promise<unknown>, done: string): Promise<boolean>;
   task: TaskDetail; busy: boolean; change(number: number, link: boolean): Promise<boolean>;
 }) {
@@ -22,7 +23,7 @@ export function PullRequests({ task, busy, change, send }: {
   useRevisit(() => void reload(), result.state === 'ready' && result.data === null ? undefined : 30_000);
   if (result.state === 'error') return <Note>{t('github.unverified')}</Note>;
   if (result.state !== 'ready') return null;
-  const inspection = <InspectionPanel key={task.version} task={task} busy={busy} send={send} refresh={reload} pulls={result.data} />;
+  const inspection = <InspectionPanel reviewerId={reviewerId} key={task.version} task={task} busy={busy} send={send} refresh={reload} pulls={result.data} />;
   if (!result.data) return inspection;
   const { items, editable } = result.data;
   if (!editable && !items.length) return inspection;

@@ -1,3 +1,4 @@
+import { Personas } from './projects/Personas.js';
 import { useEffect, useState } from 'react';
 import { AppShell } from './AppShell.js';
 import { LoadState, ToastProvider } from './feedback.js';
@@ -110,6 +111,10 @@ function Screens() {
           {(project, reload) => (
             <ProjectSettings me={me} project={project} tab={route.view === 'settings' ? 'general' : (route.view as 'members' | 'account')} onChanged={reload} />
           )}
+        </ProjectScope>
+      ) : route.view === 'team' ? (
+        <ProjectScope projectId={route.id} key={route.id}>
+          {(project, reload) => <Personas me={me} project={project} reload={reload} />}
         </ProjectScope>
       ) : route.view === 'wiki' ? (
         <ProjectScope projectId={route.id} narrow>

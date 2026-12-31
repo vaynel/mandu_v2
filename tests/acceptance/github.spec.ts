@@ -1146,3 +1146,27 @@ test('삭제를 요청하면 연결된 저장소와 PR을 감추고 진행 중�
     expect(t.calls).toEqual([]);
   } finally { await t.close(); }
 });
+
+test('리뷰가 이어지면 검수를 기록하며 넘길 때도 다음 리뷰할 사람이 지정된다', async ({ page }) => {
+  const t = await reviewTeam();
+  try {
+    const initial = (await t.call(t.owner, t.path)).json().task;
+    const steps = [...initial.steps, { key: randomUUID(), label: '추가 확인', shape: 'gate', backTo: 2 }];
+    const proposal = await t.call(t.owner, t.path + '/flow', { steps }, t.current());
+    const request = proposal.json().task.changeRequests[0];
+    const approved = await t.call(t.admin, '/api/v1/change-requests/' + request.id + '/approve', {}, 0);
+    expect(approved.statusCode, approved.body).toBe(200);
+    const version = (await t.call(t.owner, t.path)).json().task.version;
+    await t.change(t.ai, { step: 'next', reviewerId: t.member.publicId }, 200, undefined, version);
+    await page.context().addCookies([{ name: SESSION_COOKIE, value: t.member.sessionToken, url: t.origin }]);
+    await page.goto(t.origin + '/projects/' + t.project.publicId + '/tasks/' + t.task);
+    await page.getByRole('combobox', { name: '리뷰할 사람' }).selectOption(t.admin.publicId);
+    const panel = page.getByRole('region', { name: '독립 검수' });
+    await panel.getByRole('button', { name: '검수 기록' }).click();
+    await panel.getByRole('button', { name: '모두 통과로 채우기' }).click();
+    await panel.getByLabel('전체 의견').fill('완료 조건을 모두 확인했습니다.');
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+    await panel.getByRole('button', { name: '검수 기록 후 단계 통과' }).click();
+    expect((await (await saved).json()).task).toMatchObject({ stepPosition: 4, reviewer: { id: t.admin.publicId } });
+  } finally { await page.close(); await t.close(); }
+});
