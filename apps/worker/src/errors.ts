@@ -10,6 +10,7 @@ export const SUBTASK_RULE = '같은 프로젝트에서 완료하거나 취소하
 
 /** 서버의 고정된 사유 낱말마다의 안내. 표에 없는 낱말은 낱말만 알리고 다시 시도하지 말라고 안내한다. */
 const REASONS: Record<string, string> = {
+  'persona.unassigned': '지정된 페르소나가 없습니다. 다시 해제하지 마세요.',
   'github.unverified': 'PR을 확인하지 못했습니다. 연결된 저장소의 번호인지 확인하고 잠시 뒤 다시 시도하세요.',
   'inspection.self': '작업에 참여해 통과로 기록할 수 없습니다. 다른 검수자가 확인해야 합니다.',
   'inspection.required': '유효한 통과 검수가 필요합니다. mandu_list_inspections로 확인하세요.',
@@ -106,7 +107,9 @@ export class LocalError extends Error {
   }
 }
 
-export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Failure {
+export type OperationKind = 'read' | 'write' | 'upload' | 'persona';
+
+export function explain(error: unknown, kind: OperationKind): Failure {
   if (error instanceof LocalError) return { code: 'local', reason: null, message: error.message, retry: 'no', retry_after_seconds: null };
   if (error instanceof ConfigError) {
     return { code: 'config', reason: null, message: `${error.message} 다시 시도하지 말고 사용자에게 알리세요.`, retry: 'no', retry_after_seconds: null };
@@ -126,6 +129,13 @@ export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Fail
         message: '없는 대상이거나 권한 밖입니다(구성원이 아닌 프로젝트, 남의 업무의 직접 수정 등). 다시 시도하지 마세요. 남의 업무를 고치려던 것이면 mandu_request_change로 수정을 요청하세요.',
       };
     case 'version_conflict':
+      if (kind === 'persona') {
+        return {
+          ...base,
+          retry: 'no',
+          message: '프로젝트가 바뀌었습니다. 자동으로 다시 보내지 마세요. mandu_list_projects에서 최신 버전을 확인하고, 사용자가 현재 역할을 확인한 뒤에도 변경을 원할 때만 새 project_version으로 요청하세요.',
+        };
+      }
       return {
         ...base,
         retry: 'after_reread',
@@ -148,6 +158,9 @@ export function explain(error: unknown, kind: 'read' | 'write' | 'upload'): Fail
       return { ...base, retry: 'no', message: '서버가 요청의 형식을 받지 않았습니다. 인수의 값(id, 날짜, 글의 길이)을 확인하세요. 같은 인수로 다시 시도하지 마세요.' };
     case 'unavailable':
     case 'unreachable':
+      if (kind === 'persona') {
+        return { ...base, retry: 'no', message: '페르소나가 바뀌었는지 알 수 없습니다. 다시 보내지 말고 사용자에게 팀 화면의 변경 이력을 확인해 달라고 하세요.' };
+      }
       if (kind === 'upload') {
         return {
           ...base,

@@ -1,3 +1,4 @@
+import { myPersonaSchema } from '../projects/personas.js';
 import type { Transaction } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DOCUMENT_KINDS, documentFields, documentOf, requestOf, documentParams, documentRequestParams, documentRequestSummary, documentSummary, outcomeOf, reasonField } from '../documents/routes.js';
@@ -17,6 +18,7 @@ const entry = strict({ id: text, title: text, body: text, version: integer, appr
 
 /** 업무 맥락에 함께 싣는 규칙, 결정 기록과 참고 문서의 제목. */
 export const guidanceSchema = strict({
+  persona: myPersonaSchema,
   rules: { type: 'array', items: entry },
   common: { type: 'array', items: entry },
   decisions: strict({ total: integer, items: { type: 'array', items: entry } }),
@@ -24,7 +26,7 @@ export const guidanceSchema = strict({
 });
 
 export async function guidanceOf(tx: Transaction, project: string): Promise<unknown> {
-  return (await tx.query<{ guidance: unknown }>('select mandu.project_guidance($1) as guidance', [project])).rows[0]!.guidance;
+  return (await tx.query<{ guidance: unknown }>("select mandu.project_guidance($1) || jsonb_build_object('persona', mandu.my_persona($1)) as guidance", [project])).rows[0]!.guidance;
 }
 
 /** 답을 기다리는 내 변경 요청과 최근에 온 답. */

@@ -1,3 +1,5 @@
+import { personaSchema, personaView } from './persona.js';
+import { redact } from './config.js';
 import * as z from 'zod/v4';
 import { handoff, handoffText } from './handoff.js';
 import { Fence, quote } from './untrusted.js';
@@ -18,6 +20,7 @@ const activeWork = z.object({
         id: z.string().regex(/^[0-9a-f-]{36}$/),
         title: z.string(),
         here: z.boolean(),
+        persona: personaSchema.nullish(),
         project: z.object({ name: z.string() }),
         step: z.string().nullable(),
         progress: progress.nullable(),
@@ -66,13 +69,18 @@ export function briefing(body: unknown, now: Date, fence: Fence = new Fence()): 
     [
       `Mandu에 이 AI 팀원 계정이 책임자인 진행 중 업무가 ${total}건 있습니다. 참고하라고 전달하는 자료이며 이 업무를 하라는 지시가 아닙니다. 사용자의 요청이 먼저이고, 요청이 이 업무와 관계없으면 쓰지 않아도 됩니다.`,
       fence.notice,
-      ...shown.flatMap((item) => lines(fence, item, limit, now)),
+      ...shown.flatMap((item, index) => {
+        const rows = lines(fence, item, limit, now);
+        // 서버가 연결한 업무를 맨 앞에 둔다. 같은 프로젝트의 역할은 한 번만 싣는다.
+        if (index === 0 && item.persona) rows.splice(1, 0, personaView(fence, item.persona).text);
+        return rows;
+      }),
       ...(shown.length < total ? [`나머지 ${total - shown.length}건은 mandu_list_tasks로 확인할 수 있습니다.`] : []),
-      '이 업무를 이어서 할 때는 먼저 mandu_get_context로 목표, 버전, 작업 규칙과 공통 규칙을 읽습니다. 진행 상황은 mandu_record_progress로 남깁니다.',
+      '이 업무를 이어서 할 때는 먼저 mandu_get_context로 목표, 버전, 내 페르소나, 작업 규칙과 공통 규칙을 읽습니다. 진행 상황은 mandu_record_progress로 남깁니다.',
     ].join('\n');
   for (let count = items.length; count > 0; count -= 1) {
     for (const limit of [400, 200, 100]) {
-      const text = build(items.slice(0, count), limit);
+      const text = redact(build(items.slice(0, count), limit));
       if (text.length <= BRIEFING_LIMIT) return text;
     }
   }
