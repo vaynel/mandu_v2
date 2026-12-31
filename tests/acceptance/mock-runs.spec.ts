@@ -9,7 +9,7 @@ import { type APIRequestContext, type APIResponse, expect, request, test } from 
 import { buildApp, loadConfig } from '@mandu/api';
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, migratorDb } from './env.js';
-import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, SESSION_COOKIE, type SeededUser } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, confirmDeletion, SESSION_COOKIE, type SeededUser } from './fixtures.js';
 import { expectError, write } from './http.js';
 
 let db: Pool;
@@ -561,4 +561,24 @@ test('첫 실패와 중지가 겹치면 같은 허용으로 생긴 재시도도 
   await ok(await stop(t.human, t.task, run));
   expect((await state(t.human, t.task)).state).toBe('stopped');
   expect((await t.agent.get(changes)).status()).toBe(204);
+});
+
+test('삭제 요청으로 모의 실행을 중지하면 기존 실행권으로 갱신하거나 결과를 쓸 수 없고 복구해도 재시작하지 않는다', async () => {
+  const t = await team();
+  const run = await t.allow();
+  await ok(await lease(t.agent, run, 'claim', instance));
+  await ok(await lease(t.agent, run, 'start', instance));
+  const deletion = '/api/v1/projects/' + t.project.publicId + '/deletion';
+  expect((await ok(await t.admin.get(deletion))).impact.unconfirmedRuns).toBe(1);
+  await confirmDeletion(db, t.owner, t.project);
+  await ok(await write(t.admin, deletion, { name: t.project.name }, { expectedVersion: 2 }));
+  expect(await ok(await t.agent.get(changes, { params: { runId: run.runId } }))).toEqual({ kind: 'stop' });
+  await expectError(await t.admin.get(t.settings), 403, 'forbidden');
+  await expectError(await control(t.human, t.task), 403, 'forbidden');
+  for (const action of ['start', 'renew', 'completed', 'failed']) await expectError(await lease(t.agent, run, action, instance), 403, 'forbidden');
+  await ok(await write(t.admin, deletion + '/undo', {}, { expectedVersion: 3 }));
+  expect(await ok(await t.admin.get(t.settings))).toMatchObject({ ...limits, version: 4 });
+  expect((await state(t.human, t.task)).state).toBe('stopping');
+  await ok(await lease(t.agent, run, 'terminated', instance));
+  expect((await state(t.human, t.task)).state).toBe('stopped');
 });

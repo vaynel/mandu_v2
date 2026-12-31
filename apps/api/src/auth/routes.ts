@@ -2,9 +2,10 @@ import { beginLogin, type Pool, signIn, takeLogin } from '@mandu/db';
 import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config.js';
 import { forbidden, invalidRequest } from '../errors.js';
+import { UUID } from '../operations.js';
 import type { Oidc } from './oidc.js';
 import { safeReturnTo } from './return-to.js';
-import { currentUser, newToken, sessionCookies, startSession, stopSession, tokenHash } from './session.js';
+import { currentUser, newToken, requireUser, sessionCookies, startSession, stopSession, tokenHash } from './session.js';
 
 const LOGIN_ATTEMPT_SECONDS = 10 * 60;
 
@@ -17,11 +18,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
   // 로그인 시작: 대조할 값을 DB에 두고, 그 값을 찾는 열쇠만 쿠키로 준 뒤 Keycloak으로 보낸다.
   app.get('/auth/login', limited, async (request, reply) => {
     const returnTo = safeReturnTo((request.query as { returnTo?: unknown }).returnTo);
-    const start = await oidc.start();
+    const { reauthProject } = request.query as { reauthProject?: unknown };
+    if (reauthProject !== undefined && (typeof reauthProject !== 'string' || !new RegExp(UUID).test(reauthProject))) throw invalidRequest();
+    const deletion = reauthProject ? { project: reauthProject, userId: (await requireUser(pool, config, request)).id } : undefined;
+    const start = await oidc.start(!!deletion);
     const attempt = newToken();
     const hash = tokenHash(config.sessionSecret, attempt);
     if (hash === null) throw new Error('Generated login token has an unexpected format');
-    await beginLogin(pool, hash, { state: start.state, nonce: start.nonce, codeVerifier: start.codeVerifier, returnTo });
+    await beginLogin(pool, hash, { state: start.state, nonce: start.nonce, codeVerifier: start.codeVerifier, returnTo, ...(deletion && { deletion }) });
     reply.setCookie(cookies.login, attempt, cookies.options(LOGIN_ATTEMPT_SECONDS, '/auth'));
     return reply.redirect(start.url.href, 302);
   });
@@ -51,7 +55,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
     const user = await signIn(pool, login);
     // 정지된 계정은 로그인 서버에서 인증되더라도 받지 않는다.
     if (user === null) throw forbidden();
-    await startSession(pool, config, reply, user.id, login.refreshToken);
+    if (attempt.deletion && (user.id !== attempt.deletion.userId || !login.authenticatedAt)) throw forbidden();
+    const deletion = attempt.deletion && login.authenticatedAt
+      ? { project: attempt.deletion.project, authenticatedAt: login.authenticatedAt } : undefined;
+    await startSession(pool, config, reply, user.id, login.refreshToken, deletion);
     return reply.redirect(attempt.returnTo, 302);
   });
 

@@ -7,7 +7,7 @@ import { buildApp, Github, loadConfig } from '@mandu/api';
 import { createPool } from '@mandu/db';
 import { expect, test } from '@playwright/test';
 import { apiServerEnv, appDb, migratorDb } from './env.js';
-import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, bearer, confirmDeletion, removeMember, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
 const permissions = { metadata: 'read', pull_requests: 'read', checks: 'read', statuses: 'read' };
@@ -1115,5 +1115,34 @@ test('업무 흐름 편집을 제안하면 검수가 유지되고 승인하면 �
     const approved = await t.call(t.admin, approve, {}, 0);
     expect(approved.statusCode, approved.body).toBe(200);
     expect((await t.history()).items[0].reason).toBe('flow');
+  } finally { await t.close(); }
+});
+
+test('삭제를 요청하면 연결된 저장소와 PR을 감추고 진행 중인 확인과 다음 정기 조회를 중단한다', async () => {
+  const t = await team();
+  try {
+    await t.connect();
+    expect((await t.call(t.owner, t.pulls, link)).statusCode).toBe(200);
+    const path = '/api/v1/projects/' + t.project.publicId + '/deletion';
+    expect((await t.call(t.owner, path)).json().impact.repository).toEqual({ connected: true, name: 'example/private' });
+    await confirmDeletion(t.db, t.owner, t.project);
+    const before = await t.saved();
+    t.state.head = 'f'.repeat(40);
+    let status = 0;
+    t.state.afterRead = async () => {
+      status = (await t.call(t.owner, path, { name: t.project.name }, Number(before.project_version))).statusCode;
+    };
+    t.calls.length = 0;
+    await t.refresh();
+    expect(status).toBe(200);
+    expect(t.calls.at(-1)).toBe('/repos/example/private/pulls/42');
+    expect((await t.saved()).links).toEqual(before.links);
+    t.calls.length = 0;
+    await t.refresh();
+    await t.refused(t.owner, t.settings, undefined, 403, 'forbidden');
+    await t.refused(t.member, t.pulls, undefined, 403, 'forbidden');
+    await t.refused(t.ai, t.worker, undefined, 403, 'forbidden');
+    await t.refused(t.owner, t.pulls, unlink, 403, 'forbidden');
+    expect(t.calls).toEqual([]);
   } finally { await t.close(); }
 });

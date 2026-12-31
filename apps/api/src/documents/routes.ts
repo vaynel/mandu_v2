@@ -121,7 +121,7 @@ interface Document {
 export async function documentOf(tx: Transaction, id: string): Promise<Document> {
   return (await tx.query<{ document: Document }>('select mandu.document_detail($1) as document', [id])).rows[0]!.document;
 }
-async function requestOf(tx: Transaction, id: string): Promise<Document> {
+export async function requestOf(tx: Transaction, id: string): Promise<Document> {
   return (await tx.query<{ request: Document }>('select mandu.document_request($1) as request', [id])).rows[0]!.request;
 }
 
