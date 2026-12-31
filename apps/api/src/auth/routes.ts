@@ -52,10 +52,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { config: Config;
       request.log.warn('login response rejected');
       throw invalidRequest('Login could not be completed. Start again.');
     }
-    const user = await signIn(pool, login);
+    if (attempt.deletion && !login.authenticatedAt) throw forbidden();
+    const user = await signIn(pool, login, attempt.deletion?.userId);
     // 정지된 계정은 로그인 서버에서 인증되더라도 받지 않는다.
     if (user === null) throw forbidden();
-    if (attempt.deletion && (user.id !== attempt.deletion.userId || !login.authenticatedAt)) throw forbidden();
     const deletion = attempt.deletion && login.authenticatedAt
       ? { project: attempt.deletion.project, authenticatedAt: login.authenticatedAt } : undefined;
     await startSession(pool, config, reply, user.id, login.refreshToken, deletion);

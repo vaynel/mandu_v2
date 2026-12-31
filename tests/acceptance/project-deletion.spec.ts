@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
-import { createPool, type Pool, withScope } from '@mandu/db';
+import { type APIRequestContext, type APIResponse, type Page, expect, request, test } from '@playwright/test';
+import { createPool, type Pool, signIn, withScope } from '@mandu/db';
 import { apiServerEnv, apiUrl, appDb, issuerUrl, testUserPassword } from './env.js';
 import { addProject, addSignedInAgent, addSignedInUser, bearer, confirmDeletion, SESSION_COOKIE, type SeededUser } from './fixtures.js';
 import { createHarness, type Harness, expectError, projectDetail, projectIds, write } from './http.js';
@@ -42,6 +42,7 @@ async function team() {
     root,
     path: root + '/deletion',
     owner,
+    people: [admin, member, ai],
     ai,
     stranger,
     lead: await open(owner),
@@ -106,11 +107,29 @@ test('같은 소유자가 시험 로그인 서버에서 다시 인증한 새 세
   expect(await projectIds(context)).not.toContain(project.publicId);
 });
 
+test('본인 확인에서 다른 사람이 로그인하면 그 계정을 등록하거나 갱신하지 않는다', async () => {
+  const owner = await addSignedInUser(db, '본인 확인', secret);
+  const login = { issuer: issuerUrl, subject: randomUUID(), displayName: '다른 계정' };
+  const rows = async () => (await db.query('select display_name, last_login_at from mandu.users where issuer=$1 and subject=$2', [login.issuer, login.subject])).rows;
+  expect(await signIn(app, login, owner.id)).toBeNull();
+  expect(await rows()).toEqual([]);
+  await signIn(app, login);
+  const before = await rows();
+  expect(await signIn(app, { ...login, displayName: '바뀐 이름' }, owner.id)).toBeNull();
+  expect(await rows()).toEqual(before);
+});
+
 test('소유자 외에는 영향 확인, 삭제 요청과 되돌리기를 거절하고 이름, 본인 확인 기한과 버전을 대조한다', async () => {
   const t = await team();
   const { name } = t.project;
   const anonymous = await harness.newContext();
-  await expectError(await anonymous.get(t.path), 401, 'unauthenticated');
+  for (const who of [anonymous, t.worker]) {
+    await expectError(await who.get(t.path), 401, 'unauthenticated');
+    await expectError(await who.get(pending), 401, 'unauthenticated');
+    await expectError(await undo(who, t.path), 401, 'unauthenticated');
+  }
+  await denied(t.browser.get(pending));
+  expect(await json(await undo(t.browser, t.path), 400)).toMatchObject({ message: 'session.read_only' });
   await expectError(await remove(anonymous, t.path, name), 401, 'unauthenticated');
   for (const who of [t.admin, t.member, t.outsider]) {
     await denied(who.get(t.path));
@@ -358,4 +377,223 @@ test('구성원이 아닌 책임자가 AI 초대를 수락해도 삭제 요청 �
   await confirmDeletion(db, t.owner, t.project);
   await json(await remove(t.lead, t.path, t.project.name, 2));
   await denied(accept());
+});
+
+const settings = (id: string) => `/projects/${id}/settings`;
+
+async function signInAs(page: Page, user: SeededUser) {
+  await page.context().addCookies([{ name: SESSION_COOKIE, value: user.sessionToken, url: apiUrl }]);
+}
+
+async function checkDialog(page: Page, label: string) {
+  await page.evaluate('document.fonts.ready');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((node) => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  if (process.env.MANDU_DELETION_SHOTS) {
+    await page.screenshot({ path: `${process.env.MANDU_DELETION_SHOTS}/${label}.png`, animations: 'disabled' });
+  }
+}
+
+test('소유자는 설정에서 같은 계정으로 다시 로그인해 영향을 다시 읽고, 직접 이름을 확인한 뒤에만 요청한다', async ({ page }) => {
+  const { userId, context } = await harness.login('alice');
+  const project = await addProject(db, '봄 전시 준비', userId);
+  await page.context().addCookies((await context.storageState()).cookies);
+  const path = settings(project.publicId);
+  await page.goto(path);
+  const open = page.getByRole('button', { name: '영향 범위 확인' });
+  await open.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('전체 업무 0건');
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(dialog).toContainText('전체 업무 0건');
+  await json(await write(context, `/api/v1/projects/${project.publicId}/tasks`, { title: '작품 운송' }), 201);
+  await dialog.getByRole('link', { name: '다시 로그인' }).click();
+  await page.waitForURL(issuerUrl + '/**');
+  await page.locator('#password').fill(testUserPassword);
+  await page.locator('#kc-login').click();
+  await expect(page).toHaveURL(path + '?deletion=1');
+  await expect(dialog).toContainText('전체 업무 1건');
+  await page.reload();
+  const input = dialog.getByLabel('프로젝트 이름 확인');
+  await expect(input).toHaveValue('');
+  await input.fill(project.name + ' ');
+  await input.blur();
+  await expect(dialog.getByRole('alert')).toContainText('띄어쓰기');
+  const send = dialog.getByRole('button', { name: '삭제 요청' });
+  await expect(send).toBeDisabled();
+  await input.fill(project.name);
+  await input.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('region', { name: '삭제를 요청한 프로젝트' }).getByText(project.name, { exact: true }).first()).toBeVisible();
+});
+
+test('휴대전화와 컴퓨터에서 업무별 영향과 확인 단계가 보이고 응답을 잃어도 한 번만 요청해 되돌린다', async ({ page, browser }) => {
+  const t = await team();
+  const projectId = t.project.publicId;
+  const path = settings(projectId);
+  const workerPath = '/worker/v1/projects/' + projectId;
+  for (const title of ['지원 요청 이관', '운영 문서 검토']) {
+    const created = (await json(await write(t.worker, workerPath + '/tasks', { title, ownerId: t.ai.publicId, result: '기록' }), 201)).task;
+    let task = created;
+    for (const params of [{ status: 'active' }, { step: 'next' }, ...(title === '운영 문서 검토' ? [{ step: 'next' }] : [])]) {
+      task = (await json(await t.worker.patch('/worker/v1/tasks/' + created.id, { data: { update: { operationId: randomUUID(), expectedVersion: task.version }, params } }))).task;
+    }
+  }
+  await json(await write(t.lead, t.root + '/documents', { kind: 'reference', title: '이관 안내', body: '확인할 내용' }), 201);
+  await signInAs(page, t.owner);
+  await page.goto(path + '?deletion=1');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: '다시 로그인' })).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  await confirmDeletion(db, t.owner, t.project);
+  await page.reload();
+  for (const text of ['구성원 4명', '전체 업무 2건', '문서 1건', '진행 중 1건', '리뷰 중 1건', '연결된 저장소 없음']) await expect(dialog).toContainText(text);
+  await dialog.getByRole('button', { name: '제목 보기' }).click();
+  await expect(dialog.getByRole('listitem').filter({ hasText: '진행 중' })).toContainText('지원 요청 이관');
+  await expect(dialog.getByRole('listitem').filter({ hasText: '리뷰 중' })).toContainText('운영 문서 검토');
+  await dialog.getByRole('textbox').fill(t.project.name);
+  await dialog.getByRole('textbox').blur();
+  await checkDialog(page, 'desktop');
+  const mobile = await browser.newContext({ locale: 'ko-KR', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await mobile.newPage();
+  await signInAs(phone, t.owner);
+  await phone.goto(path + '?deletion=1');
+  await phone.getByRole('textbox').fill(t.project.name);
+  await phone.getByRole('textbox').blur();
+  await phone.getByRole('button', { name: '제목 보기' }).click();
+  await checkDialog(phone, 'phone');
+  await phone.evaluate(() => localStorage.setItem('mandu-lang', 'en'));
+  await phone.emulateMedia({ colorScheme: 'dark' });
+  await phone.reload();
+  await expect(phone.getByRole('dialog').getByRole('textbox', { name: 'Confirm project name' })).toHaveValue('');
+  await checkDialog(phone, 'phone-en');
+  await mobile.close();
+
+  const ids: string[] = [];
+  await page.route('**' + t.path, async (route) => {
+    ids.push(route.request().postDataJSON().update.operationId);
+    if (ids.length > 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    await route.abort('failed');
+  });
+  const send = dialog.getByRole('button', { name: '삭제 요청' });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await send.click();
+  await expect(page).toHaveURL('/');
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toEqual(ids[1]);
+  const list = page.getByRole('region', { name: '삭제를 요청한 프로젝트' });
+  await expect(list).toContainText('사용 중');
+  await expect(list).toContainText('요청 시각');
+  await expect(list).toContainText('되돌리기 기한');
+  await expect(page.getByRole('navigation', { name: '프로젝트 메뉴' })).not.toContainText(t.project.name);
+  await list.getByRole('button', { name: /되돌리기/ }).click();
+  await expect(page.getByRole('heading', { name: '업무', level: 1 })).toBeVisible();
+  await expect(page.getByText('지원 요청 이관').first()).toBeVisible();
+});
+
+test('팀장과 팀원, AI에게 삭제 창을 열지 않고, 열린 화면에서도 접근을 잃으면 내용을 비운다', async ({ page }) => {
+  const t = await team();
+  for (const user of t.people) {
+    await signInAs(page, user);
+    await page.goto(settings(t.project.publicId) + '?deletion=1');
+    await expect(page.getByRole('heading', { level: 1, name: '설정' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '영향 범위 확인' })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await page.clock.install();
+  await page.goto(settings(t.project.publicId));
+  await expect(page.getByRole('main')).toContainText(t.project.name);
+  await confirmDeletion(db, t.owner, t.project);
+  await json(await remove(t.lead, t.path, t.project.name));
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole('main')).toContainText('권한이 없거나');
+  await expect(page.locator('body')).not.toContainText(t.project.name);
+  await page.route('**/api/v1/projects', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed', (req) => req.url() === apiUrl + '/api/v1/projects');
+  await page.clock.fastForward(31_000);
+  await failed;
+  await expect(page.getByRole('main')).toContainText('권한이 없거나');
+  await expect(page.locator('body')).not.toContainText(t.project.name);
+  await page.unroute('**/api/v1/projects');
+  await page.reload();
+  await expect(page.getByRole('main')).toContainText('권한이 없거나');
+});
+
+test('프로젝트가 바뀌면 다시 확인하고 본인 확인이 만료되면 다시 로그인한다', async ({ page }) => {
+  const t = await team();
+  await signInAs(page, t.owner);
+  await confirmDeletion(db, t.owner, t.project);
+  await page.goto(settings(t.project.publicId) + '?deletion=1');
+  const dialog = page.getByRole('dialog');
+  const name = dialog.getByRole('textbox');
+  await name.fill(t.project.name);
+  await json(await write(t.lead, t.root + '/archive', {}, { expectedVersion: 1 }));
+  await dialog.getByRole('button', { name: '삭제 요청' }).click();
+  await expect(dialog).toContainText('최신 내용을 확인');
+  await expect(name).toHaveValue('');
+  await confirmDeletion(db, t.owner, t.project, 301);
+  await name.fill(t.project.name);
+  await dialog.getByRole('button', { name: '삭제 요청' }).click();
+  await expect(dialog.getByRole('link', { name: '다시 로그인' })).toBeVisible();
+  await expect(name).toHaveCount(0);
+});
+
+test('비구성원의 첫 화면에 열려 있던 초대도 삭제 요청 뒤에 사라진다', async ({ page }) => {
+  const t = await team();
+  await json(await write(t.lead, t.root + '/invitations', { accountId: t.stranger.publicId, role: 'member' }), 201);
+  await signInAs(page, t.stranger);
+  await page.clock.install();
+  await page.goto('/');
+  await expect(page.getByRole('main')).toContainText(t.project.name);
+  await confirmDeletion(db, t.owner, t.project);
+  await json(await remove(t.lead, t.path, t.project.name));
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole('main')).not.toContainText(t.project.name);
+});
+
+test('업무 제목이 스무 건을 넘으면 이전과 다음 목록을 펼친 채로 이동한다', async ({ page }) => {
+  const t = await team();
+  await db.query(
+    `insert into mandu.tasks (project_id, title, owner_id, created_by, status, step_position, position)
+     select $1, '수정 요청 ' || n, $2, $2, 'active', 2, n from generate_series(1, 21) as n`,
+    [t.project.id, t.owner.id],
+  );
+  await signInAs(page, t.owner);
+  await page.goto(settings(t.project.publicId) + '?deletion=1');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '제목 보기' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveCount(20);
+  await dialog.getByRole('button', { name: '다음 업무' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveText(/수정 요청 21/);
+  await expect(dialog.getByRole('button', { name: '다음 업무' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '이전 업무' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveCount(20);
+});
+
+test('참여 목록에서 프로젝트가 사라져도 새 프로젝트에 입력한 이름은 유지한다', async ({ page }) => {
+  const t = await team();
+  await db.query('update mandu.users set can_create_projects = true where id = $1', [t.owner.id]);
+  await signInAs(page, t.owner);
+  await page.clock.install();
+  await page.goto('/');
+  await expect(page.getByRole('main')).toContainText(t.project.name);
+  await page.getByRole('button', { name: '새 프로젝트' }).click();
+  const input = page.locator('input[name="name"]');
+  await input.fill('다음 전시');
+  await confirmDeletion(db, t.owner, t.project);
+  await json(await remove(t.lead, t.path, t.project.name));
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole('navigation', { name: '프로젝트 메뉴' })).not.toContainText(t.project.name);
+  await expect(input).toHaveValue('다음 전시');
 });

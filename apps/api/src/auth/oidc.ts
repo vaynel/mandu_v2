@@ -39,6 +39,8 @@ export async function connectOidc(config: Config): Promise<Oidc> {
     config.allowInsecureHttp ? { execute: [client.allowInsecureRequests] } : undefined,
   );
   configuration.timeout = 4;
+  // 인증 시각을 쓰기 전에 발급자의 공개 키로 ID 토큰 서명도 확인한다.
+  client.enableNonRepudiationChecks(configuration);
   const redirectUri = new URL('/auth/callback', config.publicUrl).href;
 
   return {

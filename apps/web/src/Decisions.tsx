@@ -2,6 +2,7 @@ import { DocumentRequestRow } from './documents/kinds.js';
 import { LoadState } from './feedback.js';
 import { api, type Decisions as Inbox, type DecisionGroup, type DecisionItem } from './lib/api.js';
 import { useI18n } from './lib/i18n.js';
+import { useRevisit } from './lib/revisit.js';
 import { useLoad } from './lib/load.js';
 import { usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
@@ -24,6 +25,7 @@ export function Decisions() {
   const { t } = useI18n();
   const { result, reload } = useLoad(() => api.decisions(), 'decisions');
 
+  useRevisit(() => void reload(), 30_000);
   if (result.state !== 'ready') {
     return (
       <Page form>

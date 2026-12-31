@@ -575,7 +575,7 @@ test('삭제 요청으로 모의 실행을 중지하면 기존 실행권으로 �
   expect(await ok(await t.agent.get(changes, { params: { runId: run.runId } }))).toEqual({ kind: 'stop' });
   await expectError(await t.admin.get(t.settings), 403, 'forbidden');
   await expectError(await control(t.human, t.task), 403, 'forbidden');
-  for (const action of ['start', 'renew', 'completed', 'failed']) await expectError(await lease(t.agent, run, action, instance), 403, 'forbidden');
+  for (const action of ['start', 'renew', 'completed', 'failed', 'terminated']) await expectError(await lease(t.agent, run, action, instance), 403, 'forbidden');
   await ok(await write(t.admin, deletion + '/undo', {}, { expectedVersion: 3 }));
   expect(await ok(await t.admin.get(t.settings))).toMatchObject({ ...limits, version: 4 });
   expect((await state(t.human, t.task)).state).toBe('stopping');
