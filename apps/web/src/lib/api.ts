@@ -670,6 +670,8 @@ export const api = {
   },
   setPersona: (id: string, version: number, agent: string, fields: PersonaFields) =>
     write(`${project(id)}/personas`, { agent, ...fields }, version),
+  clearPersona: (id: string, version: number, agent: string) =>
+    write(`${project(id)}/personas`, { agent, clear: true }, version),
   configurePersonas: (id: string, version: number, restricted: boolean, editors: string[]) =>
     write(`${project(id)}/personas/permissions`, { restricted, editors }, version),
   mockSettings: (id: string) => request<MockLimits>(`${project(id)}/mock`),

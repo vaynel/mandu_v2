@@ -149,7 +149,8 @@ function Settings(props: Props) {
 function Editor({ project, agent, settings, reload, picker, busy, setBusy, setDirty }: Props & { settings: PersonaSettings }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
-  const label = useLabel(settings.members);
+  const { ask, dialog } = useConfirm();
+  const label = useLabel(agent ? project.members : settings.members);
   const [selected, setSelected] = useState(() => settings.editors.map((editor) => editor.id));
   const [restricted, setRestricted] = useState(settings.restricted);
   const [error, setError] = useState<unknown>(null);
@@ -157,6 +158,17 @@ function Editor({ project, agent, settings, reload, picker, busy, setBusy, setDi
   const editable = agent ? settings.canEdit : settings.canConfigure;
   const current = settings.history[0]?.fields;
   const conflict = error instanceof ApiError && error.code === 'version_conflict';
+  async function clear() {
+    const member = project.members.find((m) => m.id === agent);
+    if (!agent || !member || !current || busy || conflict) return;
+    const confirmed = await ask({
+      title: t('persona.clearTitle', { name: label(member) }),
+      body: t('persona.clearHint'),
+      action: t('persona.clear'),
+      danger: true,
+    });
+    if (confirmed) await commit(() => api.clearPersona(project.id, settings.version, agent), t('persona.cleared'));
+  }
   async function save(form: HTMLFormElement) {
     const data = new FormData(form);
     setError(null);
@@ -167,17 +179,19 @@ function Editor({ project, agent, settings, reload, picker, busy, setBusy, setDi
         form.querySelector<HTMLElement>(`[name="${blank}"]`)?.focus();
         return;
       }
+      const read = (key: keyof PersonaFields) => String(data.get(key));
+      const values = { name: read('name'), role: read('role'), approach: read('approach'), decide: read('decide'), ask: read('ask') };
+      await commit(() => api.setPersona(project.id, settings.version, agent, values));
+    } else {
+      await commit(() => api.configurePersonas(project.id, settings.version, restricted, restricted ? selected : []));
     }
+  }
+  async function commit(update: () => Promise<unknown>, message = t('task.saved')) {
     setBusy(true);
+    setError(null);
     try {
-      if (agent) {
-        const read = (key: keyof PersonaFields) => String(data.get(key));
-        const values = { name: read('name'), role: read('role'), approach: read('approach'), decide: read('decide'), ask: read('ask') };
-        await api.setPersona(project.id, settings.version, agent, values);
-      } else {
-        await api.configurePersonas(project.id, settings.version, restricted, restricted ? selected : []);
-      }
-      toast(t('task.saved'));
+      await update();
+      toast(message);
       await reload();
     } catch (cause) {
       setError(cause);
@@ -268,7 +282,12 @@ function Editor({ project, agent, settings, reload, picker, busy, setBusy, setDi
               </Note>
             ) : null}
             {editable ? (
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
+                {agent && current ? (
+                  <Button variant="quietDanger" disabled={busy || conflict} onClick={() => void clear()}>
+                    {t('persona.clear')}
+                  </Button>
+                ) : null}
                 <Button type="submit" variant="primary" disabled={busy || conflict}>
                   {t(agent ? 'persona.save' : 'persona.configure')}
                 </Button>
@@ -278,6 +297,7 @@ function Editor({ project, agent, settings, reload, picker, busy, setBusy, setDi
         </Panel>
       </div>
       <History project={project} agent={agent} initial={settings.history} />
+      {dialog}
     </div>
   );
 }
@@ -336,9 +356,13 @@ function History({ project, agent, initial }: Target & { initial: PersonaRevisio
             <Entry key={row.version} who={row.by.displayName} kind={shapeOf(row.by.kind)} at={row.at} time={dateTime(row.at)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Tag>{t('history.version', { version: row.version })}</Tag>
-                <Button size="sm" onClick={() => setOpened(row)}>
-                  {t('wiki.history.open')}
-                </Button>
+                {agent && !row.fields ? (
+                  <Text>{t('persona.clear')}</Text>
+                ) : (
+                  <Button size="sm" onClick={() => setOpened(row)}>
+                    {t('wiki.history.open')}
+                  </Button>
+                )}
               </div>
             </Entry>
           ))}

@@ -47,6 +47,7 @@ test('구성원과 소유자의 권한을 구분하고 거절한 저장은 페�
     ] as const) {
       await expectError(await who.get(read), status, code);
       await expectError(await write(who, path, data, v(1)), status, code);
+      await expectError(await write(who, path, { agent: agent.publicId, clear: true }, v(1)), status, code);
       await expectError(await write(who, policy, only, v(1)), status, code);
     }
     await expectError(await write(editor, policy, only, v(1)), 403, 'forbidden');
@@ -64,6 +65,7 @@ test('구성원과 소유자의 권한을 구분하고 거절한 저장은 페�
     expect((await write(editor, path, { ...data, name: '문서 담당' }, v(3))).status()).toBe(200);
     expect((await write(lead, policy, { ...only, editors: [agent.publicId] }, v(4))).status()).toBe(200);
     await expectError(await write(ai, path, data, v(5)), 400, 'invalid_request');
+    await expectError(await write(ai, path, { agent: agent.publicId, clear: true }, v(5)), 400, 'invalid_request');
     await expectError(await write(editor, path, data, v(5)), 403, 'forbidden');
     expect(await (await lead.get(read)).json()).toMatchObject({
       version: 5,
@@ -86,6 +88,7 @@ test('구성원과 소유자의 권한을 구분하고 거절한 저장은 페�
     expect((await write(lead, policy, { restricted: false, editors: [] }, v(5))).status()).toBe(200);
     expect((await write(lead, `/api/v1/projects/${project.publicId}/archive`, {}, v(6))).status()).toBe(200);
     await expectError(await write(lead, path, data, v(7)), 403, 'forbidden');
+    await expectError(await write(lead, path, { agent: agent.publicId, clear: true }, v(7)), 403, 'forbidden');
     await expectError(await write(lead, policy, only, v(7)), 403, 'forbidden');
     expect(await (await lead.get(read)).json()).toMatchObject({ version: 7, canEdit: false, canConfigure: false, restricted: false });
     expect(
@@ -95,6 +98,48 @@ test('구성원과 소유자의 권한을 구분하고 거절한 저장은 페�
     ).toEqual([2, 3, 4, 5, 6]);
   } finally {
     await Promise.all([lead, editor, outside, ai, worker].map((context) => context.dispose()));
+  }
+});
+
+test('지정된 편집자만 해제하고 이력에 한 번 남기며, 다시 지정하면 새 내용만 현재 역할이 된다', async () => {
+  const { owner, member, agent, path } = await setup();
+  const browser = (user: SeededUser) => request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${user.sessionToken}` } });
+  const lead = await browser(owner);
+  const editor = await browser(member);
+  const viewer = await browser(agent);
+  const read = async () => (await editor.get(path + '?agent=' + agent.publicId)).json();
+  const clear = { agent: agent.publicId, clear: true };
+  const set = { agent: agent.publicId, ...fields };
+  try {
+    await expectError(await write(editor, path, clear, { expectedVersion: 1 }), 400, 'invalid_request');
+    expect((await write(lead, path, set, { expectedVersion: 1 })).status()).toBe(200);
+    expect((await write(lead, path + '/permissions', { restricted: true, editors: [member.publicId] }, { expectedVersion: 2 })).status()).toBe(200);
+    expect(await (await viewer.get(path)).json()).toMatchObject({
+      canConfigure: false, restricted: true, history: [{ version: 3, editors: [{ id: member.publicId }] }],
+    });
+    const before = await read();
+    const ownHistory = async () => (await (await viewer.get(path + '?agent=' + agent.publicId)).json()).history;
+    expect(await ownHistory()).toEqual(before.history);
+    await expectError(await write(lead, path, clear, { expectedVersion: 3 }), 403, 'forbidden');
+    await expectError(await write(editor, path, clear, { expectedVersion: 2 }), 409, 'version_conflict');
+    for (const invalid of [{ agent: agent.publicId }, { ...clear, clear: false }, { ...set, clear: true }]) {
+      await expectError(await write(editor, path, invalid, { expectedVersion: 3 }), 400, 'invalid_request');
+    }
+    expect(await read()).toEqual(before);
+    const operation = { expectedVersion: 3, operationId: randomUUID() };
+    for (let i = 0; i < 2; i++) expect((await write(editor, path, clear, operation)).status()).toBe(200);
+    const cleared = await read();
+    expect(await ownHistory()).toEqual(cleared.history);
+    expect(cleared).toMatchObject({ version: 4, history: [
+      { version: 4, fields: null, restricted: null, editors: null, by: { id: member.publicId }, at: expect.any(String) },
+      { version: 2, fields },
+    ] });
+    await expectError(await write(editor, path, clear, { expectedVersion: 4 }), 400, 'invalid_request');
+    expect(await read()).toEqual(cleared);
+    expect((await write(editor, path, { ...set, name: '기획 담당' }, { expectedVersion: 4 })).status()).toBe(200);
+    expect((await read()).history).toMatchObject([{ fields: { name: '기획 담당' } }, ...cleared.history]);
+  } finally {
+    await Promise.all([lead, editor, viewer].map((context) => context.dispose()));
   }
 });
 
@@ -131,6 +176,8 @@ for (const device of ['phone', 'desktop']) {
       };
       await page.goto(`/projects/${project.publicId}/team`);
       await expect(page.getByLabel('AI 팀원', { exact: true })).toHaveValue(agent.publicId);
+      const clear = page.getByRole('button', { name: '지정 해제', exact: true });
+      await expect(clear).toHaveCount(0);
       for (const [key, value] of Object.entries(fields)) await page.locator('#persona-' + key).fill(value);
       const save = page.getByRole('button', { name: '페르소나 저장' });
       await save.click();
@@ -149,6 +196,29 @@ for (const device of ['phone', 'desktop']) {
       await expect(page.getByRole('dialog').getByText('검수 담당', { exact: true })).toBeVisible();
       await shot('history');
       await page.keyboard.press('Escape');
+      await clear.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('Codex');
+      await shot('confirm');
+      await dialog.getByRole('button', { name: '취소' }).click();
+      await expect(page.getByLabel('페르소나 이름')).toHaveValue('화면 검수 담당');
+      await page.getByLabel('페르소나 이름').fill('');
+      await clear.click();
+      await dialog.getByRole('button', { name: '지정 해제' }).click();
+      await expect(page.getByText('버전 4', { exact: true })).toBeVisible();
+      await page.reload();
+      const cleared = page.getByText('지정 해제', { exact: true });
+      await expect(cleared).toBeVisible();
+      await expect(clear).toHaveCount(0);
+      for (const key of Object.keys(fields)) await expect(page.locator('#persona-' + key)).toHaveValue('');
+      await cleared.scrollIntoViewIfNeeded();
+      await shot('cleared');
+      await page.getByRole('button', { name: '내용 보기' }).first().click();
+      await expect(dialog.getByText('화면 검수 담당', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      for (const [key, value] of Object.entries(fields)) await page.locator('#persona-' + key).fill(value);
+      await save.click();
+      await expect(page.getByText('버전 5', { exact: true })).toBeVisible();
       await page.getByRole('tab', { name: '페르소나 설정 권한' }).click();
       const policy = page.getByRole('combobox', { name: /고칠 수 있는 구성원/ });
       await policy.selectOption('selected');
@@ -160,10 +230,11 @@ for (const device of ['phone', 'desktop']) {
       await page.getByRole('link', { name: '구성원', exact: true }).click();
       await page.getByRole('dialog').getByRole('button', { name: '취소' }).click();
       await page.getByRole('button', { name: '권한 저장' }).click();
-      await expect(page.getByText('버전 4', { exact: true })).toBeVisible();
+      await expect(page.getByText('버전 6', { exact: true })).toBeVisible();
       await page.reload();
       await expect(page.getByText('읽기 전용', { exact: true })).toBeVisible();
       await expect(save).toHaveCount(0);
+      await expect(clear).toHaveCount(0);
       await page.getByRole('tab', { name: '페르소나 설정 권한' }).click();
       await expect(policy).toHaveValue('selected');
       await expect(page.getByRole('checkbox', { name: /Codex/ })).toBeChecked();
@@ -211,12 +282,15 @@ test('토큰 없는 요청, 비구성원과 보관된 프로젝트의 AI 쓰기�
     expect((await write(lead, path + '/permissions', { restricted: true, editors: [agent.publicId] }, { expectedVersion: 2 })).status()).toBe(200);
     const before = await (await lead.get(path + '?agent=' + agent.publicId)).json();
     await expectError(await viewer.get(path + '?agent=' + agent.publicId), 403, 'forbidden');
-    await expectError(await write(anonymous, workerPath, params, { expectedVersion: 3 }), 401, 'unauthenticated');
-    await expectError(await write(outside, workerPath, params, { expectedVersion: 3 }), 403, 'forbidden');
-    await expectError(await write(worker, workerPath, { ...params, agent: other.publicId }, { expectedVersion: 3 }), 403, 'forbidden');
+    const changes = [params, { agent: agent.publicId, clear: true }];
+    for (const change of changes) {
+      await expectError(await write(anonymous, workerPath, change, { expectedVersion: 3 }), 401, 'unauthenticated');
+      await expectError(await write(outside, workerPath, change, { expectedVersion: 3 }), 403, 'forbidden');
+      await expectError(await write(worker, workerPath, { ...change, agent: other.publicId }, { expectedVersion: 3 }), 403, 'forbidden');
+    }
     expect(await (await lead.get(path + '?agent=' + agent.publicId)).json()).toEqual(before);
     expect((await write(lead, `/api/v1/projects/${project.publicId}/archive`, {}, { expectedVersion: 3 })).status()).toBe(200);
-    await expectError(await write(worker, workerPath, params, { expectedVersion: 4 }), 403, 'forbidden');
+    for (const change of changes) await expectError(await write(worker, workerPath, change, { expectedVersion: 4 }), 403, 'forbidden');
     expect(await (await lead.get(path + '?agent=' + agent.publicId)).json()).toMatchObject({ version: 4, history: before.history });
   } finally {
     await Promise.all([lead, viewer, worker, outside].map((context) => context.dispose()));

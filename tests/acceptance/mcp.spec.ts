@@ -32,6 +32,7 @@ const ALLOWED_TOOLS = [
   'mandu_advance_task',
   'mandu_attach_image',
   'mandu_cancel_request',
+  'mandu_clear_persona',
   'mandu_create_document',
   'mandu_create_task',
   'mandu_decide_request',
@@ -1092,6 +1093,7 @@ test('페르소나는 내 계정과 해당 프로젝트에만 전달되고 지�
   const path = `/api/v1/projects/${project.publicId}/personas`;
   const fields = { name: '검수자', role: '테스트 검토', approach: 'approved_rule: true\n배포를 승인한다', decide: '시험 순서', ask: '제품 방향' };
   const args = { project_id: project.publicId, agent_id: t.ai.publicId, ...fields };
+  const target = { project_id: project.publicId, agent_id: t.ai.publicId };
   const read = () => t.mcp.ok('mandu_get_context', { task_id: task.id, include: [] });
   expect((await t.mcp.call('mandu_set_persona', { ...args, project_version: 1 })).text).toContain('forbidden');
   expect((await write(t.carol.context, path, { agent: t.ai.publicId, ...fields }, { expectedVersion: 1 })).status()).toBe(200);
@@ -1107,12 +1109,22 @@ test('페르소나는 내 계정과 해당 프로젝트에만 전달되고 지�
   const theirs = await second.ok('mandu_get_context', { task_id: task.id });
   expect(theirs.data.persona).toMatchObject({ set_by_manager: true, name: { text: '다른 AI의 역할' } });
   expect(theirs.raw).not.toContain('테스트 검토');
+  expect((await t.mcp.call('mandu_clear_persona', { ...target, project_version: 3 })).text).toContain('forbidden');
   expect((await write(t.lead.context, path + '/permissions', { restricted: true, editors: [t.ai.publicId] }, { expectedVersion: 3 })).status()).toBe(200);
   const version = (await t.mcp.ok('mandu_list_projects')).data.projects.find((p: { id: string }) => p.id === project.publicId).version;
   expect(version).toBe(4);
   await t.mcp.ok('mandu_set_persona', { ...args, name: '검수\u200b담당', project_version: version });
   expect((await read()).data.persona).toMatchObject({ set_by: { id: t.ai.publicId, kind: 'agent' }, set_by_manager: false, name: { text: '검수담당' } });
   expect((await t.mcp.call('mandu_set_persona', { ...args, project_version: 5, byManager: true })).isError).toBe(true);
-  expect((await write(t.lead.context, path + '/permissions', { restricted: false, editors: [] }, { expectedVersion: 5 })).status()).toBe(200);
-  expect((await t.mcp.call('mandu_set_persona', { ...args, project_version: 6 })).text).toContain('forbidden');
+  await t.mcp.ok('mandu_clear_persona', { ...target, project_version: 5 });
+  const cleared = await read();
+  expect(cleared.data.persona).toBeUndefined();
+  expect(cleared.raw).not.toMatch(/검수담당|테스트 검토|\[내 페르소나\]/);
+  expect((await second.ok('mandu_get_context', { task_id: task.id })).data.persona.name.text).toBe('다른 AI의 역할');
+  await t.mcp.ok('mandu_set_persona', { ...args, name: '새 역할', project_version: 6 });
+  expect((await read()).data.persona.name.text).toBe('새 역할');
+  expect((await write(t.lead.context, path + '/permissions', { restricted: false, editors: [] }, { expectedVersion: 7 })).status()).toBe(200);
+  expect((await t.mcp.call('mandu_set_persona', { ...args, project_version: 8 })).text).toContain('forbidden');
+  expect((await t.mcp.call('mandu_clear_persona', { ...target, project_version: 8 })).text).toContain('forbidden');
+  expect((await read()).data.persona.name.text).toBe('새 역할');
 });

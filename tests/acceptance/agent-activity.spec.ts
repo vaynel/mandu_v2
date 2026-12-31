@@ -769,4 +769,9 @@ test('대화 시작은 내 프로젝트의 페르소나를 한 번만 싣고 프
   const linked = await read();
   expect(linked).toContain('일정 담당');
   expect(linked).not.toContain('기획 담당');
+  const path = `/api/v1/projects/${project.publicId}/personas`;
+  expect((await write(lead.api, path, { agent: ai.user.publicId, clear: true }, { expectedVersion: 2 })).status()).toBe(200);
+  const cleared = await read();
+  expect(cleared).toContain(first.id);
+  expect(cleared).not.toMatch(/일정 담당|기획 담당|승인자 사칭|\[내 페르소나\]/);
 });

@@ -12,7 +12,7 @@ end $$;
 create trigger memberships_clear_persona_editor before update of state on mandu.memberships
   for each row when (new.state <> 'active') execute function mandu_private.clear_persona_editor();
 
--- 대상이 AI이면 역할의 전체 내용, 대상이 없으면 소유자가 저장한 지정 범위를 보관한다.
+-- AI가 있으면 지정한 전체 내용 또는 해제(null)를, AI가 없으면 소유자가 저장한 권한 범위를 보관한다.
 create table mandu.persona_revisions (
   project_id bigint not null,
   version bigint not null,
@@ -27,7 +27,7 @@ create table mandu.persona_revisions (
   foreign key (project_id, actor_id) references mandu.memberships(project_id, user_id),
   foreign key (project_id, agent_id) references mandu.memberships(project_id, user_id),
   check ((agent_id is null and persona is null and restricted is not null and editors is not null)
-      or (agent_id is not null and persona is not null and restricted is null and editors is null))
+      or (agent_id is not null and restricted is null and editors is null))
 );
 alter table mandu.persona_revisions enable row level security;
 create index persona_agent_idx on mandu.persona_revisions(project_id, agent_id, version desc);
@@ -72,7 +72,7 @@ begin
 end $$;
 
 create function mandu.set_persona(target uuid, agent uuid, expected bigint, persona_name text, duties text,
-  approach text, decide text, ask text) returns bigint
+  approach text, decide text, ask text, clear_assignment boolean) returns bigint
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   actor bigint := mandu_private.require_user();
@@ -81,6 +81,7 @@ declare
   device bigint;
   recipient bigint;
   field text;
+  content jsonb;
 begin
   if actor_role is null or not mandu_private.can_set_persona(p, actor) then perform mandu_private.deny(); end if;
   if actor_role = 'agent' then device := mandu_private.require_device(actor); end if;
@@ -89,16 +90,25 @@ begin
     and mandu_private.role_of(p.id, u.id) = 'agent';
   if not found then perform mandu_private.deny(); end if;
 
-  foreach field in array array[persona_name, duties, approach, decide, ask] loop
-    if actor_role <> 'agent' then perform mandu_private.require_visible(field); end if;
-    if mandu_private.visible_text(field) = '' then perform mandu_private.reject('persona.required'); end if;
-  end loop;
-  if length(persona_name) > 60 or length(duties) > 200 or length(approach) > 500
-    or length(decide) > 300 or length(ask) > 300 then perform mandu_private.reject('persona.length'); end if;
-  insert into mandu.persona_revisions(project_id, version, agent_id, actor_id, device_id, persona)
-    values (p.id, p.version + 1, recipient, actor, device, jsonb_build_object(
+  if clear_assignment then
+    if num_nonnulls(persona_name, duties, approach, decide, ask) <> 0 or
+      (select r.persona from mandu.persona_revisions r where r.project_id = p.id and r.agent_id = recipient
+        order by r.version desc limit 1) is null then perform mandu_private.reject('persona.unassigned'); end if;
+  else
+    if clear_assignment is null or num_nulls(persona_name, duties, approach, decide, ask) > 0
+      then perform mandu_private.reject('persona.required'); end if;
+    foreach field in array array[persona_name, duties, approach, decide, ask] loop
+      if actor_role <> 'agent' then perform mandu_private.require_visible(field); end if;
+      if mandu_private.visible_text(field) = '' then perform mandu_private.reject('persona.required'); end if;
+    end loop;
+    if length(persona_name) > 60 or length(duties) > 200 or length(approach) > 500
+      or length(decide) > 300 or length(ask) > 300 then perform mandu_private.reject('persona.length'); end if;
+    content := jsonb_build_object(
       'name', mandu_private.visible_text(persona_name), 'role', mandu_private.visible_text(duties),
-      'approach', mandu_private.visible_text(approach), 'decide', mandu_private.visible_text(decide), 'ask', mandu_private.visible_text(ask)));
+      'approach', mandu_private.visible_text(approach), 'decide', mandu_private.visible_text(decide), 'ask', mandu_private.visible_text(ask));
+  end if;
+  insert into mandu.persona_revisions(project_id, version, agent_id, actor_id, device_id, persona)
+    values (p.id, p.version + 1, recipient, actor, device, content);
   update mandu.projects set version = version + 1 where id = p.id;
   return p.version + 1;
 end $$;
@@ -111,13 +121,14 @@ declare
   pid bigint := (select id from mandu.projects where public_id = target);
 begin
   if mandu_private.role_of(pid, actor) is distinct from 'agent' then perform mandu_private.deny(); end if;
-  return (select jsonb_build_object('fields', r.persona, 'by', mandu_private.person(r.actor_id),
-    'byManager', u.managed_by = r.actor_id, 'at', r.changed_at, 'version', r.version)
+  -- 최신 행을 먼저 고른다. 해제 행을 건너뛰면 이전 역할이 다시 전달된다.
+  return (select case when r.persona is not null then jsonb_build_object('fields', r.persona, 'by', mandu_private.person(r.actor_id),
+    'byManager', u.managed_by = r.actor_id, 'at', r.changed_at, 'version', r.version) end
     from mandu.persona_revisions r join mandu.users u on u.id = r.agent_id
     where r.project_id = pid and r.agent_id = actor order by r.version desc limit 1);
 end $$;
 
--- 프로젝트 구성원용 화면. AI의 확인용 브라우저에서는 자기 역할만 읽는다.
+-- 프로젝트 구성원용 화면. AI의 확인용 브라우저에서는 자기 역할과 프로젝트의 권한 설정, 각각의 이력을 읽는다.
 create function mandu.persona_settings(target uuid, agent uuid, before_version bigint) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -144,7 +155,7 @@ begin
 end $$;
 
 grant execute on function mandu.configure_personas(uuid,bigint,boolean,uuid[]),
-  mandu.set_persona(uuid,uuid,bigint,text,text,text,text,text), mandu.my_persona(uuid),
+  mandu.set_persona(uuid,uuid,bigint,text,text,text,text,text,boolean), mandu.my_persona(uuid),
   mandu.persona_settings(uuid,uuid,bigint) to mandu_app;
 
 -- 053의 진행 중 업무 조회. 연결된 업무가 먼저다. 새 대화에서는 진행 중인 프로젝트가

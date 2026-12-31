@@ -26,28 +26,32 @@ const settings = strict({
   history: { type: 'array', items: strict({ ...revision, fields: nullable(fields), restricted: nullable(bool), editors: nullable(editors) }) },
 });
 const saved = { 200: wrap('version', integer) };
+const change = writeBody('change');
 const saveSchema = {
   params: projectParams,
   querystring: emptySchema,
-  body: writeBody('change', strict({ agent: uuid, ...fields.properties })),
+  body: {
+    ...change,
+    properties: {
+      ...change.properties,
+      params: { oneOf: [strict({ agent: uuid, ...fields.properties }), strict({ agent: uuid, clear: { const: true } })] },
+    },
+  },
   response: saved,
 };
 type Project = { project: string };
-type Persona = { agent: string; name: string; role: string; approach: string; decide: string; ask: string };
+type Persona = { agent: string; name: string; role: string; approach: string; decide: string; ask: string } | { agent: string; clear: true };
 type Save = { Params: Project; Body: WriteBody<Persona> };
 type Policy = { restricted: boolean; editors: string[] };
 
 async function save(tx: Transaction, project: string, { update, params }: WriteBody<Persona>) {
-  const { agent, name, role, approach, decide, ask } = params;
-  const result = await tx.query<{ version: string }>('select mandu.set_persona($1,$2,$3,$4,$5,$6,$7,$8) as version', [
+  const clear = 'clear' in params;
+  const result = await tx.query<{ version: string }>('select mandu.set_persona($1,$2,$3,$4,$5,$6,$7,$8,$9) as version', [
     project,
-    agent,
+    params.agent,
     update.expectedVersion,
-    name,
-    role,
-    approach,
-    decide,
-    ask,
+    ...(clear ? [null, null, null, null, null] : [params.name, params.role, params.approach, params.decide, params.ask]),
+    clear,
   ]);
   return { project, status: 200, body: { version: Number(result.rows[0]!.version) } };
 }
