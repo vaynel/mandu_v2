@@ -75,7 +75,13 @@ export function registerGithubRoutes(app: FastifyInstance, { pool, config, githu
     schema: { params: taskParams, querystring: noQuery, response: { 200: strict({ pulls: pullsSchema }) } },
   }, async (request) => {
     const user = await requireUser(pool, config, request);
-    return { pulls: github ? await withScope(pool, { userId: user.id }, (tx) => github.view(tx, request.params.task)) : null };
+    const pulls = await withScope(pool, { userId: user.id }, async (tx) => {
+      if (github) return github.view(tx, request.params.task);
+      // 연동이 꺼져 있어도 존재하지 않거나 접근할 수 없는 업무는 똑같이 거절한다.
+      await linksOf(tx, request.params.task);
+      return null;
+    });
+    return { pulls };
   });
 
   registerPullWrite(app, '/api/v1', github, {

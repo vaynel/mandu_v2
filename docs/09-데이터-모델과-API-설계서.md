@@ -34,9 +34,10 @@
 
 | 테이블 | 핵심 열 | 제약과 사용 범위 |
 | --- | --- | --- |
-| users, projects | issuer, subject, disabled_at, kind, managed_by / owner_id, time_zone, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. `kind`는 사람(`human`)과 AI 팀원(`agent`)을 구분하고 `managed_by`는 AI 팀원을 책임지는 사람 계정. 책임지는 사람이 없거나 정지된 AI 계정도 거절. 소유자는 현재 프로젝트의 구성원 |
+| users, projects | issuer, subject, disabled_at, kind, managed_by / owner_id, time_zone, state, version, access_version | 발급자와 계정 조합 유일. 정지한 계정은 로그인과 기존 세션을 모두 거절. `kind`는 사람(`human`)과 AI 팀원(`agent`)을 구분하고 `managed_by`는 AI 팀원을 책임지는 사람 계정. 책임지는 사람이 없거나 정지된 AI 계정도 거절. 소유자는 현재 프로젝트의 구성원 |
+| project_deletions | project_id, version, prior_state, requested_by, requested_at, undone_by, undone_at | 프로젝트와 요청 당시 새 버전마다 한 행. 되돌리지 않은 요청은 프로젝트마다 한 건. 요청자와 되돌린 사람이 같아야 하며 일반 구성원에게 직접 조회 권한을 주지 않음 |
 | memberships, invitations | user_id, role, state / target_user_id, invited_by, role, state, expires_at | 사용자별 한 행. 프로젝트와 대상마다 열린 초대는 하나이며 수락은 한 번만 허용. 구성원과 초대의 변경은 DB 함수로만 수행. [내 AI 팀원 바로 추가](10-프로젝트와-업무-관리-기능-명세서.md#21-첫-로그인과-초대)는 초대와 수락을 한 번에 처리하고 추가한 사람을 `invited_by`에 남김 |
-| sessions, login_attempts | token_hash, user_id, expires_at, oidc_refresh, oidc_checked_at, oidc_check_id, oidc_started_at / id_hash, state, nonce | 쿠키는 지문만, 사람의 갱신 토큰은 암호문만 저장. [로그인 상태 재확인](10-프로젝트와-업무-관리-기능-명세서.md#211-로그인-상태-재확인)은 세션별로 확인 번호와 시작 시각을 대조. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
+| sessions, login_attempts | token_hash, user_id, expires_at, oidc_refresh, oidc_checked_at, oidc_check_id, oidc_started_at, deletion_project, reauthenticated_at / id_hash, state, nonce, deletion_project, reauth_user | 쿠키는 지문만, 사람의 갱신 토큰은 암호문만 저장. [로그인 상태 재확인](10-프로젝트와-업무-관리-기능-명세서.md#211-로그인-상태-재확인)은 세션별로 확인 번호와 시작 시각을 대조. 앱 계정은 전용 함수로만 접근하고 로그인 시도는 한 번만 사용 |
 | agent_tokens | token_hash, user_id, device_id, expires_at, last_used_at, first_used_at, revoked_at, issued_by, note | AI 팀원 계정에만 발급(외래 키가 계정의 종류를 함께 참조)하고 서버 하나에 묶음. 원문 대신 SHA-256 지문만 저장. 30일 뒤 만료, 14일 미사용 시 종료, 서버마다 살아 있는 토큰은 둘까지. 쓰지 않은 토큰을 처음 쓰면 그 서버의 다른 토큰을 회수. 앱 계정은 지문으로 찾는 함수로만 접근 |
 | agent_devices, agent_enrollments | user_id, name, reported_host, client_version, enrolled_by, last_seen_at, disconnected_at / code_hash, user_id, created_by, device_name, device_id, expires_at, used_at, canceled_at | AI 팀원이 붙은 서버와 일회용 등록 코드. 끊지 않은 서버끼리는 한 AI 안에서 이름이 유일하고 AI마다 5대까지. 코드는 지문만 저장하고 10분 뒤 만료, 한 번만 사용, AI마다 열린 코드 3개까지. 앱 계정에는 테이블 권한이 없고 함수로만 접근. 알려 준 호스트와 명령 버전은 서버가 스스로 말한 표시용 값 |
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정, 검수와 발행 역할의 대상 기록. 사건과 수신자 조합 유일 |
@@ -146,6 +147,10 @@
 
 | 경로 또는 도구 | 동작 | 응답에서 확인할 값 |
 | --- | --- | --- |
+| GET /api/v1/projects/{project}/deletion | [삭제 요청 전 확인](10-프로젝트와-업무-관리-기능-명세서.md#241-삭제-요청-전-확인). 소유자만 조회. 진행 중과 리뷰 중인 업무를 `offset`건 건너뛰고 20건까지 표시 | `impact`에 이름, 상태, 버전, 구성원과 문서 수, 전체와 상태별 업무 수, 진행 중과 리뷰 중인 업무, 저장소 연결과 본인 확인 기한 |
+| POST /api/v1/projects/{project}/deletion | 프로젝트 버전과 `params.name`을 대조하고 현재 세션의 본인 확인을 한 번 사용 | 성공하면 빈 객체. 같은 요청 번호로 재전송해도 다시 처리하지 않음 |
+| GET /api/v1/me/project-deletions | 삭제를 요청한 소유자의 되돌리기 목록 | `projects`에 공개 번호, 이름, 버전, 이전 상태 `priorState`, 요청 시각 `requestedAt`, 기한 `undoUntil` |
+| POST /api/v1/projects/{project}/deletion/undo | 별도 목록의 버전과 빈 `params`로 되돌리기 | 새 프로젝트 버전 `version` |
 | POST /api/v1/projects/{project}/members/{account}/add-my-agent | 소유자와 팀장이 자신이 책임지는 AI를 팀원으로 바로 추가. 현재 프로젝트 버전을 보내며 역할은 받지 않음 | 프로젝트 참조와 새 버전 |
 | GET, POST /api/v1/projects/{project}/github | 사람 소유자가 연결 가능 여부를 확인하고 프로젝트 버전과 `connect`로 연결 또는 해제 | 조회 시 가능 여부, 연결 여부와 승인된 저장소 이름, 변경 시 버전 |
 | GET /api/v1/tasks/{task}/inspections, /worker/v1/tasks/{task}/inspections | 구성원이 `offset`건을 건너뛰고 최신순으로 5건까지 조회 | 지금의 조건과 버전, 기록과 통과 권한, 검수 당시 조건, 결과와 무효 사유 |
@@ -340,6 +345,14 @@
 - `completed`와 `failed`는 유효한 실행에만 적용. 중지나 만료 뒤 같은 서버의 종료 증빙(`terminated`)은 받되 미확인(`unknown`)이면 재배정을 차단. 명령, 경로, 원본 출력과 업무 결과는 받지 않음
 - [모의 실행 저장 규칙](../packages/db/migrations/048_mock_runs.sql)은 업무와 서버마다 미종료 실행을 하나로 제한. 상태와 사유를 별도 이력에 저장. 발급 시 프로젝트에 잠금을 걸고 [한도](06-AI-Orchestrator-설계서.md#341-모의-실행의-한도)를 확인
 
+#### 4.2.15 프로젝트 삭제 요청과 본인 확인
+
+- `impact`의 `members`, `documents`, `tasks`, `active`, `review`는 전체 건수. `unconfirmedRuns`는 기기에서 종료를 확인하지 않은 모의 실행 수. `ongoing`은 업무별 공개 번호, 제목과 상태. `repository.connected`와 별도로 공유를 확인하지 못한 저장소의 `name`은 null
+- `/auth/login`에 `reauthProject`(프로젝트 UUID)와 `returnTo`(서비스 안의 복귀 경로)를 전달. 서버가 로그인 시도에 계정과 대상을 저장하고 Keycloak에 `prompt=login`, `max_age=0`을 요청
+- 같은 계정의 서명된 ID 토큰에서 로그인 시작 이후의 `auth_time`을 확인해 새 세션에만 기록. `impact.reauthUntil`이 null이면 다시 로그인. 자동 갱신으로 기한이 늘어나지 않음
+- 삭제 요청 시 이름 불일치는 `project.name_mismatch`, 본인 확인 누락과 만료는 `project.reauth_required`로 400 응답. 버전 불일치는 409, 권한이 없거나 되돌리기 기한이 끝나면 403
+- [저장과 차단](../packages/db/migrations/054_project_deletion.sql)은 프로젝트를 잠그고 상태와 두 버전(`version`, `access_version`), 요청 이력을 함께 변경. `deletion_pending`은 행 보안과 `role_of`에서 차단하고 활성 프로젝트 집계에서 제외. [되돌리기](10-프로젝트와-업무-관리-기능-명세서.md#242-접근-차단과-되돌리기)는 720시간이 되기 전까지 요청자와 현재 소유자를 대조
+
 ### 4.3 호환성과 크기 제한
 
 - 워커가 지원하는 주, 부 버전 목록과 기능을 보내면 서버가 공통 버전 중 가장 높은 버전을 선택. 서버 정책상 필수인 기능이 없으면 해당 배정을 거부
@@ -383,6 +396,8 @@
 
 | 상황 | 통과 기준 |
 | --- | --- |
+| 프로젝트 삭제 요청 후 이전 쓰기 요청을 재전송하고 GitHub 정기 조회를 실행 | 이전 결과 본문이 보이지 않고 새 외부 조회와 뒤늦은 결과 저장이 차단됨 |
+| 삭제 요청과 소유권 이전 수락을 동시에 전송 | 한쪽만 성공하고 이전 소유자와 후임이 동시에 권한을 가질 수 없음 |
 | 같은 DB 연결을 다른 사용자에게 반환하거나 다른 프로젝트의 문단 키를 참조 | 이전 자료 조회와 교차 연결이 모두 거부됨 |
 | 두 워커가 동시에 같은 단계의 권한을 요청 | 한 시도만 성공하고 이전 세대의 갱신은 실패 |
 | 원문 권한 회수 직후 이전 미리보기 주소와 부분 요청 사용 | 색인 정리 전부터 응답 본문과 대체 텍스트가 노출되지 않음 |

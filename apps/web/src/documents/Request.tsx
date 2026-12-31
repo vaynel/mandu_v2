@@ -8,6 +8,7 @@ import { useKeptLoad } from '../lib/load.js';
 import { usePersonName } from '../lib/people.js';
 import { onLinkClick } from '../lib/router.js';
 import { stripHidden } from '../lib/visible.js';
+import { useMissingProject } from '../projects/ProjectLayout.js';
 import { ActionBar } from '../ui/ActionBar.js';
 import { Button } from '../ui/Button.js';
 import { Remark } from '../ui/Changes.js';
@@ -31,6 +32,7 @@ const STATE_TONE: Record<DocumentRequestDetail['state'], TagTone> = { open: 'tur
 export function DocumentRequest({ id }: { id: string }) {
   const { t } = useI18n();
   const { data, result, reload, keep } = useKeptLoad(() => api.documentRequest(id), id);
+  if (useMissingProject(data?.project?.id)) return <Page form><Note tone="stop">{t('error.forbidden')}</Note></Page>;
   return (
     <Page form>
       <div className="-ml-2 sm:ml-0">

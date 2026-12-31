@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import { LoadState, useToast } from '../feedback.js';
 import { api, ApiError, type DocumentContent, type DocumentDetail, type DocumentKind } from '../lib/api.js';
 import { useI18n } from '../lib/i18n.js';
-import { useKeptLoad, useLoad } from '../lib/load.js';
+import { useMissingProject } from '../projects/ProjectLayout.js';
+import { useLoad } from '../lib/load.js';
 import { navigate, onLinkClick } from '../lib/router.js';
 import { stripHidden } from '../lib/visible.js';
 import { ActionBar } from '../ui/ActionBar.js';
@@ -37,18 +38,22 @@ export function NewDocument({ projectId }: { projectId: string | null }) {
 /** 있는 문서 고치기. */
 export function EditDocument({ projectId, id }: { projectId: string | null; id: string }) {
   const { t } = useI18n();
-  const { data, result, reload } = useKeptLoad(() => api.document(id), id);
-  // 한 번 고치기 시작했으면 그사이 폐지되거나 권한을 잃어도 폼을 치우지 않는다. 적던 글을 남기고 저장만 막는다.
-  const [started, setStarted] = useState<string | null>(null);
+  const { result, reload } = useLoad(() => api.document(id), id);
+  const missing = useMissingProject(projectId);
+  // 편집 도중 읽기까지 거절되면 서버에서 받은 원문은 감추고 직접 고친 칸만 복사할 수 있게 한다.
+  const [started, setStarted] = useState<DocumentDetail | null>(null);
+  const current = result.state === 'ready' && result.data.id === id ? result.data : null;
+  const data = current ?? (started?.id === id ? started : null);
+  const lost = missing || (result.state === 'error' && result.error instanceof ApiError && result.error.status === 403);
   const editable = data !== null && data.canManage && !data.retired;
-  if (editable && started !== id) setStarted(id);
+  if (editable && started !== data) setStarted(data);
   return (
     <>
       <BackToDocuments projectId={projectId} />
       {data === null ? (
         result.state === 'ready' ? null : <LoadState result={result} retry={() => void reload()} />
-      ) : editable || started === id ? (
-        <Form key={id} projectId={projectId} document={data} reload={reload} />
+      ) : editable || started?.id === id ? (
+        <Form key={id} projectId={projectId} document={data} reload={reload} lost={lost} />
       ) : (
         <Note>{t(data.retired ? 'wiki.retired.note' : 'wiki.readOnly')}</Note>
       )}
@@ -56,7 +61,7 @@ export function EditDocument({ projectId, id }: { projectId: string | null; id: 
   );
 }
 
-function Form({ projectId, document, reload }: { projectId: string | null; document: DocumentDetail | null; reload: (() => Promise<void>) | null }) {
+function Form({ projectId, document, reload, lost = false }: { lost?: boolean; projectId: string | null; document: DocumentDetail | null; reload: (() => Promise<void>) | null }) {
   const { t, errorText } = useI18n();
   const toast = useToast();
   const narrow = useNarrow();
@@ -68,7 +73,7 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
   const [busy, setBusy] = useState(false);
   // 저장이 권한 때문에 거절됐는지. 프로젝트에서 빠지면 문서를 다시 읽을 수도 없어 거절로만 안다.
   const [refused, setRefused] = useState(false);
-  const blocked = document?.retired === true ? 'retired' : refused || document?.canManage === false ? 'lost' : null;
+  const blocked = lost ? 'lost' : document?.retired === true ? 'retired' : refused || document?.canManage === false ? 'lost' : null;
   // 고치기 시작할 때 읽은 문서. 그사이 바뀌었으면 무엇이 바뀌었는지 보이고, 사용자가 보고 다시 저장할 때 새 버전으로 보낸다.
   const [base, setBase] = useState<(DocumentContent & { version: number }) | null>(document);
   const [conflict, setConflict] = useState(false);
@@ -109,7 +114,7 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
   // 등록할 수 있는지는 서버가 준 값으로만 정한다. 고치기는 부르는 쪽이 문서의 canManage로 정했다.
   if (document === null && usage.state === 'ready' && 'canManage' in usage.data && !usage.data.canManage) return <Note>{t('wiki.readOnly')}</Note>;
 
-  const sizeText = total === null ? null : t(kind === 'decision' ? 'wiki.size.decision' : 'wiki.size.rules', { used: total.used.toLocaleString(), limit: total.limit.toLocaleString() });
+  const sizeText = lost || total === null ? null : t(kind === 'decision' ? 'wiki.size.decision' : 'wiki.size.rules', { used: total.used.toLocaleString(), limit: total.limit.toLocaleString() });
   const buttons = (
     <>
       <Button variant="primary" size={narrow ? 'lg' : 'md'} disabled={busy || !ready} onClick={() => void save()}>
@@ -146,14 +151,14 @@ function Form({ projectId, document, reload }: { projectId: string | null; docum
             </Field>
           ) : null}
           <Field label={t('wiki.field.title')} htmlFor={ids.title} error={titleOver ? t('reason.document.title_too_long') : null}>
-            <Input id={ids.title} value={title} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setTitle(stripHidden(event.target.value))} />
+            <Input id={ids.title} value={lost && title === base?.title ? '' : title} readOnly={lost} disabled={busy} autoComplete="off" aria-invalid={titleOver || undefined} onChange={(event) => setTitle(stripHidden(event.target.value))} />
           </Field>
           <Field label={t('wiki.field.body')} htmlFor={ids.body} hint={over ? null : sizeText} error={over ? (sizeText === null ? t('reason.document.body_too_long') : `${sizeText}. ${t('wiki.size.over')}`) : null}>
-            <Textarea id={ids.body} rows={12} value={body} disabled={busy} aria-invalid={over || undefined} onChange={(event) => setBody(stripHidden(event.target.value))} />
+            <Textarea id={ids.body} rows={12} value={lost && body === base?.body ? '' : body} readOnly={lost} disabled={busy} aria-invalid={over || undefined} onChange={(event) => setBody(stripHidden(event.target.value))} />
           </Field>
           {document === null ? null : (
             <Field label={t('wiki.field.reason')} htmlFor={ids.reason} hint={t('wiki.field.reason.hint')}>
-              <Input id={ids.reason} value={reason} maxLength={1000} disabled={busy} autoComplete="off" onChange={(event) => setReason(stripHidden(event.target.value))} />
+              <Input id={ids.reason} value={reason} readOnly={lost} maxLength={1000} disabled={busy} autoComplete="off" onChange={(event) => setReason(stripHidden(event.target.value))} />
             </Field>
           )}
         </div>

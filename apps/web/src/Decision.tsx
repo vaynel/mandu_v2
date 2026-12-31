@@ -14,6 +14,7 @@ import { onLinkClick } from './lib/router.js';
 import { stripHidden } from './lib/visible.js';
 import { decisionTone, stateKey } from './tasks/Decisions.js';
 import { Prose } from './tasks/Prose.js';
+import { useMissingProject } from './projects/ProjectLayout.js';
 import { ActionBar } from './ui/ActionBar.js';
 import { Button } from './ui/Button.js';
 import { Entries, Entry, Remark } from './ui/Changes.js';
@@ -40,7 +41,7 @@ const SHORT_NAME = 8;
 /** 결정 화면: AI 팀원의 결정 요청 하나를 읽고 답한다. 책임지는 사람이 아닌 구성원에게는 읽는 화면이다. */
 export function Decision({ id }: { id: string }) {
   const { t } = useI18n();
-  const { result, data: shown, reload, keep } = useKeptLoad(() => api.decision(id), id);
+  const { data: shown, result, reload, keep } = useKeptLoad(() => api.decision(id), id);
   useNoticeRefresh(reload);
   const back = (
     <div className="-ml-2 sm:ml-0">
@@ -50,11 +51,17 @@ export function Decision({ id }: { id: string }) {
       </Button>
     </div>
   );
+  if (useMissingProject(shown?.project?.id)) return <Page form><Note tone="stop">{t('error.forbidden')}</Note></Page>;
   return (
     <Page form>
       {back}
       {shown !== null ? (
-        <Request key={id} decision={shown} reload={reload} onSaved={keep} />
+        <Request
+          key={id}
+          decision={shown}
+          reload={reload}
+          onSaved={keep}
+        />
       ) : result.state === 'ready' ? null : (
         <LoadState result={result} retry={() => void reload()} />
       )}
