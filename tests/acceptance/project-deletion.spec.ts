@@ -575,10 +575,11 @@ test('업무 제목이 스무 건을 넘으면 이전과 다음 목록을 펼친
   await dialog.getByRole('button', { name: '제목 보기' }).click();
   await expect(dialog.getByRole('listitem')).toHaveCount(20);
   await dialog.getByRole('button', { name: '다음 업무' }).click();
-  await expect(dialog.getByRole('listitem')).toHaveText(/수정 요청 21/);
+  await expect(dialog.getByRole('listitem')).toHaveText([/수정 요청 21$/]);
   await expect(dialog.getByRole('button', { name: '다음 업무' })).toBeDisabled();
   await dialog.getByRole('button', { name: '이전 업무' }).click();
   await expect(dialog.getByRole('listitem')).toHaveCount(20);
+  await expect(dialog.getByRole('button', { name: '이전 업무' })).toBeDisabled();
 });
 
 test('참여 목록에서 프로젝트가 사라져도 새 프로젝트에 입력한 이름은 유지한다', async ({ page }) => {
