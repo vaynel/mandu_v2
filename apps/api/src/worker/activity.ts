@@ -1,3 +1,4 @@
+import { myPersonaSchema } from '../projects/personas.js';
 import type { Transaction } from '@mandu/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { progressSchema, taskWorkOf } from '../activity/routes.js';
@@ -54,6 +55,7 @@ const activeWorkSchema = strict({
       title: text,
       // 이 대화가 지금 이어져 있는 업무인지.
       here: { type: 'boolean' },
+      persona: myPersonaSchema,
       project: strict({ id: text, name: text }),
       step: nullable(text),
       progress: nullable(progressSchema),

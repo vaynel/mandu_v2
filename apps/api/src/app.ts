@@ -1,3 +1,4 @@
+import { registerPersonas } from './projects/personas.js';
 import { registerMockRoutes } from './mock-runs.js';
 import { registerGithubRoutes } from './github/routes.js';
 import type { Github } from './github/service.js';
@@ -244,6 +245,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
+  registerPersonas(app, deps);
   registerGithubRoutes(app, deps);
   if (deps.github) app.addHook('onClose', deps.github.start(deps.pool));
   registerInvitationRoutes(app, deps);
