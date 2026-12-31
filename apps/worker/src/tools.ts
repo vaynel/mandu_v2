@@ -8,7 +8,7 @@ import * as z from 'zod/v4';
 import { ManduApiError, type ManduClient } from './client.js';
 import { handoffInput, sessionNotice } from './handoff.js';
 import { redact } from './config.js';
-import { explain, LocalError, SUBTASK_RULE } from './errors.js';
+import { explain, LocalError, type OperationKind, SUBTASK_RULE } from './errors.js';
 import { CODEX_PART_BYTES, CODEX_RESULT_BYTES, CODEX_RULE_BYTES, Fence, limitResult, RESULT_LIMIT } from './untrusted.js';
 import {
   accountView,
@@ -88,7 +88,7 @@ export const INSTRUCTIONS = [
   '일하는 순서: mandu_list_projects와 mandu_list_tasks로 업무를 찾고, mandu_get_context로 목표와 완료 조건, 버전을 읽습니다. 새 일은 mandu_create_task로 등록하고 mandu_start_task로 시작합니다. 작업 결과는 mandu_report_progress로 적고 mandu_advance_task로 다음 단계나 리뷰로 넘깁니다.',
   '할당: 나에게 할당된 업무는 내가 책임자인 할 일로 나옵니다(mandu_list_tasks의 기본 범위, status=todo). 다른 구성원에게 맡길 때는 mandu_list_members로 계정 id를 확인해 owner_id로 지정합니다. 다른 AI에게 할당한 업무는 내가 직접 시작하거나 진행하지 않습니다. 내가 만든 업무의 리뷰는 내가 통과시킬 수 없으므로, 사람이나 그 업무를 만들지도 작업하지도 않은 다른 AI가 판단합니다.',
   '진행 상황: 작업을 멈추거나 오래 이어질 때 mandu_record_progress로 완료한 작업, 남은 작업, 다음 작업을 남깁니다. 다음에 이 업무를 이어받는 AI와 사람이 읽습니다. 업무를 마칠 때 적는 작업 결과(mandu_report_progress)와 다른 칸입니다. 이어받은 업무는 mandu_get_context의 진행 상황부터 읽습니다.',
-  '버전: 쓰기 도구는 마지막으로 읽은 version을 받습니다. 그사이 바뀌었으면 version_conflict가 납니다. 같은 인수로 다시 보내지 말고 mandu_get_context로 다시 읽고 판단합니다.',
+  '버전: 쓰기 도구는 마지막으로 읽은 version을 받습니다. 그사이 바뀌었으면 version_conflict가 납니다. 같은 인수로 다시 보내지 말고 업무는 mandu_get_context로 다시 읽고 판단합니다. 페르소나 지정과 해제에는 mandu_list_projects에서 읽은 프로젝트 버전을 project_version으로 씁니다.',
   '판단: 자기가 만들었거나 맡았거나 넘긴 업무의 리뷰는 스스로 통과시킬 수 없습니다. 남의 일반 리뷰와 문서 리뷰는 mandu_review_task로, 자기 업무에 온 수정 요청의 승인은 mandu_decide_request로 합니다. 반려, 최종 승인, 삭제, 보류, 취소, 구성원과 권한을 바꾸는 일은 도구가 없습니다. 사람이 합니다.',
   '결정: 되돌리기 어려운 작업, 제품 방향, 비용이나 외부 공개에 영향을 주는 것은 스스로 정하지 말고 mandu_request_decision으로 책임지는 사람에게 묻습니다. 그 밖의 세부는 스스로 정하고 mandu_record_decision으로 내용과 사유를 남깁니다. 답변은 mandu_list_waiting이나 mandu_get_context로 확인합니다. 답변은 병합, 배포, 삭제, 권한 확대의 허가를 대신하지 않습니다.',
   '긴 결과: AI 도구가 결과의 가운데를 줄여 보였으면(truncated) 나눠서 다시 출력해 끝까지 읽습니다. 규칙은 줄인 채로 쓰지 않습니다.',
@@ -188,7 +188,7 @@ function result(view: View, hint = '조건을 좁혀 다시 호출하세요.'): 
   return { content: [{ type: 'text', text: redact(limitResult(view.text, hint)) }], structuredContent: JSON.parse(redact(JSON.stringify(view.data))) as Record<string, unknown> };
 }
 
-function failure(error: unknown, kind: 'read' | 'write' | 'upload'): ToolResult {
+function failure(error: unknown, kind: OperationKind): ToolResult {
   const failed = explain(error, kind);
   const label = failed.reason === null ? failed.code : `${failed.code} ${failed.reason}`;
   return { isError: true, content: [{ type: 'text', text: redact(`[${label}] ${failed.message}`) }], structuredContent: { error: failed } };
@@ -207,7 +207,7 @@ export function createServer(client: ManduClient): McpServer {
     forCodex() ? Buffer.byteLength(text, 'utf8') > CODEX_RESULT_BYTES : text.length > RESULT_LIMIT || (data !== undefined && JSON.stringify(data).length > 2 * RESULT_LIMIT);
 
   const guard =
-    <A>(kind: 'read' | 'write' | 'upload', run: (args: A, signal: Signal) => Promise<ToolResult>) =>
+    <A>(kind: OperationKind, run: (args: A, signal: Signal) => Promise<ToolResult>) =>
     async (args: A, ctx: { mcpReq?: { signal?: AbortSignal } }): Promise<ToolResult> => {
       try {
         // 토큰 모양의 값이 든 인수는 서버에 보내지 않는다. 모델이 다른 도구로 읽은 토큰을 업무의 글에 적어 구성원에게 내보내지 못하게 한다.
@@ -293,7 +293,7 @@ export function createServer(client: ManduClient): McpServer {
       inputSchema: z.strictObject({ ...personaTarget, ...personaFields }),
       annotations: overwrite,
     },
-    guard('write', async ({ project_id, agent_id, project_version, ...fields }, signal) => {
+    guard('persona', async ({ project_id, agent_id, project_version, ...fields }, signal) => {
       const saved = z.object({ version: z.number().int() }).parse(
         await client.write('POST', `/worker/v1/projects/${project_id}/personas`, project_version, { agent: agent_id, ...fields }, signal),
       );
@@ -309,7 +309,7 @@ export function createServer(client: ManduClient): McpServer {
       inputSchema: z.strictObject(personaTarget),
       annotations: overwrite,
     },
-    guard('write', async ({ project_id, agent_id, project_version }, signal) => {
+    guard('persona', async ({ project_id, agent_id, project_version }, signal) => {
       const saved = z.object({ version: z.number().int() }).parse(
         await client.write('POST', `/worker/v1/projects/${project_id}/personas`, project_version, { agent: agent_id, clear: true }, signal),
       );
