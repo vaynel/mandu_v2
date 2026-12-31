@@ -53,6 +53,7 @@ const REASONS: Record<string, string> = {
   'decision.too_many': '이 업무에 답변을 기다리는 결정 요청이 이미 3건입니다. 더 올리지 말고 답변을 기다리거나 필요 없는 요청을 거두세요.',
   'decision.closed': '이미 결정됐거나 거뒀거나 닫힌 요청입니다. mandu_get_context로 요청의 상태와 답변을 확인하세요.',
   'decision.not_asked': '추가 설명을 요청받은 결정 요청이 아닙니다. 답변을 기다리세요. 내용을 바꿔야 하면 거둔 뒤 새로 올립니다.',
+  'decision.due_invalid': '답변 기한은 날짜, 시각과 시차를 함께 적으세요. 예: 2027-01-06T18:00:00+09:00',
   'decision.options_invalid': '선택지는 이름이 서로 달라 보이는 2개나 3개이고, 권장안은 그 가운데 하나의 순서(1부터)여야 합니다.',
   'decision.text_required': '비어 있는 칸이 있습니다. 질문, 배경, 선택지의 이름과 영향, 사유를 모두 적으세요.',
   'decision.text_too_long': '글이 너무 깁니다. 줄여서 다시 보내세요.',

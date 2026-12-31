@@ -48,8 +48,8 @@ export const decisionGroupSchema = {
 // 결정 요청의 한 줄. 다른 묶음의 줄에 질문과 권장안, 작업이 멈췄는지를 더한다.
 const requestItemSchema = {
   ...itemSchema,
-  required: [...itemSchema.required, 'question', 'recommended', 'blocking'],
-  properties: { ...itemSchema.properties, question: { type: 'string' }, recommended: { type: 'string' }, blocking: { type: 'boolean' } },
+  required: [...itemSchema.required, 'question', 'recommended', 'blocking', 'dueAt'],
+  properties: { ...itemSchema.properties, dueAt: nullable({ type: 'string' }), question: { type: 'string' }, recommended: { type: 'string' }, blocking: { type: 'boolean' } },
 } as const;
 
 // 문서 변경 요청의 한 줄. 업무에 속하지 않는다. 공통 규칙의 요청이면 project가 null이다.
@@ -59,12 +59,16 @@ const documentItemSchema = {
   properties: { ...documentRequestSummary, project: nullable(itemSchema.properties.project) },
 } as const;
 
+const requestGroup = { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: requestItemSchema } } } as const;
+
 const decisionsSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['decision', 'document', 'review', 'request', 'sent'],
+  required: ['now', 'decision', 'deferred', 'document', 'review', 'request', 'sent'],
   properties: {
-    decision: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: requestItemSchema } } },
+    now: { type: 'string' },
+    decision: requestGroup,
+    deferred: requestGroup,
     document: { ...decisionGroupSchema, properties: { ...decisionGroupSchema.properties, items: { type: 'array', maxItems: DECISION_LIMIT, items: documentItemSchema } } },
     review: decisionGroupSchema,
     request: decisionGroupSchema,
@@ -81,9 +85,9 @@ export function registerDecisionRoutes(app: FastifyInstance, deps: { config: Con
   app.get('/api/v1/decisions', { schema: { response: { 200: wrap('decisions', decisionsSchema) } } }, async (request) => {
     const user = await requireUser(pool, config, request);
     const decisions = await withScope(pool, { userId: user.id }, async (tx) => {
-      return (await tx.query<{ decisions: unknown }>('select mandu.my_decisions($1) as decisions', [DECISION_LIMIT])).rows[0]!.decisions;
+      return (await tx.query<{ decisions: object }>('select mandu.my_decisions($1) as decisions', [DECISION_LIMIT])).rows[0]!.decisions;
     });
-    return { decisions };
+    return { decisions: { ...decisions, now: new Date().toISOString() } };
   });
 
   // 위쪽 줄에 보일 개수만. 화면을 옮길 때마다 부르므로 줄의 내용은 싣지 않는다.

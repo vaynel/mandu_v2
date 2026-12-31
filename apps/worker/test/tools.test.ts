@@ -225,6 +225,8 @@ describe('입력 스키마', () => {
       ['mandu_attach_image', { task_id: TASK, file_path: '/tmp/x.png', content_type: 'text/html' }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, options: QUESTION.options.slice(0, 1) }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, options: [...QUESTION.options, ...QUESTION.options] }],
+      ['mandu_request_decision', { ...QUESTION, task_id: TASK, due_at: '2027-01-06T18:00:00' }],
+      ['mandu_request_decision', { ...QUESTION, task_id: TASK, due_at: '2027-02-30T18:00:00Z' }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, recommended: 3 }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, answerer_id: OTHER }],
       ['mandu_request_decision', { ...QUESTION, task_id: TASK, question: '가'.repeat(301) }],
@@ -305,6 +307,9 @@ describe('부르는 경로', () => {
     const { recommend_reason: recommendReason, ...asked } = QUESTION;
     expect(await run('mandu_request_decision', { task_id: TASK, ...QUESTION })).toMatchObject([
       { method: 'POST', path: `/worker/v1/tasks/${TASK}/decision-requests`, expectedVersion: 0, params: { ...asked, recommendReason } },
+    ]);
+    expect(await run('mandu_request_decision', { task_id: TASK, ...QUESTION, due_at: '2027-01-06T18:00:00+09:00' })).toMatchObject([
+      { params: { ...asked, recommendReason, dueAt: '2027-01-06T18:00:00+09:00' } },
     ]);
     expect(await run('mandu_explain_decision', { decision_id: REQUEST, explanation: '두 대입니다' })).toMatchObject([
       { method: 'POST', path: `/worker/v1/decision-requests/${REQUEST}/explain`, expectedVersion: 0, params: { text: '두 대입니다' } },

@@ -38,6 +38,8 @@ export type Card = z.infer<typeof card>;
 const linked = z.object({ id: z.string(), title: z.string(), status: z.string() });
 
 const decisionAnswer = z.object({ option: z.number().nullable(), text: z.string(), comment: z.string().nullable(), by: person.nullable(), byManager: z.boolean(), at: z.string() });
+const dueAt = z.iso.datetime({ offset: true }).nullish();
+const dueText = (at: string | null | undefined) => at ? ` | 답변 기한 ${at}` : '';
 const decision = z.object({
   id: z.string(),
   state: z.enum(['open', 'clarify', 'decided', 'withdrawn', 'closed']),
@@ -46,6 +48,7 @@ const decision = z.object({
   options: z.array(z.object({ name: z.string(), impact: z.string(), reversible: z.boolean() })),
   recommended: z.number(),
   blocking: z.boolean(),
+  dueAt,
   requestedBy: person.nullable(),
   askedAt: z.string(),
   notes: z.array(z.object({ kind: z.enum(['ask', 'explain']), body: z.string(), at: z.string() })),
@@ -230,7 +233,7 @@ export const responses = {
       submitted: group(z.object({ project: ref, task: taskRef, step: stepRef, owner: person.nullable(), onHold: z.boolean(), at: z.string() })),
       answered: group(z.object({ id: z.string(), project: ref, task: taskRef, state: z.enum(['approved', 'rejected']), by: person.nullable(), note: z.string().nullable(), at: z.string() })),
       reviewed: group(z.object({ project: ref, task: taskRef, outcome: z.enum(['passed', 'returned']), step: stepRef.nullable(), by: person.nullable(), at: z.string() })),
-      asked: group(z.object({ id: z.string(), project: ref, task: taskRef, question: z.string(), state: z.enum(['open', 'clarify']), blocking: z.boolean(), ask: z.string().nullable(), at: z.string() })).optional(),
+      asked: group(z.object({ id: z.string(), project: ref, task: taskRef, question: z.string(), state: z.enum(['open', 'clarify']), blocking: z.boolean(), dueAt, ask: z.string().nullable(), at: z.string() })).optional(),
       decided: group(z.object({ id: z.string(), project: ref, task: taskRef, question: z.string(), answer: decisionAnswer })).optional(),
       documentAsked: group(z.object(documentRequest)).optional(),
       documentAnswered: group(z.object({ ...documentRequest, state: z.enum(['approved', 'rejected']), decidedBy: person.nullable(), note: z.string().nullable(), decidedAt: z.string() })).optional(),
@@ -757,6 +760,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
         id: item.id,
         state: item.state,
         blocking: item.blocking,
+        due_at: item.dueAt ?? null,
         requested_by: personData(item.requestedBy),
         // 내 계정을 읽지 못했으면 알 수 없다(null).
         requested_by_me: options.myId === null ? null : isMine(item),
@@ -852,7 +856,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     for (const item of decisions) {
       const ask = item.state === 'clarify' ? lastAsk(item) : null;
       lines.push(
-        `- 결정 요청 id=${item.id} | ${DECISION_STATE[item.state]}${item.blocking ? ' | 작업 멈춤' : ''} | 요청한 쪽 ${personText(fence, item.requestedBy)}${isMine(item) ? ' [나]' : ''} | 질문 ${fence.wrap(quote(item.question))}${item.answer === null ? '' : ` | 답변: ${answerText(fence, item.answer, isMine(item))}`}${ask === null ? '' : ` | 추가 설명 요청 ${ask.body === '' ? '(적은 글 없음)' : fence.wrap(quote(ask.body))}`}`,
+        `- 결정 요청 id=${item.id} | ${DECISION_STATE[item.state]}${item.blocking ? ' | 작업 멈춤' : ''}${dueText(item.dueAt)} | 요청한 쪽 ${personText(fence, item.requestedBy)}${isMine(item) ? ' [나]' : ''} | 질문 ${fence.wrap(quote(item.question))}${item.answer === null ? '' : ` | 답변: ${answerText(fence, item.answer, isMine(item))}`}${ask === null ? '' : ` | 추가 설명 요청 ${ask.body === '' ? '(적은 글 없음)' : fence.wrap(quote(ask.body))}`}`,
       );
     }
     if (blockedByDecision(task)) lines.push('작업이 멈춘 결정 요청의 답변이 오기 전에는 리뷰로 넘기거나 완료할 수 없습니다.');
@@ -911,7 +915,7 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   const data = {
     my_open_decisions: {
       total: asked.total,
-      items: asked.items.map((i) => ({ decision_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, question: quote(i.question, SNIPPET_LIMIT), state: i.state, blocking: i.blocking, ask: i.ask === null ? null : quote(i.ask, SNIPPET_LIMIT), at: i.at })),
+      items: asked.items.map((i) => ({ decision_id: i.id, task_id: i.task.id, title: quote(i.task.title, SNIPPET_LIMIT), project_id: i.project.id, question: quote(i.question, SNIPPET_LIMIT), state: i.state, blocking: i.blocking, due_at: i.dueAt ?? null, ask: i.ask === null ? null : quote(i.ask, SNIPPET_LIMIT), at: i.at })),
     },
     answered_decisions: {
       total: decided.total,
@@ -940,7 +944,7 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   const lines = [fence.notice];
   lines.push(`긴 글은 ${SNIPPET_LIMIT}자에서 줄였습니다. 전문은 mandu_get_context로 읽으세요.`);
   lines.push(`내 차례: 추가 설명을 요청받은 결정 요청 ${clarify.length}건${some({ total: clarify.length, items: clarifyShown })}(mandu_explain_decision).`);
-  for (const i of clarifyShown) lines.push(`- 결정 요청 id=${i.id} | 업무 ${title(i.task)} | 질문 ${fence.wrap(quote(i.question, SNIPPET_LIMIT))} | 추가 설명 요청 ${i.ask === null || i.ask === '' ? '(적은 글 없음)' : fence.wrap(quote(i.ask, SNIPPET_LIMIT))}`);
+  for (const i of clarifyShown) lines.push(`- 결정 요청 id=${i.id} | 업무 ${title(i.task)} | 질문 ${fence.wrap(quote(i.question, SNIPPET_LIMIT))}${dueText(i.dueAt)} | 추가 설명 요청 ${i.ask === null || i.ask === '' ? '(적은 글 없음)' : fence.wrap(quote(i.ask, SNIPPET_LIMIT))}`);
   lines.push(`내 차례: 내가 판단할 수 있는 리뷰 ${waiting.review.total}건${some(waiting.review)}(mandu_review_task).`);
   for (const i of waiting.review.items) lines.push(`- 업무 ${title(i.task)} | 단계 ${i.step === null ? '없음' : fence.wrap(i.step.label)} | 넘긴 사람 ${personText(fence, i.by)} | ${i.at}`);
   lines.push(`내 차례: 내가 승인할 수 있는 수정 요청 ${waiting.request.total}건${some(waiting.request)}(mandu_decide_request).`);
@@ -956,7 +960,7 @@ export function waitingView(fence: Fence, all: Waiting, cap: { turn: number; res
   lines.push(`기다리는 것: 승인을 기다리는 내 문서 변경 요청 ${documentAsked.total}건${some(documentAsked)}. 승인 전에는 적용되지 않습니다.`);
   for (const i of documentAsked.items) lines.push(`- 문서 변경 요청 id=${i.id} | ${document(i)}${i.stale ? ' | 요청한 뒤 문서가 바뀌어 승인될 수 없음. mandu_withdraw_document_request로 거두고 다시 읽은 뒤 요청하세요' : ''} | ${i.at}`);
   lines.push(`기다리는 것: 끝나지 않은 내 결정 요청 ${asked.total}건${some(asked)}(위의 추가 설명 요청 포함).`);
-  for (const i of openShown) lines.push(`- 결정 요청 id=${i.id} | 업무 ${title(i.task)} | 질문 ${fence.wrap(quote(i.question, SNIPPET_LIMIT))}${i.blocking ? ' | 작업 멈춤' : ''} | ${i.at}`);
+  for (const i of openShown) lines.push(`- 결정 요청 id=${i.id} | 업무 ${title(i.task)} | 질문 ${fence.wrap(quote(i.question, SNIPPET_LIMIT))}${i.blocking ? ' | 작업 멈춤' : ''}${dueText(i.dueAt)} | ${i.at}`);
   lines.push(`기다리는 것: 내가 올려 답을 기다리는 수정 요청 ${waiting.sent.total}건${some(waiting.sent)}.`);
   for (const i of waiting.sent.items) lines.push(`- 요청 id=${i.id} | 업무 ${title(i.task)} | ${i.at}`);
   lines.push(`기다리는 것: 내가 판단 단계로 넘겨 남의 판단을 기다리는 업무 ${waiting.submitted.total}건${some(waiting.submitted)}.`);

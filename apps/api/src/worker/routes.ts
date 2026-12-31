@@ -223,7 +223,7 @@ const waitingSchema = {
     asked: group({
       type: 'object',
       additionalProperties: false,
-      required: ['id', 'project', 'task', 'question', 'state', 'blocking', 'ask', 'at'],
+      required: ['id', 'project', 'task', 'question', 'state', 'blocking', 'dueAt', 'ask', 'at'],
       properties: {
         id: { type: 'string' },
         project: projectRef,
@@ -231,6 +231,7 @@ const waitingSchema = {
         question: { type: 'string' },
         state: { enum: ['open', 'clarify'] },
         blocking: { type: 'boolean' },
+        dueAt: nullable({ type: 'string' }),
         ask: nullable({ type: 'string' }),
         at: { type: 'string' },
       },
@@ -614,6 +615,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
               recommended: { type: 'integer', minimum: 1, maximum: 3 },
               recommendReason: { type: 'string', minLength: 1, maxLength: 1000 },
               blocking: { type: 'boolean' },
+              dueAt: { type: 'string', format: 'date-time', maxLength: 29 },
             },
           }),
           response: { 201: createdSchema('decisionId') },

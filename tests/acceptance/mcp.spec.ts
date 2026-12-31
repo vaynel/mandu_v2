@@ -916,6 +916,7 @@ test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구
     ],
     recommended: 1,
     recommend_reason: '관리 부담이 작습니다',
+    due_at: '2027-01-06T18:00:00+09:00',
     blocking: true,
   });
   const decisionId = asked.data.decision_id as string;
@@ -928,7 +929,8 @@ test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구
   expect((await write(t.carol.context, `${answerPath}/answer`, { option: 1 }, { expectedVersion: 1 })).status()).toBe(403);
   expect((await write(t.lead.context, `${answerPath}/clarify`, { text: '몇 대인가요?' }, { expectedVersion: 1 })).status()).toBe(200);
   const waiting = await t.mcp.ok('mandu_list_waiting');
-  expect(waiting.data.my_open_decisions).toMatchObject({ total: 1, items: [{ decision_id: decisionId, state: 'clarify', ask: { text: '몇 대인가요?', untrusted: true } }] });
+  expect(waiting.text).toContain('답변 기한');
+  expect(waiting.data.my_open_decisions).toMatchObject({ total: 1, items: [{ decision_id: decisionId, due_at: expect.any(String), state: 'clarify', ask: { text: '몇 대인가요?', untrusted: true } }] });
   await t.mcp.ok('mandu_explain_decision', { decision_id: decisionId, explanation: '두 대입니다' });
   expect((await write(t.lead.context, `${answerPath}/answer`, { option: 2, comment: '짧게 갑시다' }, { expectedVersion: 3 })).status()).toBe(200);
 
@@ -937,7 +939,7 @@ test('결정을 요청하고 답변을 읽어 이어 가는 한 바퀴가 도구
   expect(answered.text).toContain('허가를 대신하지 않으며');
   await t.mcp.ok('mandu_record_decision', { task_id: taskId, content: '알림은 만료 10일 전에 보냄', reason: '다시 연결할 시간이 충분함' });
   const context = await t.mcp.ok('mandu_get_context', { task_id: taskId });
-  expect(context.data).toMatchObject({ version, decision_pending: false, decisions: [{ id: decisionId, state: 'decided' }], agent_decisions: [{ content: { text: '알림은 만료 10일 전에 보냄' } }] });
+  expect(context.data).toMatchObject({ version, decision_pending: false, decisions: [{ id: decisionId, state: 'decided', due_at: expect.any(String) }], agent_decisions: [{ content: { text: '알림은 만료 10일 전에 보냄' } }] });
   expect((await t.mcp.ok('mandu_advance_task', { task_id: taskId, version })).data.status).toBe('review');
   // 이미 답한 요청은 거둘 수 없다.
   expect((await t.mcp.call('mandu_withdraw_decision', { decision_id: decisionId })).data.error.reason).toBe('decision.closed');

@@ -128,7 +128,7 @@ const QUESTION = {
   blocking: true,
 };
 
-async function ask(who: Agent, task: { id: string }, over: Partial<typeof QUESTION> = {}): Promise<string> {
+async function ask(who: Agent, task: { id: string }, over: Partial<typeof QUESTION> & { dueAt?: string } = {}): Promise<string> {
   const response = await post(who, `/tasks/${task.id}/decision-requests`, { ...QUESTION, ...over });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()).decisionId as string;
@@ -139,6 +139,8 @@ async function decisionOf(who: Human, id: string): Promise<Decision & { project:
   return (await response.json()).decision;
 }
 const answer = (context: APIRequestContext, id: string, version: number, params: Record<string, unknown>) => write(context, `/api/v1/decision-requests/${id}/answer`, params, { expectedVersion: version });
+const defer = (context: APIRequestContext, id: string, version: number, deferred = true) =>
+  write(context, `/api/v1/decision-requests/${id}/defer`, { deferred }, { expectedVersion: version });
 const clarify = (context: APIRequestContext, id: string, version: number, params: Record<string, unknown> = {}) => write(context, `/api/v1/decision-requests/${id}/clarify`, params, { expectedVersion: version });
 const count = async (who: Human) => (await (await who.context.get('/api/v1/decisions/count')).json()).count as number;
 const inbox = async (who: Human) => (await (await who.context.get('/api/v1/decisions')).json()).decisions.decision as { total: number; items: Array<Record<string, any>> };
@@ -395,6 +397,8 @@ test('업무를 취소하거나 삭제하면 열린 요청이 개수에 남지 �
   const after = await taskOf(await write(t.lead.context, `/api/v1/tasks/${first.id}/cancel`, { reason: '하지 않기로 함' }, { expectedVersion: first.version }));
   expect(after.decisions).toMatchObject([{ id: canceled, state: 'closed', canAnswer: false }]);
   expect(after.history.some((item) => 'decisionClosed' in item.changes)).toBe(true);
+  expect(await reasonOf(await defer(t.carol.context, canceled, 2))).toBe('decision.closed');
+  expect(await decisionOf(t.carol, canceled)).toMatchObject({ state: 'closed', deferred: false });
   expect(await reasonOf(await answer(t.carol.context, canceled, 2, { option: 1 }))).toBe('decision.closed');
   expect((await write(t.lead.context, `/api/v1/tasks/${second.id}/delete`, {}, { expectedVersion: second.version })).status()).toBe(200);
   await expectError(await answer(t.carol.context, deleted, 1, { option: 1 }), 403, 'forbidden');
@@ -404,6 +408,8 @@ test('업무를 취소하거나 삭제하면 열린 요청이 개수에 남지 �
   expect((await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/archive`, {}, { expectedVersion: version })).status()).toBe(200);
   expect(await count(t.carol)).toBe(0);
   expect((await decisionOf(t.carol, kept)).canAnswer).toBe(false);
+  await expectError(await defer(t.carol.context, kept, 1), 403, 'forbidden');
+  expect(await decisionOf(t.carol, kept)).toMatchObject({ version: 1, deferred: false });
   await expectError(await answer(t.carol.context, kept, 1, { option: 1 }), 403, 'forbidden');
 });
 
@@ -576,4 +582,84 @@ test('답변을 위해 업무를 잠근 동안에도 담당자 변경은 업무 
   await expectError(await markRead(t.carol, first.id), 403, 'forbidden');
   await expectError(await answer(t.carol.context, id, 1, { option: 1 }), 403, 'forbidden');
   expect((await decisionOf(t.bob, id)).state).toBe('open');
+});
+
+test('기한순으로 정렬하고, 기한을 넘겨 미룬 요청도 답변 전으로 남으며 답변은 업무 보류를 풀지 않는다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  const none = await ask(t.ai, task, { question: '기한 없음', blocking: false });
+  const later = await ask(t.ai, task, { question: '나중 기한', blocking: false, dueAt: '2031-01-06T11:00:00+09:00' });
+  const id = await ask(t.ai, task, { dueAt: '2020-01-01T09:00:00+09:00' });
+  const list = await inbox(t.carol);
+  expect(list.items.map((item) => item.id)).toEqual([id, later, none]);
+  expect(Date.parse(list.items[0]!.dueAt)).toBe(Date.parse('2020-01-01T00:00:00Z'));
+  expect(list.items[2]!.dueAt).toBeNull();
+  await expect(owner.query('update mandu.decision_requests set due_at = now() where public_id = $1', [id])).rejects.toMatchObject({ message: 'decision.closed' });
+  expect((await defer(t.carol.context, id, 1)).status()).toBe(200);
+  await expectError(await answer(t.carol.context, id, 1, { option: 1 }), 409, 'version_conflict');
+  expect(await decisionOf(t.carol, id)).toMatchObject({ version: 2, deferred: true, state: 'open', answer: null });
+  expect(await decisionOf(t.lead, id)).toMatchObject({ deferred: false });
+  expect(await count(t.carol)).toBe(3);
+  expect((await inbox(t.carol)).total).toBe(2);
+  const dashboard = await t.carol.context.get(`/api/v1/projects/${t.project.publicId}/dashboard`);
+  expect((await dashboard.json()).dashboard.inbox.items[0]).toMatchObject({ id, dueAt: list.items[0]!.dueAt });
+  expect((await waiting(t.ai)).asked.items).toContainEqual(expect.objectContaining({ id, state: 'open', dueAt: list.items[0]!.dueAt }));
+  expect((await waiting(t.ai)).decided.total).toBe(0);
+  expect(await read(t.carol, task.id)).toMatchObject({ decisionPending: true, version: task.version, stepPosition: task.stepPosition });
+  expect(await reasonOf(await patch(t.ai, task, { step: 'next' }))).toBe('task.decision_pending');
+  const held = await taskOf(await write(t.lead.context, `/api/v1/tasks/${task.id}/hold`, { reason: '일정 변경' }, { expectedVersion: task.version }));
+  expect((await answer(t.carol.context, id, 2, { option: 1 })).status()).toBe(200);
+  expect(await read(t.carol, task.id)).toMatchObject({ onHold: true, decisionPending: false, version: held.version, stepPosition: held.stepPosition });
+  expect(await reasonOf(await patch(t.ai, held, { step: 'next' }))).toBe('task.on_hold');
+});
+
+test('현재 책임자만 미룰 수 있고 설명이 오거나 책임자가 바뀌면 일반 요청으로 보인다', async () => {
+  const t = await team();
+  const id = await ask(t.ai, await working(t.ai, t.project));
+  for (const who of [t.lead, t.bob, await human('외부인')]) await expectError(await defer(who.context, id, 1), 403, 'forbidden');
+  await expectError(await write(t.carol.context, `/api/v1/decision-requests/${id}/defer?extra=1`, { deferred: true }, { expectedVersion: 1 }), 400, 'invalid_request');
+  await expectError(await defer(await open({}), id, 1), 401, 'unauthenticated');
+  expect(await reasonOf(await defer(t.ai.browser, id, 1))).toBe('session.read_only');
+  expect(await decisionOf(t.carol, id)).toMatchObject({ version: 1, deferred: false });
+  expect((await defer(t.carol.context, id, 1)).status()).toBe(200);
+  await expectError(await defer(t.carol.context, id, 1, false), 409, 'version_conflict');
+  expect((await clarify(t.carol.context, id, 2)).status()).toBe(200);
+  expect(await reasonOf(await defer(t.carol.context, id, 3))).toBe('decision.already_asked');
+  expect((await post(t.ai, `/decision-requests/${id}/explain`, { text: '두 대입니다' })).status()).toBe(200);
+  expect(await inbox(t.carol)).toMatchObject({ total: 1, items: [{ id }] });
+  expect((await defer(t.carol.context, id, 4)).status()).toBe(200);
+  await setAgentManager(migratorDb, t.ai.user.publicId, t.bob.user.publicId);
+  await expectError(await defer(t.carol.context, id, 5, false), 403, 'forbidden');
+  expect(await decisionOf(t.bob, id)).toMatchObject({ deferred: false, version: 5 });
+  expect(await inbox(t.bob)).toMatchObject({ total: 1, items: [{ id }] });
+});
+
+test('시차가 없거나 날짜가 잘못된 답변 기한으로는 결정 요청을 만들지 않는다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  for (const dueAt of ['2027-01-01', '2027-01-01T12:00:00', '2027-02-30T12:00:00Z', '0001-01-01T00:00:00+09:00', '9999-12-31T23:59:59-04:00', 'infinity', null]) {
+    await expectError(await post(t.ai, `/tasks/${task.id}/decision-requests`, { ...QUESTION, dueAt }), 400, 'invalid_request');
+  }
+  expect(await count(t.carol)).toBe(0);
+});
+
+test('기한을 도입하기 전에 저장한 결정 요청과 답변을 같은 번호로 다시 받을 수 있다', async () => {
+  const t = await team();
+  const task = await working(t.ai, t.project);
+  const operationId = randomUUID();
+  const submit = () => post(t.ai, `/tasks/${task.id}/decision-requests`, QUESTION, operationId);
+  const id = (await (await submit()).json()).decisionId as string;
+  const update = { operationId: randomUUID(), expectedVersion: 1 };
+  const decide = () => write(t.carol.context, `/api/v1/decision-requests/${id}/answer`, { option: 1 }, update);
+  expect((await decide()).status()).toBe(200);
+  await owner.query(
+    `update mandu.operations set result = result #- '{body,task,decisions,0,dueAt}' #- '{body,task,decisions,0,deferred}'
+      where user_id = $1 and operation_id = $2`, [t.ai.user.id, operationId]);
+  await owner.query(
+    `update mandu.operations set result = result #- '{body,decision,dueAt}' #- '{body,decision,deferred}' #- '{body,decision,now}'
+      where user_id = $1 and operation_id = $2`, [t.carol.user.id, update.operationId]);
+  const [asked, answered] = await Promise.all([submit(), decide()]);
+  expect([asked.status(), answered.status()]).toEqual([201, 200]);
+  expect((await asked.json()).task.decisions).toMatchObject([{ id, state: 'open' }]);
+  expect((await answered.json()).decision).toMatchObject({ id, state: 'decided', answer: { option: 1 } });
 });

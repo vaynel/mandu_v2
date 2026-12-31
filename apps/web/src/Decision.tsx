@@ -1,12 +1,14 @@
 import { ChevronLeft } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useServerClock } from './lib/revisit.js';
+import { DecisionDue } from './DecisionDue.js';
 import { DECISION_MAX, lengthOf, TITLE_MAX } from './documents/DocumentForm.js';
 import { documentHref } from './documents/kinds.js';
 import { LoadState, useToast } from './feedback.js';
 import { api, type DecisionPage } from './lib/api.js';
 import { decisionsChanged, useNoticeRefresh } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
-import { useLoad } from './lib/load.js';
+import { useKeptLoad } from './lib/load.js';
 import { shapeOf, usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
 import { stripHidden } from './lib/visible.js';
@@ -38,12 +40,8 @@ const SHORT_NAME = 8;
 /** 결정 화면: AI 팀원의 결정 요청 하나를 읽고 답한다. 책임지는 사람이 아닌 구성원에게는 읽는 화면이다. */
 export function Decision({ id }: { id: string }) {
   const { t } = useI18n();
-  const { result, reload } = useLoad(() => api.decision(id), id);
+  const { result, data: shown, reload, keep } = useKeptLoad(() => api.decision(id), id);
   useNoticeRefresh(reload);
-  // 마지막으로 읽은 요청. 다시 읽지 못해도 이미 보이던 화면과 적던 글을 치우지 않는다. 보내기의 실패는 알림이 알린다.
-  const last = useRef<DecisionPage | null>(null);
-  if (result.state === 'ready') last.current = result.data;
-  const shown = last.current?.id === id ? last.current : null;
   const back = (
     <div className="-ml-2 sm:ml-0">
       <Button variant="quiet" size="sm" href="/decisions" onClick={onLinkClick}>
@@ -56,14 +54,7 @@ export function Decision({ id }: { id: string }) {
     <Page form>
       {back}
       {shown !== null ? (
-        <Request
-          key={id}
-          decision={shown}
-          reload={reload}
-          onSaved={(saved) => {
-            last.current = saved;
-          }}
-        />
+        <Request key={id} decision={shown} reload={reload} onSaved={keep} />
       ) : result.state === 'ready' ? null : (
         <LoadState result={result} retry={() => void reload()} />
       )}
@@ -75,6 +66,7 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   const { t, dateTime, errorText } = useI18n();
   const personName = usePersonName();
   const toast = useToast();
+  const now = useServerClock(decision.now ?? null);
   const narrow = useNarrow();
   const ids = { background: useId(), notes: useId(), options: useId(), answer: useId(), comment: useId(), recordTitle: useId(), recordBody: useId() };
   // 권장안도 미리 고르지 않는다. 사람이 읽고 직접 고른다.
@@ -111,9 +103,15 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
   async function send(run: () => Promise<DecisionPage>, done: string) {
     setBusy(true);
     try {
-      onSaved(await run());
-      setComment('');
-      setRecording(false);
+      const saved = await run();
+      onSaved(saved);
+      if (saved.state === 'open') {
+        // 미루기는 입력한 답변을 제출하지 않는다. 같은 화면에 머무르는 동안은 초안을 보존한다.
+        setSeen(saved.version);
+      } else {
+        setComment('');
+        setRecording(false);
+      }
       toast(done);
     } catch (error) {
       toast(errorText(error));
@@ -154,9 +152,17 @@ function Request({ decision, reload, onSaved }: { decision: DecisionPage; reload
             {decision.task.title}
           </TextLink>
         </Text>
-        <PageHead title={decision.question} />
+        <PageHead
+          title={decision.question}
+          actions={decision.canAnswer && decision.state === 'open' ? (
+            <Button size="sm" disabled={busy} onClick={() => void send(() => api.deferDecision(decision, !decision.deferred), t(decision.deferred ? 'decision.restored' : 'decision.deferred'))}>
+              {t(decision.deferred ? 'decision.restore' : 'decision.defer')}
+            </Button>
+          ) : null}
+        />
         <PageFacts>
           {waiting ? <Tag tone={decision.blocking ? 'turn' : 'neutral'}>{t(decision.blocking ? 'decision.blocking' : 'decision.notBlocking')}</Tag> : <Tag tone={decisionTone(decision)}>{t(stateKey(decision))}</Tag>}
+          {waiting ? <DecisionDue dueAt={decision.dueAt} now={now} /> : null}
           <span>{t('decision.by', { name: decision.requestedBy === null ? '' : personName(decision.requestedBy.displayName, decision.requestedBy.kind), at: dateTime(decision.createdAt) })}</span>
         </PageFacts>
       </div>

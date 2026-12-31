@@ -21,13 +21,19 @@ export function Spotlight({ id, title, children }: { id: string; title: string; 
 }
 
 /** 상자 안의 한 줄: 종류와 제목. 제목은 한 줄에서 줄이고 전체는 title로 준다. */
-export function SpotlightRow({ kind, title, href, onNavigate }: { kind: string; title: string; href: string; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
+export function SpotlightRow({ kind, title, note, warning, href, onNavigate }: { kind: string; title: string; note?: string | undefined; warning?: string | undefined; href: string; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
   return (
     <li>
       <a className={rowClass} href={href} onClick={onNavigate}>
         <span className="w-12 flex-none text-sm font-semibold text-turn-inverse">{kind}</span>
-        <span className="min-w-0 flex-1 truncate font-medium underline-offset-2 group-hover:underline" title={title}>
-          {title}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium underline-offset-2 group-hover:underline" title={title}>{title}</span>
+          {note ? (
+            <span className="flex flex-wrap gap-x-2 text-xs">
+              {warning ? <strong className="font-semibold text-turn-inverse">{warning}</strong> : null}
+              {note}
+            </span>
+          ) : null}
         </span>
         <ChevronRight className="size-4 flex-none opacity-60" aria-hidden="true" />
       </a>

@@ -14,7 +14,7 @@ const recent = { type: 'array', maxItems: 3, items: strict({ id: text, title: te
 
 const dashboardSchema = strict({
   // 내가 처리할 것. id는 눌러서 갈 곳(결정 요청, 문서 변경 요청, 업무)의 식별자다.
-  inbox: strict({ total: count, items: { type: 'array', maxItems: 3, items: strict({ kind: { enum: ['decision', 'document', 'review', 'request'] }, id: text, title: text }) } }),
+  inbox: strict({ total: count, items: { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, required: ['kind', 'id', 'title'], properties: { kind: { enum: ['decision', 'document', 'review', 'request'] }, id: text, title: text, dueAt: text } } } }),
   // 상위 업무만 센다. 취소한 것은 없다.
   tasks: strict({ todo: count, active: count, review: count, done: count }),
   recentDone: recent,
