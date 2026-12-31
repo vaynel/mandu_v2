@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { agentTokenHash, newAgentToken, type Pool } from '@mandu/db';
+import { apiServerEnv } from './env.js';
 
 /* 시험 자료를 넣는 도우미. 테이블을 소유한 마이그레이션 계정의 연결(owner)로만 쓴다. */
 
@@ -140,3 +141,10 @@ export async function addAgentToken(owner: Pool, userId: string, device = 'dev-h
 
 /** 워커 주소에 토큰을 실어 보낼 때의 헤더. */
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+/** 시험 전용 계정 한 세션에만 삭제를 위한 본인 확인을 넣는다. 실제 재로그인은 별도로 시험한다. */
+export async function confirmDeletion(owner: Pool, user: SeededUser, project: SeededProject, ageSeconds = 0) {
+  const hash = createHmac('sha256', apiServerEnv.MANDU_SESSION_SECRET!).update(user.sessionToken, 'utf8').digest();
+  await owner.query(`update mandu.sessions set deletion_project=$2, reauthenticated_at=clock_timestamp()-make_interval(secs=>$3)
+    where token_hash=$1`, [hash, project.publicId, ageSeconds]);
+}

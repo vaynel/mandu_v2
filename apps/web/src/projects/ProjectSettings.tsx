@@ -15,6 +15,7 @@ import { PageHead } from '../ui/PageHead.js';
 import { Panel } from '../ui/Panel.js';
 import { Segmented } from '../ui/Segmented.js';
 import { Tag } from '../ui/Tag.js';
+import { ProjectDeletion } from './ProjectDeletion.js';
 import { Members } from './Project.js';
 
 /** 프로젝트 설정. 탭 하나에 주제 하나만 둔다. */
@@ -36,7 +37,10 @@ export function ProjectSettings({ me, project, tab, onChanged }: { me: Me; proje
         />
       </div>
       {tab === 'general' ? (
-        <General project={project} onChanged={onChanged} />
+        <>
+          <General project={project} onChanged={onChanged} />
+          {me.kind === 'human' && project.role === 'owner' ? <ProjectDeletion key={project.id} projectId={project.id} /> : null}
+        </>
       ) : tab === 'members' ? (
         <Members me={me} project={project} onChanged={onChanged} />
       ) : (
