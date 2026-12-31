@@ -36,6 +36,30 @@ export interface ProjectSummary {
   version: number;
 }
 
+export interface DeletionImpact {
+  name: string;
+  version: number;
+  state: ProjectSummary['state'];
+  reauthUntil: string | null;
+  members: number;
+  tasks: number;
+  documents: number;
+  active: number;
+  review: number;
+  unconfirmedRuns: number;
+  ongoing: Array<{ id: string; title: string; status: 'active' | 'review' }>;
+  repository: { connected: boolean; name: string | null };
+}
+
+export interface PendingDeletion {
+  id: string;
+  name: string;
+  version: number;
+  priorState: ProjectSummary['state'];
+  requestedAt: string;
+  undoUntil: string;
+}
+
 export interface Member {
   id: string;
   displayName: string;
@@ -570,6 +594,7 @@ export class ApiError extends Error {
   }
 }
 
+export const ACCESS_DENIED = 'mandu:access-denied';
 export const SESSION_ENDED = 'mandu:session-ended';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -579,6 +604,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'network', 'Network error');
   }
+  if (response.status === 403 && path !== '/api/v1/projects') window.dispatchEvent(new Event(ACCESS_DENIED));
   if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED));
   const text = await response.text();
   let body: unknown;
@@ -595,11 +621,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** 상태를 바꾸는 요청. 새로 만드는 요청의 예상 버전은 0이다. */
-function write<T>(path: string, params: object = {}, expectedVersion = 0, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+function write<T>(path: string, params: object = {}, expectedVersion = 0, method: 'POST' | 'PATCH' = 'POST', operationId: string = crypto.randomUUID()): Promise<T> {
   return request<T>(path, {
     method,
     headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({ update: { operationId: crypto.randomUUID(), expectedVersion }, params }),
+    body: JSON.stringify({ update: { operationId, expectedVersion }, params }),
   });
 }
 
@@ -676,6 +702,13 @@ export const api = {
   removeMember: (projectId: string, accountId: string, version: number) =>
     write<object>(`${project(projectId)}/members/${encodeURIComponent(accountId)}/remove`, {}, version),
   leave: (projectId: string, version: number) => write<object>(`${project(projectId)}/leave`, {}, version),
+  deletionImpact: (id: string, offset: number) =>
+    request<{ impact: DeletionImpact }>(`${project(id)}/deletion?offset=${offset}`).then((body) => body.impact),
+  requestDeletion: (id: string, version: number, name: string, operationId: string) =>
+    write(`${project(id)}/deletion`, { name }, version, 'POST', operationId),
+  pendingDeletions: () => request<{ projects: PendingDeletion[] }>('/api/v1/me/project-deletions').then((body) => body.projects),
+  undoDeletion: (item: PendingDeletion, operationId: string) =>
+    write(`${project(item.id)}/deletion/undo`, {}, item.version, 'POST', operationId),
   archive: (projectId: string, version: number) => write<object>(`${project(projectId)}/archive`, {}, version),
   restore: (projectId: string, version: number) => write<object>(`${project(projectId)}/restore`, {}, version),
 

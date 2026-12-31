@@ -22,6 +22,7 @@ import { registerDecisionRequestRoutes } from './decisions/requests.js';
 import { registerDecisionRoutes } from './decisions/routes.js';
 import { registerDocumentRoutes } from './documents/routes.js';
 import { registerDashboardRoutes } from './projects/dashboard.js';
+import { registerDeletionRoutes } from './projects/deletion.js';
 import { registerInvitationRoutes } from './projects/invitations.js';
 import { registerProjectRoutes } from './projects/routes.js';
 import type { FileStore } from './tasks/files.js';
@@ -244,6 +245,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ status: 'ok' }));
   registerAuthRoutes(app, deps);
   registerProjectRoutes(app, deps);
+  registerDeletionRoutes(app, deps);
   registerGithubRoutes(app, deps);
   if (deps.github) app.addHook('onClose', deps.github.start(deps.pool));
   registerInvitationRoutes(app, deps);

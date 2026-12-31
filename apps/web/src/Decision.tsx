@@ -1,17 +1,18 @@
 import { ChevronLeft } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { DECISION_MAX, lengthOf, TITLE_MAX } from './documents/DocumentForm.js';
 import { documentHref } from './documents/kinds.js';
 import { LoadState, useToast } from './feedback.js';
 import { api, type DecisionPage } from './lib/api.js';
 import { decisionsChanged, useNoticeRefresh } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
-import { useLoad } from './lib/load.js';
+import { useKeptLoad } from './lib/load.js';
 import { shapeOf, usePersonName } from './lib/people.js';
 import { onLinkClick } from './lib/router.js';
 import { stripHidden } from './lib/visible.js';
 import { decisionTone, stateKey } from './tasks/Decisions.js';
 import { Prose } from './tasks/Prose.js';
+import { useMissingProject } from './projects/ProjectLayout.js';
 import { ActionBar } from './ui/ActionBar.js';
 import { Button } from './ui/Button.js';
 import { Entries, Entry, Remark } from './ui/Changes.js';
@@ -38,12 +39,8 @@ const SHORT_NAME = 8;
 /** 결정 화면: AI 팀원의 결정 요청 하나를 읽고 답한다. 책임지는 사람이 아닌 구성원에게는 읽는 화면이다. */
 export function Decision({ id }: { id: string }) {
   const { t } = useI18n();
-  const { result, reload } = useLoad(() => api.decision(id), id);
+  const { data: shown, result, reload, keep } = useKeptLoad(() => api.decision(id), id);
   useNoticeRefresh(reload);
-  // 마지막으로 읽은 요청. 다시 읽지 못해도 이미 보이던 화면과 적던 글을 치우지 않는다. 보내기의 실패는 알림이 알린다.
-  const last = useRef<DecisionPage | null>(null);
-  if (result.state === 'ready') last.current = result.data;
-  const shown = last.current?.id === id ? last.current : null;
   const back = (
     <div className="-ml-2 sm:ml-0">
       <Button variant="quiet" size="sm" href="/decisions" onClick={onLinkClick}>
@@ -52,6 +49,7 @@ export function Decision({ id }: { id: string }) {
       </Button>
     </div>
   );
+  if (useMissingProject(shown?.project?.id)) return <Page form><Note tone="stop">{t('error.forbidden')}</Note></Page>;
   return (
     <Page form>
       {back}
@@ -60,9 +58,7 @@ export function Decision({ id }: { id: string }) {
           key={id}
           decision={shown}
           reload={reload}
-          onSaved={(saved) => {
-            last.current = saved;
-          }}
+          onSaved={keep}
         />
       ) : result.state === 'ready' ? null : (
         <LoadState result={result} retry={() => void reload()} />

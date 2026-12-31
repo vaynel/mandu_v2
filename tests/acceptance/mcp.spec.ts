@@ -11,7 +11,7 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { type APIRequestContext, type APIResponse, expect, request, test } from '@playwright/test';
 import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb } from './env.js';
-import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
+import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, confirmDeletion, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { write } from './http.js';
 import { notices } from './notifications.js';
 import { handoffNames } from './handoff-names.js';
@@ -1073,6 +1073,26 @@ test('같은 이름 표를 Git과 진행 상황 도구, DB에서 검사하고 �
     expect(read.data.progress[field]).toEqual({ untrusted: true, text: value });
     expect(read.text).toContain(value);
     expect(outside).not.toContain(value);
+  }
+});
+
+test('삭제를 요청하면 이미 연결한 업무 도구에서도 프로젝트가 사라지고 조회와 변경이 거절된다', async () => {
+  const t = await team();
+  const task = await createByHuman(t.lead, t.project, { title: '이전 업무', ownerId: t.ai.publicId });
+  await t.mcp.ok('mandu_get_context', { task_id: task.id });
+  await confirmDeletion(owner, t.lead.user, t.project);
+  const response = await write(t.lead.context, '/api/v1/projects/' + t.project.publicId + '/deletion', { name: t.project.name }, { expectedVersion: 1 });
+  expect(response.status()).toBe(200);
+  expect((await t.mcp.ok('mandu_list_projects')).data.projects).toEqual([]);
+  for (const [name, args] of [
+    ['mandu_get_context', { task_id: task.id }],
+    ['mandu_list_tasks', { project_id: t.project.publicId, scope: 'all' }],
+    ['mandu_start_task', { task_id: task.id, version: task.version }],
+    ['mandu_create_task', { project_id: t.project.publicId, title: '새 업무' }],
+  ] as const) {
+    const result = await t.mcp.call(name, args);
+    expect(result.data.error, name).toMatchObject({ code: 'forbidden', retry: 'no' });
+    expect(result.raw).not.toContain(task.title);
   }
 });
 

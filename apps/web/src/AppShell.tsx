@@ -1,16 +1,18 @@
 import { BookOpen, Inbox, LayoutDashboard, List, Search, Settings as SettingsIcon, SquareKanban, UsersRound } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { api, type Me } from './lib/api.js';
-import { useDecisionCount } from './lib/decisions.js';
+import { type ReactNode, useEffect, useState } from 'react';
+import { ACCESS_DENIED, api, type Me } from './lib/api.js';
+import { decisionsChanged, useDecisionCount } from './lib/decisions.js';
 import { useI18n } from './lib/i18n.js';
 import { useLoad } from './lib/load.js';
 import type { MessageKey } from './lib/messages.js';
+import { useRevisit } from './lib/revisit.js';
 import { shapeOf } from './lib/people.js';
 import { type NavItem, onLinkClick, usePath } from './lib/router.js';
 import { AppFrame, FrameLink, FrameSearch } from './ui/AppFrame.js';
 import { Avatar } from './ui/Avatar.js';
 import { Brand } from './ui/Brand.js';
 import { NavTree } from './ui/NavTree.js';
+import { KnownProjects } from './projects/ProjectLayout.js';
 import { Notifications } from './Notifications.js';
 
 const ITEMS: Array<{ id: NavItem; label: MessageKey; icon: typeof List; path: string }> = [
@@ -44,8 +46,27 @@ export function AppShell({
 }) {
   const { t } = useI18n();
   // 새로 만들거나 초대받은 프로젝트로 들어오면 목록을 다시 읽는다.
-  const { result } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
+  const { result, reload } = useLoad(() => api.projects(), `projects:${projectId ?? ''}:${reloadKey}`);
   const projects = result.state === 'ready' ? result.data : [];
+  // 쓰기가 거절돼도 읽기 권한은 남아 있을 수 있다. 프로젝트 목록에서 빠진 경우에만 열린 내용을 치운다.
+  useRevisit(() => void reload(), 30_000);
+  useEffect(() => {
+    const check = () => void reload();
+    window.addEventListener(ACCESS_DENIED, check);
+    return () => window.removeEventListener(ACCESS_DENIED, check);
+  }, [reload]);
+  // 조회가 실패해도 마지막으로 확인한 접근 차단을 풀지 않는다.
+  const [known, setKnown] = useState<ReadonlySet<string> | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (result.state !== 'ready') return;
+    const ids = new Set(result.data.map((item) => item.id));
+    if (known && [...known].some((id) => !ids.has(id))) {
+      setRevision((n) => n + 1);
+      decisionsChanged();
+    }
+    if (!known || known.size !== ids.size || [...ids].some((id) => !known.has(id))) setKnown(ids);
+  }, [known, result]);
   // 내가 처리할 결정 요청, 리뷰와 수정 요청의 수. 화면을 옮길 때와 결정을 처리한 뒤에 다시 읽는다.
   const waiting = useDecisionCount(usePath());
 
@@ -58,7 +79,7 @@ export function AppShell({
       mine={
         <>
           <FrameLink href="/decisions" onClick={onLinkClick} current={top === 'decisions'} label={t('nav.decisions')} count={waiting} countLabel={t('nav.decisions.count', { count: waiting })} icon={<Inbox className="size-4 flex-none" aria-hidden="true" />} />
-          {me.kind === 'human' ? <Notifications key={me.id} /> : null}
+          {me.kind === 'human' ? <Notifications key={`${me.id}:${revision}`} /> : null}
           <FrameLink href="/settings" onClick={onLinkClick} current={top === 'settings'} label={me.displayName} title={t('account.settings')} trailing={<Avatar name={me.displayName} kind={shapeOf(me.kind)} size="md" me />} />
         </>
       }
@@ -84,7 +105,7 @@ export function AppShell({
         />
       }
     >
-      {children}
+      <KnownProjects.Provider value={known}>{children}</KnownProjects.Provider>
     </AppFrame>
   );
 }
