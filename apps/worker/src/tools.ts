@@ -281,10 +281,10 @@ export function createServer(client: ManduClient): McpServer {
     {
       title: '업무 목록',
       description:
-        '한 프로젝트의 업무를 쪽으로 나눠 돌려줍니다(제목, 상태, 지금 단계, 책임자, 마감, 버전). 기본은 내가 맡은 업무만이며, 나에게 할당됐지만 아직 시작하지 않은 업무도 할 일(todo)로 나옵니다. 전체는 scope=all. 더 있으면 has_more와 next_offset을 줍니다. 업무 하나의 내용은 mandu_get_context로 읽습니다.',
+        '한 프로젝트의 업무를 쪽으로 나눠 돌려줍니다(제목, 상태, 지금 단계, 책임자, 마감, 버전). 기본은 내가 맡은 업무와 리뷰할 업무이며, 나에게 할당됐지만 아직 시작하지 않은 업무도 할 일(todo)로 나옵니다. 전체는 scope=all. 더 있으면 has_more와 next_offset을 줍니다. 업무 하나의 내용은 mandu_get_context로 읽습니다.',
       inputSchema: z.strictObject({
         project_id: id('프로젝트 id(mandu_list_projects의 id)'),
-        scope: z.enum(['mine', 'all']).default('mine').describe('mine은 내가 책임자인 업무만, all은 프로젝트 전체'),
+        scope: z.enum(['mine', 'all']).default('mine').describe('mine은 내가 책임자이거나 리뷰할 업무, all은 프로젝트 전체'),
         status: z.enum(['todo', 'active', 'review', 'done', 'canceled']).optional().describe('이 상태의 업무만'),
         query: z.string().trim().min(1).max(200).optional().describe('제목에 이 글이 든 업무만'),
         limit: z.number().int().min(1).max(50).default(30).describe('한 번에 받을 건수(1에서 50)'),
@@ -589,14 +589,17 @@ export function createServer(client: ManduClient): McpServer {
       title: '다음 단계로 넘기기',
       description:
         '진행 중인 내 업무를 다음 단계로 넘깁니다. 다음이 판단 단계(리뷰)면 리뷰 요청이 되고, 작업 결과가 비어 있으면 거절됩니다. 넘긴 뒤에는 다른 구성원의 판단을 기다립니다. 판단 단계에 있는 업무는 이 도구로 넘기지 않습니다. 남의 업무의 리뷰는 mandu_review_task.',
-      inputSchema: z.strictObject({ task_id: id('업무 id'), version }),
+      inputSchema: z.strictObject({
+        task_id: id('업무 id'), version,
+        reviewer_id: id('내가 책임자인 업무를 리뷰로 넘길 때만 지정할 구성원의 계정 id(mandu_list_members). 본인과 이 업무를 만들거나 작업한 AI는 제외합니다. 리뷰 필수 업무의 코드 리뷰는 사람만 가능합니다. 생략하면 기존 방식으로 요청합니다').optional(),
+      }),
       annotations: add,
     },
     guard('write', async (args, signal) => {
       if (atGate(await stepBefore(args.task_id, args.version, signal))) {
         throw new LocalError('이 업무는 판단 단계에 있습니다. 판단 단계는 이 도구로 넘기지 않습니다. 남의 업무의 리뷰를 판단하려면 mandu_review_task를 쓰고, 자기 업무면 다른 구성원의 판단을 기다리세요.');
       }
-      return result(writtenView('다음 단계로 넘겼습니다.', await patch(args.task_id, args.version, { step: 'next' }, signal)));
+      return result(writtenView('다음 단계로 넘겼습니다.', await patch(args.task_id, args.version, { step: 'next', ...(args.reviewer_id && { reviewerId: args.reviewer_id }) }, signal)));
     }),
   );
 

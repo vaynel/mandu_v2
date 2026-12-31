@@ -514,7 +514,7 @@ export async function registerWorkerRoutes(app: FastifyInstance, deps: TaskRoute
                 type: 'object',
                 additionalProperties: false,
                 minProperties: 1,
-                properties: { ...editable, inspection: inspectionInput, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] } },
+                properties: { ...editable, inspection: inspectionInput, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, reviewerId: { type: 'string', pattern: UUID } },
               },
             },
           },

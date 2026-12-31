@@ -511,3 +511,118 @@ test('단계와 책임자를 함께 바꾸면 열린 수정 요청은 새 책임
   await expectError(await markRead(next, incoming[0]!.id), 403, 'forbidden');
   expect((await owner.query('select read_at from mandu.notifications where public_id = $1', [incoming[0]!.id])).rows).toEqual([{ read_at: null }]);
 });
+
+async function readyForReview(t: Team) {
+  const task = await createTask(t.carol, t.project, {
+    title: '주문 내역의 날짜 표시', result: '주문 목록과 상세에서 같은 주문의 날짜가 일치하는 것을 확인했습니다.', ownerId: t.carol.user.publicId,
+    goal: '주문한 날짜를 휴대전화에서도 한눈에 확인할 수 있게 합니다.',
+    criteria: '주문 목록과 상세 화면에 같은 날짜가 표시됩니다.',
+  });
+  const started = await changed(await patch(t.carol, task, { status: 'active' }));
+  return changed(await patch(t.carol, started, { step: 'next' }));
+}
+
+test('지정한 구성원만 리뷰를 처리하고, 떠나면 책임자에게 알리고 다른 구성원에게 다시 요청한다', async () => {
+  const t = await team();
+  const work = await readyForReview(t);
+  const review = await changed(await patch(t.carol, work, { step: 'next', reviewerId: t.dave.user.publicId }));
+  expect(review).toMatchObject({ reviewer: { id: t.dave.user.publicId }, canAdvance: false });
+  expect(await notices(t.dave)).toMatchObject([{ kind: 'review', taskId: work.id }]);
+  expect(await notices(t.bob)).toEqual([]);
+  expect([await count(t.dave), await count(t.lead), await count(t.bob)]).toEqual([1, 0, 0]);
+  for (const step of ['next', 'back']) {
+    await expectError(await patch(t.lead, review, { step }), 400, 'invalid_request');
+  }
+  expect((await detail(t.lead, review.id)).version).toBe(review.version);
+  await removeMember(owner, t.project.id, t.dave.user.id);
+  const released = await detail(t.carol, work.id);
+  expect(released).toMatchObject({ version: review.version + 1, reviewer: null });
+  expect(await notices(t.carol)).toMatchObject([{ kind: 'reviewerLeft', taskId: work.id }]);
+  expect(await notices(t.bob)).toMatchObject([{ kind: 'review', taskId: work.id }]);
+  expect([await count(t.dave), await count(t.lead), await count(t.bob)]).toEqual([0, 1, 1]);
+  await expectError(await patch(t.bob, review, { step: 'next' }), 409, 'version_conflict');
+  await changed(await patch(t.bob, released, { step: 'next' }));
+  expect(await notices(t.carol)).toEqual([]);
+});
+
+test('권한이 없거나 업무가 끝나면 리뷰 지정도 단계 이동도 저장하지 않는다', async ({ request: anonymous }) => {
+  const t = await team();
+  const work = await readyForReview(t);
+  const outsider = await person('다른 프로젝트 팀원');
+  const send = { step: 'next', reviewerId: t.bob.user.publicId };
+  await expectError(await patch({ ...t.carol, context: anonymous }, work, send), 401, 'unauthenticated');
+  for (const who of [outsider, t.dave]) await expectError(await patch(who, work, send), 403, 'forbidden');
+  for (const reviewerId of [t.carol.user.publicId, outsider.user.publicId, randomUUID()]) {
+    await expectError(await patch(t.carol, work, { ...send, reviewerId }), 400, 'invalid_request');
+  }
+  const state = async (action: string) => {
+    const { version } = await projectDetail(t.lead.context, t.project.publicId);
+    expect((await write(t.lead.context, `/api/v1/projects/${t.project.publicId}/${action}`, {}, { expectedVersion: version })).status()).toBe(200);
+  };
+  await state('archive');
+  await expectError(await patch(t.carol, work, send), 403, 'forbidden');
+  await state('restore');
+  expect(await detail(t.carol, work.id)).toMatchObject({ version: work.version, reviewer: null, stepPosition: 2 });
+  expect(await notices(t.bob)).toEqual([]);
+  const review = await changed(await patch(t.carol, work, send));
+  const done = await changed(await patch(t.bob, review, { step: 'next' }));
+  await expectError(await patch(t.carol, done, send), 403, 'forbidden');
+  expect(await detail(t.carol, work.id)).toMatchObject({ version: done.version, reviewer: null, status: 'done' });
+});
+
+test('업무 상세에서 리뷰할 사람을 고르고 휴대전화에서도 이번 차례를 확인한다', async ({ page }) => {
+  const t = await team();
+  const task = await readyForReview(t);
+  await page.context().addCookies([{ name: SESSION_COOKIE, value: t.carol.user.sessionToken, url: apiUrl }]);
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(`/projects/${t.project.publicId}/tasks/${task.id}`);
+  const field = page.getByRole('combobox', { name: '리뷰할 사람' });
+  await expect(field).toHaveValue('');
+  await expect(field.locator('option')).toHaveCount(4);
+  await field.selectOption(t.dave.user.publicId);
+  await page.screenshot({ path: test.info().outputPath('desktop.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '다음 단계: 리뷰', exact: true }).click();
+  await expect(page.getByText('리뷰할 사람', { exact: true }).first()).toBeVisible();
+  await expect(field).toHaveCount(0);
+  await expect(page.getByText(t.dave.user.displayName, { exact: true }).first()).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('리뷰할 사람', { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(390);
+  await page.context().addCookies([{ name: SESSION_COOKIE, value: t.dave.user.sessionToken, url: apiUrl }]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /수정 요청.*되돌리기/ })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('mobile.png'), animations: 'disabled' });
+  expect((await decisions(t.dave)).review.items[0]?.task.id).toBe(task.id);
+});
+
+test('보류 중 리뷰할 사람이 나가면 보류를 풀 때 다른 구성원에게 한 번만 알린다', async () => {
+  const t = await team();
+  const work = await readyForReview(t);
+  const review = await changed(await patch(t.carol, work, { step: 'next', reviewerId: t.dave.user.publicId }));
+  const path = `/api/v1/tasks/${work.id}/`;
+  await changed(await write(t.lead.context, path + 'hold', { reason: '일정 조정' }, { expectedVersion: review.version }));
+  const project = await projectDetail(t.dave.context, t.project.publicId);
+  expect((await write(t.dave.context, `/api/v1/projects/${project.id}/leave`, {}, { expectedVersion: project.version })).status()).toBe(200);
+  expect(await notices(t.bob)).toEqual([]);
+  const released = await detail(t.carol, work.id);
+  await changed(await write(t.lead.context, path + 'unhold', {}, { expectedVersion: released.version }));
+  expect(await notices(t.bob)).toMatchObject([{ kind: 'review', taskId: work.id }]);
+});
+
+test('검수 중인 업무의 리뷰어를 제외할 때는 잠금을 기다리지 않고 충돌을 알린다', async () => {
+  const t = await team();
+  const work = await readyForReview(t);
+  const review = await changed(await patch(t.carol, work, { step: 'next', reviewerId: t.dave.user.publicId }));
+  const client = await owner.connect();
+  try {
+    await client.query('begin');
+    await client.query('select id from mandu.tasks where public_id=$1 for update', [work.id]);
+    const project = await projectDetail(t.lead.context, t.project.publicId);
+    await expectError(await write(t.lead.context, `/api/v1/projects/${project.id}/members/${t.dave.user.publicId}/remove`,
+      {}, { expectedVersion: project.version }), 409, 'version_conflict');
+  } finally {
+    await client.query('rollback');
+    client.release();
+  }
+  expect(await detail(t.dave, work.id)).toMatchObject({ version: review.version, reviewer: { id: t.dave.user.publicId } });
+});

@@ -18,6 +18,7 @@ const cardShape = {
   status: z.string(),
   priority: z.string(),
   owner: person.nullable(),
+  reviewer: person.nullish(),
   start: z.string().nullable(),
   due: z.string().nullable(),
   parentId: z.string().nullable(),
@@ -316,6 +317,7 @@ function cardData(task: Card) {
     status: task.status,
     step: stepData(stepOf(task)),
     owner: personData(task.owner),
+    reviewer: personData(task.reviewer ?? null),
     priority: task.priority,
     start: task.start,
     due: task.due,
@@ -335,6 +337,7 @@ function cardLine(fence: Fence, task: Card): string {
     `상태 ${task.status}`,
     `단계 ${stepText(fence, task)}`,
     `책임자 ${task.owner === null ? '없음' : `${fence.wrap(quote(task.owner.displayName, SNIPPET_LIMIT))}(${kindLabel(task.owner.kind)})`}`,
+    ...(task.reviewer ? [`리뷰할 사람 ${personText(fence, task.reviewer)}`] : []),
     `우선순위 ${task.priority}`,
     ...(task.due === null ? [] : [`마감 ${task.due}`]),
     `버전 ${task.version}`,
@@ -722,6 +725,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     step: stepData(stepOf(task)),
     steps: task.steps.map((step, index) => ({ position: index + 1, key: step.key, label: quote(step.label), shape: step.shape, back_to: step.backTo })),
     owner: personData(task.owner),
+    reviewer: personData(task.reviewer ?? null),
     owner_is_me: options.myId !== null && task.owner?.id === options.myId,
     created_by: personData(task.createdBy),
     priority: task.priority,
@@ -816,6 +820,7 @@ export function contextView(fence: Fence, task: Detail, options: ContextOptions)
     `업무 id=${task.id} (프로젝트 ${task.projectId}), 버전 ${task.version}. 쓰기 도구의 version에 이 번호를 넣습니다.`,
     `제목: ${fence.wrap(quote(task.title, SNIPPET_LIMIT))}`,
     `상태: ${task.status}${task.statusReason === null ? '' : ` (사유 ${fence.wrap(quote(task.statusReason, reasonLimit))})`} | 지금 단계: ${stepText(fence, task)} | 흐름: ${task.steps.map((s) => `${fence.wrap(s.label)}${s.shape === 'gate' ? '(판단)' : ''}`).join(' > ')}`,
+    ...(task.reviewer ? [`리뷰할 사람: ${personText(fence, task.reviewer)}${task.reviewer.id === options.myId ? ' [나]' : ''}`] : []),
     `책임자: ${personText(fence, task.owner)}${data.owner_is_me === true ? ' [나]' : ''} | 만든 사람: ${personText(fence, task.createdBy)}`,
     `우선순위 ${task.priority} | 시작 ${task.start ?? '없음'} | 마감 ${task.due ?? '없음'} | 리뷰 필수 ${task.reviewRequired ? '예' : '아니오'}`,
   ];
@@ -985,6 +990,10 @@ export function writtenView(what: string, task: Detail, extra: Record<string, un
     const notice = sessionNotice(fence, sessions);
     Object.assign(data, notice.data);
     lines.push(...notice.lines);
+  }
+  if (task.reviewer) {
+    Object.assign(data, { reviewer: personData(task.reviewer) });
+    lines.push(`리뷰할 사람: ${personText(fence, task.reviewer)}`);
   }
   if (waitingOnOthers) lines.push('판단 단계입니다. 다른 구성원의 판단을 기다립니다. 스스로 넘기지 말고 mandu_list_waiting으로 답을 확인하세요.');
   return { text: lines.join('\n'), data };

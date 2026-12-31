@@ -13,6 +13,7 @@ import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb } from './env.js';
 import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { write } from './http.js';
+import { notices } from './notifications.js';
 import { handoffNames } from './handoff-names.js';
 import { handoffInput } from '../../apps/worker/src/handoff.js';
 
@@ -1072,4 +1073,40 @@ test('같은 이름 표를 Git과 진행 상황 도구, DB에서 검사하고 �
     expect(read.text).toContain(value);
     expect(outside).not.toContain(value);
   }
+});
+
+test('AI가 넘길 때 자기와 작업한 AI는 제외하고, 지정된 AI의 내 업무와 내 차례에만 리뷰가 나온다', async () => {
+  const lead = await human('소유자');
+  const worker = await addSignedInAgent(owner, '개발', secret, lead.user.id);
+  const former = await addSignedInAgent(owner, '기획', secret, lead.user.id);
+  const reviewer = await addSignedInAgent(owner, '검토', secret, lead.user.id);
+  const project = await addProject(owner, '리뷰 지정', lead.user.id, {
+    [worker.id]: 'member', [former.id]: 'member', [reviewer.id]: 'member',
+  });
+  const mcp = await startMcp(worker.agentToken!);
+  const judge = await startMcp(reviewer.agentToken!);
+  const task = await createByHuman(lead, project, { title: '결제 확인', ownerId: former.publicId });
+  const started = await taskOf(await patchByHuman(lead, task, { status: 'active' }));
+  const assigned = await taskOf(await patchByHuman(lead, started, { ownerId: worker.publicId }));
+  const task_id = task.id;
+  const work = await mcp.ok('mandu_advance_task', { task_id, version: assigned.version });
+  const version = work.data.version;
+  for (const reviewer_id of [worker.publicId, former.publicId]) {
+    const denied = await mcp.call('mandu_advance_task', { task_id, version, reviewer_id });
+    expect(denied.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.reviewer_invalid' });
+  }
+  expect(await readByHuman(lead, task_id)).toMatchObject({ reviewer: null, version });
+  const sent = await mcp.ok('mandu_advance_task', { task_id, version, reviewer_id: reviewer.publicId });
+  expect(sent.data.reviewer).toMatchObject({ id: reviewer.publicId, kind: 'agent' });
+  expect((await judge.ok('mandu_list_tasks', { project_id: project.publicId })).data.tasks).toMatchObject([{ id: task_id, reviewer: { id: reviewer.publicId } }]);
+  expect((await judge.ok('mandu_list_waiting')).data.to_review.items).toMatchObject([{ task_id }]);
+  expect((await judge.ok('mandu_get_context', { task_id })).text).toContain('리뷰할 사람');
+  expect(await notices(lead)).toMatchObject([{ kind: 'agentReview', taskId: task_id }]);
+  const back = await judge.ok('mandu_review_task', { task_id, version: sent.data.version, decision: 'return' });
+  expect(await notices(lead)).toEqual([]);
+  expect((await judge.ok('mandu_list_tasks', { project_id: project.publicId })).data.total).toBe(0);
+  const again = await mcp.ok('mandu_advance_task', { task_id, version: back.data.version, reviewer_id: lead.user.publicId });
+  expect((await judge.ok('mandu_list_waiting')).data.to_review.total).toBe(0);
+  expect(await notices(lead)).toMatchObject([{ kind: 'review', taskId: task_id }]);
+  expect(again.data.reviewer).toMatchObject({ id: lead.user.publicId });
 });

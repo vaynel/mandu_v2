@@ -42,6 +42,7 @@
 | assignments, notices | task_id, duty, user_id / event_id, recipient_id, read_at | 결정, 검수와 발행 역할의 대상 기록. 사건과 수신자 조합 유일 |
 | tasks, task_revisions | parent_id, owner_id, status, version / task_id, revision, goal, criteria | 초안은 미배정 허용. 목표와 완료 조건은 업무별 불변 버전으로 보존 |
 | steps, step_dependencies | task_id, state, step_version / step_id, prerequisite_id | 같은 업무의 서로 다른 단계만 연결. 저장 전 순환 검사 |
+| task_reviewers | task_id, position, reviewer_id | 업무와 현재 리뷰 순번마다 한 명. 단계 이동과 같은 트랜잭션에서 지정하고 단계 종료나 구성원 제외 시 해제 |
 | task_steps | task_id, position, key, shape, stage, back_to | 사람이 기록하는 업무의 흐름도. 단계의 순서, 작업과 판단 구분, 칸반 열과 되돌아갈 단계를 저장. 실행 상태를 갖는 steps는 Orchestrator와 함께 도입 |
 | decision_requests, decision_request_notes | task_id, requested_by, question, background, options, recommended, blocking, state, version, answer_option, answer_text, answer_comment, decided_by / request_id, kind, body, written_by | (구현) AI 팀원의 결정 요청과 오간 글. 요청한 계정은 AI, 답한 계정은 사람임을 외래 키가 확인. 내용은 올린 뒤 바뀌지 않고 설명이 붙으면 버전만 오름. 답변자는 저장하지 않고 그때의 `users.managed_by`로 판단. AI마다 업무당 열린 요청은 3건까지 |
 | agent_decisions | task_id, decided_by, content, reason | (구현) AI가 스스로 정한 사항. 업무당 50건까지이며 고치지 않음 |
@@ -153,7 +154,7 @@
 | POST /api/v1/tasks/{task}/pulls, /worker/v1/tasks/{task}/pulls | 업무 버전, PR 번호 `number`와 연결 여부 `link`로 변경 | 업무 버전. 같은 연결을 반복하면 그대로 유지 |
 | GET /api/v1/projects/{project}/tasks | 접근 가능한 업무 목록, 다음 페이지 커서 | 제목, 상태, 버전 |
 | POST /api/v1/projects/{project}/tasks | 제목만으로 신규 업무 등록 | 새 업무 참조와 버전 |
-| PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경 | 서버가 확정한 상태와 버전 |
+| PATCH /api/v1/tasks/{task} | 카드 상태나 일정 변경. 웹과 워커 모두 리뷰로 넘길 때 `step: next`와 선택 항목 `reviewerId`(계정 UUID)를 함께 전송 | 상태, 버전, 현재 `reviewer`. 상세에는 다음 리뷰의 후보 계정 목록 `reviewerOptions`를 넘길 수 있을 때만 포함 |
 | POST /api/v1/tasks/{task}/flow | 업무 버전과 순서대로 정렬한 `steps`. 각 단계는 `key`, `label`, `shape`, 돌아갈 작업 순번 `backTo`(작업은 `null`)로 구성 | [단계 편집](10-프로젝트와-업무-관리-기능-명세서.md#45-업무-흐름도) 결과를 업무 상세로 반환. 시작 후에는 `flowLocked`까지 고정하고 변경안을 수정 요청에 추가 |
 | GET /api/v1/decisions, GET /api/v1/decisions/count | [내 결정함](10-프로젝트와-업무-관리-기능-명세서.md#441-지금-모이는-것)의 다섯 묶음, 위쪽 줄에 보일 개수 | 묶음마다 전체 건수와 오래 기다린 100건, 처리할 것의 합 |
 | GET /api/v1/notifications, GET /api/v1/notifications/count | 로그인한 사람의 [읽지 않은 업무 알림](10-프로젝트와-업무-관리-기능-명세서.md#443-읽지-않은-업무-알림)을 현재 권한으로 조회. 목록의 `offset`은 건너뛸 건수 | 읽지 않은 건수. 목록에는 종류, 시각, 현재 제목이나 질문, 수정 요청의 항목 이름과 이동할 대상도 포함 |
