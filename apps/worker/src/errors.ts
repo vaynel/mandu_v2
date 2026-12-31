@@ -19,6 +19,8 @@ const REASONS: Record<string, string> = {
   'inspection.unavailable': '최신 PR을 확인하지 못했습니다. 잠시 후 다시 확인하세요. 예외 처리는 사람만 가능합니다.',
   'github.limit': '업무마다 PR을 10건까지 연결할 수 있습니다. 기존 연결을 확인하세요.',
   'session.read_only': '이 길은 읽기만 됩니다. 쓰기는 AI 팀원 토큰과 워커 주소로만 합니다. 사용자에게 설정을 확인해 달라고 알리세요.',
+  'task.other_reviewer': '지정된 구성원만 이 리뷰를 판단할 수 있습니다. mandu_get_context로 확인하세요.',
+  'task.reviewer_invalid': '리뷰할 사람을 지정할 수 없습니다. mandu_list_members에서 본인과 업무 책임자, 이 업무를 만들거나 작업한 AI를 제외하고 고르세요. 리뷰 필수 업무의 코드 리뷰는 사람만 가능합니다.',
   'task.gate_by_other': '자기가 만들었거나 맡았거나 넘겼거나 작업한 적이 있는 업무의 리뷰는 스스로 판단할 수 없습니다. 다른 구성원이 판단합니다. 다시 시도하지 말고 mandu_list_waiting으로 기다리세요.',
   'task.gate_by_person': '리뷰 필수 업무의 코드 리뷰는 사람이 판단합니다. 다시 시도하지 말고 기다리세요.',
   'task.approve_by_owner': '최종 승인은 프로젝트 소유자와 팀장만 합니다. 다시 시도하지 마세요.',

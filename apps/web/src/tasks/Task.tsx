@@ -99,6 +99,58 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
   return changes;
 }
 
+function CurrentReviewer({ task, members, busy, save }: {
+  task: TaskDetail;
+  members: ProjectDetail['members'];
+  busy: boolean;
+  save: (reviewerId: string | null) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const personName = usePersonName();
+  const field = useId();
+  const [selection, setSelection] = useState<string | null>(null);
+  const current = task.reviewer?.id ?? '';
+  const options = task.currentReviewerOptions;
+  if (!current && !options?.length) return null;
+  const title = t(current ? 'task.reviewer.change' : 'task.reviewer.assign');
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {task.reviewer ? (
+        <>
+          <Text size="sm">{t('task.reviewer')}</Text>
+          <Who name={task.reviewer.displayName} kind={shapeOf(task.reviewer.kind)} none="" />
+        </>
+      ) : null}
+      {options ? (
+        <Button size="sm" aria-haspopup="dialog" disabled={busy} onClick={() => setSelection(current)}>{title}</Button>
+      ) : null}
+      {options && selection !== null ? (
+        <Dialog open title={title} onClose={() => setSelection(null)} actions={
+          <>
+            <Button disabled={busy} onClick={() => setSelection(null)}>{t('confirm.cancel')}</Button>
+            <Button variant="primary" disabled={busy || selection === current}
+              onClick={() => { setSelection(null); void save(selection || null); }}>
+              {t(selection ? 'task.save' : 'task.reviewer.clear')}
+            </Button>
+          </>
+        }>
+          <Field label={t('task.reviewer')} htmlFor={field} hint={t('task.reviewer.hint')}>
+            <Select id={field} value={selection} onChange={(event) => setSelection(event.target.value)}>
+              <option value="">{t('task.reviewer.none')}</option>
+              {task.reviewer && !options.includes(current) ? (
+                <option value={current} disabled>{personName(task.reviewer.displayName, task.reviewer.kind)}</option>
+              ) : null}
+              {members.filter((member) => options.includes(member.id)).map((member) => (
+                <option key={member.id} value={member.id}>{personName(member.displayName, member.kind)}</option>
+              ))}
+            </Select>
+          </Field>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
+
 /** 업무 상세: 내용, 세부 정보, 상태 이동, 하위 업무, 취소와 다시 열기. */
 export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
   const { t, date, errorText } = useI18n();
@@ -122,6 +174,8 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const [reasonFor, setReasonFor] = useState<'cancel' | 'reopen' | 'hold' | null>(null);
   const [requestNote, setRequestNote] = useState('');
   const { ask, dialog } = useConfirm();
+  const reviewerField = useId();
+  const [choice, setChoice] = useState<{ task: string; version: number; id: string } | null>(null);
   const noteId = useId();
   const formId = useId();
   const tabId = useId();
@@ -296,6 +350,25 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   const pickNarrow = (key: NarrowKey) => setTab(key === 'related' ? (task.parentId === null ? 'sub' : 'links') : key === 'log' ? 'requests' : key);
 
   // 상태를 옮기는 단추. 넓은 화면에서는 제목 줄 오른쪽에, 좁은 화면에서는 화면 아래에 붙은 줄에 둔다.
+  const reviewerId = choice?.task === task.id && choice.version === task.version ? choice.id : '';
+  const eligible = new Set(task.reviewerOptions);
+  const reviewers = owners.filter((member) => eligible.has(member.id));
+  const reviewerSelect = reviewers.length > 0 && actions.some((action) => action.kind === 'next') ? (
+    <div className="flex min-w-0 items-center gap-2">
+      <label className="shrink-0" htmlFor={reviewerField}>
+        <Text strong>{t(task.reviewer ? 'task.reviewer.next' : 'task.reviewer')}</Text>
+      </label>
+      <div className="min-w-0 flex-1 sm:max-w-search sm:flex-none">
+        <Select id={reviewerField} value={reviewerId} disabled={busy}
+          onChange={(event) => setChoice({ task: task.id, version: task.version, id: event.target.value })}>
+          <option value="">{t('task.reviewer.none')}</option>
+          {reviewers.map((member) => (
+            <option key={member.id} value={member.id}>{personName(member.displayName, member.kind)}</option>
+          ))}
+        </Select>
+      </div>
+    </div>
+  ) : null;
   const actionButtons = actions.map((action, index) => (
     <Button
       key={action.kind}
@@ -307,7 +380,10 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
       onClick={() =>
         void send(
           // 시작할 때는 저장하지 않은 입력도 함께 보낸다. 책임자를 고르고 바로 시작하는 경우가 많다.
-          () => api.updateTask(task, action.kind === 'start' ? { ...changesOf(task, draft), ...changeOf(action) } : changeOf(action)),
+          () => api.updateTask(task, action.kind === 'start' ? { ...changesOf(task, draft), ...changeOf(action) } : {
+            ...changeOf(action),
+            ...(action.kind === 'next' && reviewerId && { reviewerId }),
+          }),
           actionText.done(action, task.title),
         )
       }
@@ -436,7 +512,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
   );
 
   const pullPanel = (
-    <PullRequests key={task.id + ':' + inspectionRefresh} send={send} task={task} busy={busy || editingResult}
+    <PullRequests reviewerId={reviewerId} key={task.id + ':' + inspectionRefresh} send={send} task={task} busy={busy || editingResult}
       change={(number, link) => send(() => api.setPull(task, number, link), t(link ? 'github.added' : 'github.removed'))} />
   );
 
@@ -633,6 +709,7 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             actions={
               actions.length > 0 ? (
                 <div className="flex flex-wrap justify-end gap-2" role="group" aria-label={t('task.status.label')}>
+                  {reviewerSelect}
                   {actionButtons}
                 </div>
               ) : null
@@ -641,6 +718,10 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             {statusTag}
           </PageHead>
         )}
+        <CurrentReviewer key={task.id + ':' + task.version} task={task} members={owners}
+          busy={busy || editing || editingResult || editingFlow || Object.keys(changesOf(task, draft)).length > 0}
+          save={(reviewerId) => send(() => api.updateTask(task, { reviewerId }), t('task.saved'))} />
+        {narrow ? reviewerSelect : null}
         {project.mockRuns ? <MockRun key={task.id} task={task} /> : null}
         {task.createdBy === null && task.parent === null ? null : (
           <Text tone="faint" size="xs" block>

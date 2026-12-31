@@ -13,6 +13,7 @@ import { createPool, type Pool } from '@mandu/db';
 import { apiServerEnv, apiUrl, migratorDb } from './env.js';
 import { addAgentToken, addProject, addSignedInAgent, addSignedInUser, confirmDeletion, removeMember, type SeededProject, type SeededUser, SESSION_COOKIE } from './fixtures.js';
 import { expectError, write } from './http.js';
+import { notices } from './notifications.js';
 import { handoffNames } from './handoff-names.js';
 import { handoffInput } from '../../apps/worker/src/handoff.js';
 
@@ -55,6 +56,7 @@ const ALLOWED_TOOLS = [
   'mandu_request_document_change',
   'mandu_review_task',
   'mandu_set_persona',
+  'mandu_set_reviewer',
   'mandu_start_task',
   'mandu_unlink_pr',
   'mandu_update_document',
@@ -1157,4 +1159,70 @@ test('삭제를 요청하면 이미 연결한 업무 도구에서도 프로젝�
     expect(result.raw).not.toContain(task.title);
     expect(result.raw).not.toContain(fields.name);
   }
+});
+
+test('AI가 넘길 때 자기와 작업한 AI는 제외하고, 지정된 AI의 내 업무와 내 차례에만 리뷰가 나온다', async () => {
+  const lead = await human('소유자');
+  const worker = await addSignedInAgent(owner, '개발', secret, lead.user.id);
+  const former = await addSignedInAgent(owner, '기획', secret, lead.user.id);
+  const reviewer = await addSignedInAgent(owner, '검토', secret, lead.user.id);
+  const project = await addProject(owner, '리뷰 지정', lead.user.id, {
+    [worker.id]: 'member', [former.id]: 'member', [reviewer.id]: 'member',
+  });
+  const mcp = await startMcp(worker.agentToken!);
+  const judge = await startMcp(reviewer.agentToken!);
+  const task = await createByHuman(lead, project, { title: '결제 확인', ownerId: former.publicId });
+  const started = await taskOf(await patchByHuman(lead, task, { status: 'active' }));
+  const assigned = await taskOf(await patchByHuman(lead, started, { ownerId: worker.publicId }));
+  const task_id = task.id;
+  const work = await mcp.ok('mandu_advance_task', { task_id, version: assigned.version });
+  const version = work.data.version;
+  for (const reviewer_id of [worker.publicId, former.publicId]) {
+    const denied = await mcp.call('mandu_advance_task', { task_id, version, reviewer_id });
+    expect(denied.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.reviewer_invalid' });
+  }
+  expect(await readByHuman(lead, task_id)).toMatchObject({ reviewer: null, version });
+  const sent = await mcp.ok('mandu_advance_task', { task_id, version, reviewer_id: reviewer.publicId });
+  expect(sent.data.reviewer).toMatchObject({ id: reviewer.publicId, kind: 'agent' });
+  expect((await judge.ok('mandu_list_tasks', { project_id: project.publicId })).data.tasks).toMatchObject([{ id: task_id, reviewer: { id: reviewer.publicId } }]);
+  expect((await judge.ok('mandu_list_waiting')).data.to_review.items).toMatchObject([{ task_id }]);
+  expect((await judge.ok('mandu_get_context', { task_id })).text).toContain('리뷰할 사람');
+  expect(await notices(lead)).toMatchObject([{ kind: 'agentReview', taskId: task_id }]);
+  const previous = await mcp.call('mandu_set_reviewer', { task_id, version: sent.data.version, reviewer_id: former.publicId });
+  expect(previous.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.reviewer_invalid' });
+  const back = await judge.ok('mandu_review_task', { task_id, version: sent.data.version, decision: 'return' });
+  expect(await notices(lead)).toEqual([]);
+  expect((await judge.ok('mandu_list_tasks', { project_id: project.publicId })).data.total).toBe(0);
+  const again = await mcp.ok('mandu_advance_task', { task_id, version: back.data.version, reviewer_id: lead.user.publicId });
+  expect((await judge.ok('mandu_list_waiting')).data.to_review.total).toBe(0);
+  expect(await notices(lead)).toMatchObject([{ kind: 'review', taskId: task_id }]);
+  expect(again.data.reviewer).toMatchObject({ id: lead.user.publicId });
+});
+
+test('AI는 자기가 맡은 업무의 리뷰 지정만 바꾸거나 풀 수 있다', async () => {
+  const t = await team();
+  const task = await createByHuman(t.lead, t.project, { title: '리뷰 변경', ownerId: t.ai.publicId });
+  const review = await toGateByHuman(t.lead, task);
+  const set = (version: number, reviewer_id: string | null) => ({ task_id: task.id, version, reviewer_id });
+  for (const rejected of [t.ai.publicId, t.lead.user.publicId]) {
+    const result = await t.mcp.call('mandu_set_reviewer', set(review.version, rejected));
+    expect(result.data.error).toMatchObject({ code: 'invalid_request', reason: 'task.reviewer_invalid' });
+  }
+  expect((await t.mcp.ok('mandu_get_context', { task_id: task.id })).text).toContain('mandu_set_reviewer');
+  const alternate = await addSignedInAgent(owner, '다른 AI', secret, t.lead.user.id);
+  await owner.query("insert into mandu.memberships(project_id,user_id,role) values($1,$2,'member')", [t.project.id, alternate.id]);
+  const first = await t.mcp.ok('mandu_set_reviewer', set(review.version, alternate.publicId));
+  expect(await notices(t.lead)).toMatchObject([{ kind: 'agentReview', taskId: task.id }]);
+  await owner.query('update mandu.agent_devices set disconnected_at=now() where user_id=$1', [alternate.id]);
+  const assigned = await t.mcp.ok('mandu_set_reviewer', set(first.data.version, t.carol.user.publicId));
+  expect(await notices(t.lead)).toEqual([]);
+  expect(assigned.data.reviewer.id).toBe(t.carol.user.publicId);
+  await t.mcp.ok('mandu_set_reviewer', set(assigned.data.version, null));
+  expect(await readByHuman(t.lead, task.id)).toMatchObject({ reviewer: null, stepPosition: review.stepPosition });
+  const theirs = await toGateByHuman(t.carol, await createByHuman(t.carol, t.project, { title: '남의 업무', ownerId: t.carol.user.publicId }));
+  for (const reviewer_id of [t.lead.user.publicId, null]) {
+    const denied = await t.mcp.call('mandu_set_reviewer', { task_id: theirs.id, version: theirs.version, reviewer_id });
+    expect(denied.data.error.code).toBe('forbidden');
+  }
+  expect(await readByHuman(t.lead, theirs.id)).toMatchObject({ version: theirs.version, reviewer: null });
 });

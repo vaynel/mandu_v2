@@ -17,6 +17,7 @@ export const LINKING_TOOLS: ReadonlySet<string> = new Set([
   'mandu_link_pr',
   'mandu_unlink_pr',
   'mandu_advance_task',
+  'mandu_set_reviewer',
   'mandu_request_decision',
   'mandu_record_decision',
 ]);

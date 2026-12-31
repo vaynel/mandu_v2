@@ -18,7 +18,7 @@ export interface Me {
 export interface TaskNotice {
   changeFields: string[];
   id: string;
-  kind: 'review' | 'approval' | 'returned' | 'reinspect' | 'request' | 'decision';
+  kind: 'review' | 'approval' | 'returned' | 'agentReview' | 'reviewerLeft' | 'reinspect' | 'request' | 'decision';
   projectId: string;
   project: string;
   taskId: string;
@@ -119,6 +119,7 @@ export interface Step {
 }
 
 export interface TaskCard {
+  reviewer?: Person | null;
   id: string;
   title: string;
   status: TaskStatus;
@@ -257,6 +258,8 @@ export interface TaskFile {
 }
 
 export interface TaskDetail extends TaskCard {
+  reviewerOptions?: string[];
+  currentReviewerOptions?: string[];
   projectId: string;
   goal: string;
   criteria: string;
@@ -532,6 +535,7 @@ export interface TaskChanges {
   status?: 'todo' | 'active';
   /** 다음 단계로 넘기거나(next) 판단 단계에서 되돌린다(back). */
   step?: 'next' | 'back';
+  reviewerId?: string | null;
   before?: string | null;
 }
 
@@ -707,7 +711,7 @@ export const api = {
   github: (id: string) => request<{ connected: boolean; available: boolean; name: string | null }>(`${project(id)}/github`),
   setGithub: (target: ProjectDetail, connect: boolean) => write(`${project(target.id)}/github`, { connect }, target.version),
   inspections: (id: string, offset = 0) => request<Inspections>(task(id) + '/inspections?offset=' + offset),
-  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next' }) =>
+  inspect: (target: TaskDetail, params: { inspection?: InspectionInput; exceptionReason?: string; solo?: { reason: string; heads: InspectionInput['heads'] }; step?: 'next'; reviewerId?: string }) =>
     write(task(target.id), params, target.version, 'PATCH'),
   pulls: (id: string) => request<{ pulls: Pulls | null }>(`${task(id)}/pulls`).then((body) => body.pulls),
   setPull: (target: TaskDetail, number: number, link: boolean) => write(`${task(target.id)}/pulls`, { number, link }, target.version),
