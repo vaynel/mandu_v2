@@ -115,13 +115,13 @@ function writeTokenFile(token: string, mode = 0o600): string {
   return path;
 }
 
-/** `mandu mcp`를 자식 프로세스로 띄우고 MCP 클라이언트를 붙인다. 프로세스가 받는 설정은 주소와 토큰 파일 경로뿐이다. */
+/** 자식도 그림을 준비한 시험과 같은 임시 폴더를 쓴다. */
 async function startMcp(token: string, from: { cli?: string; node?: string; tokenFile?: string } = {}): Promise<Mcp> {
   const tokenFile = from.tokenFile ?? writeTokenFile(token);
   const transport = new StdioClientTransport({
     command: from.node ?? process.execPath,
     args: [from.cli ?? CLI, 'mcp'],
-    env: { ...getDefaultEnvironment(), MANDU_URL: apiUrl, MANDU_TOKEN_FILE: tokenFile },
+    env: { ...getDefaultEnvironment(), TMPDIR: tmpdir(), MANDU_URL: apiUrl, MANDU_TOKEN_FILE: tokenFile },
     stderr: 'pipe',
   });
   let stderr = '';
@@ -200,7 +200,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** 프로세스를 직접 띄워 끝날 때까지의 표준 출력, 표준 오류, 종료 코드를 모은다. input을 주면 표준 입력에 쓴 뒤 닫는다. */
 function runCli(env: Record<string, string>, input?: string, args: string[] = ['mcp'], cli: string = CLI, node: string = process.execPath): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(node, [cli, ...args], { env: { ...getDefaultEnvironment(), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(node, [cli, ...args], { env: { ...getDefaultEnvironment(), TMPDIR: tmpdir(), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
@@ -213,9 +213,17 @@ function runCli(env: Record<string, string>, input?: string, args: string[] = ['
       // 한 줄을 받고 끝나는 명령(enroll)에는 바로 닫는다.
       child.stdin.end(input);
     } else {
+      // 병렬 시험에서 시작 시간이 달라도 알림을 제외한 요청마다 한 줄씩 답한 뒤 닫는다.
+      const requests = input.trim().split('\n').filter((line) => 'id' in JSON.parse(line)).length;
+      const timeout = setTimeout(() => child.stdin.end(), 10_000);
+      child.once('close', () => clearTimeout(timeout));
+      child.stdout.on('data', () => {
+        if (!child.stdin.writableEnded && stdout.split('\n').length - 1 >= requests) {
+          clearTimeout(timeout);
+          child.stdin.end();
+        }
+      });
       child.stdin.write(input);
-      // 답을 쓸 시간을 준 뒤 표준 입력을 닫는다. 닫히면 프로세스가 스스로 끝나야 한다.
-      setTimeout(() => child.stdin.end(), 1500);
     }
   });
 }
