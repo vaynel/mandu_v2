@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { createPool } from '@mandu/db';
+import { createPool, type Pool } from '@mandu/db';
 import { expect, request, test } from '@playwright/test';
 import { apiServerEnv, apiUrl, migratorDb } from './env.js';
 import { addProject, addSignedInAgent, addSignedInUser, bearer, removeMember, SESSION_COOKIE, type SeededUser } from './fixtures.js';
 import { expectError, write } from './http.js';
 
-const db = createPool({ ...migratorDb, max: 2 });
+let db: Pool;
+test.beforeAll(() => {
+  db = createPool({ ...migratorDb, max: 2 });
+});
 test.afterAll(() => db.end());
 const secret = apiServerEnv.MANDU_SESSION_SECRET!;
 const fields = {
