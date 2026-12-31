@@ -99,6 +99,58 @@ export function changesOf(task: TaskDetail, draft: Draft): TaskChanges {
   return changes;
 }
 
+function CurrentReviewer({ task, members, busy, save }: {
+  task: TaskDetail;
+  members: ProjectDetail['members'];
+  busy: boolean;
+  save: (reviewerId: string | null) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const personName = usePersonName();
+  const field = useId();
+  const [selection, setSelection] = useState<string | null>(null);
+  const current = task.reviewer?.id ?? '';
+  const options = task.currentReviewerOptions;
+  if (!current && !options?.length) return null;
+  const title = t(current ? 'task.reviewer.change' : 'task.reviewer.assign');
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {task.reviewer ? (
+        <>
+          <Text size="sm">{t('task.reviewer')}</Text>
+          <Who name={task.reviewer.displayName} kind={shapeOf(task.reviewer.kind)} none="" />
+        </>
+      ) : null}
+      {options ? (
+        <Button size="sm" aria-haspopup="dialog" disabled={busy} onClick={() => setSelection(current)}>{title}</Button>
+      ) : null}
+      {options && selection !== null ? (
+        <Dialog open title={title} onClose={() => setSelection(null)} actions={
+          <>
+            <Button disabled={busy} onClick={() => setSelection(null)}>{t('confirm.cancel')}</Button>
+            <Button variant="primary" disabled={busy || selection === current}
+              onClick={() => { setSelection(null); void save(selection || null); }}>
+              {t(selection ? 'task.save' : 'task.reviewer.clear')}
+            </Button>
+          </>
+        }>
+          <Field label={t('task.reviewer')} htmlFor={field} hint={t('task.reviewer.hint')}>
+            <Select id={field} value={selection} onChange={(event) => setSelection(event.target.value)}>
+              <option value="">{t('task.reviewer.none')}</option>
+              {task.reviewer && !options.includes(current) ? (
+                <option value={current} disabled>{personName(task.reviewer.displayName, task.reviewer.kind)}</option>
+              ) : null}
+              {members.filter((member) => options.includes(member.id)).map((member) => (
+                <option key={member.id} value={member.id}>{personName(member.displayName, member.kind)}</option>
+              ))}
+            </Select>
+          </Field>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
+
 /** 업무 상세: 내용, 세부 정보, 상태 이동, 하위 업무, 취소와 다시 열기. */
 export function Task({ project, taskId }: { project: ProjectDetail; taskId: string }) {
   const { t, date, errorText } = useI18n();
@@ -666,12 +718,9 @@ export function Task({ project, taskId }: { project: ProjectDetail; taskId: stri
             {statusTag}
           </PageHead>
         )}
-        {task.reviewer ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Text size="sm">{t('task.reviewer')}</Text>
-            <Who name={task.reviewer.displayName} kind={shapeOf(task.reviewer.kind)} none="" />
-          </div>
-        ) : null}
+        <CurrentReviewer key={task.id + ':' + task.version} task={task} members={owners}
+          busy={busy || editing || editingResult || editingFlow || Object.keys(changesOf(task, draft)).length > 0}
+          save={(reviewerId) => send(() => api.updateTask(task, { reviewerId }), t('task.saved'))} />
         {narrow ? reviewerSelect : null}
         {project.mockRuns ? <MockRun key={task.id} task={task} /> : null}
         {task.createdBy === null && task.parent === null ? null : (

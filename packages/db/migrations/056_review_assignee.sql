@@ -17,8 +17,8 @@ language sql stable set search_path = '' as $$
       and r.position=p_task.step_position and r.reviewer_id<>p_user) then 'task.other_reviewer' end)
 $$;
 
--- 다음 단계로 넘어간 상태에서 기존 판단 자격을 검사한다. AI의 이전 배정 이력도 확인한다.
-create function mandu_private.eligible_reviewer(k mandu.tasks, actor bigint, candidate bigint) returns boolean
+-- 처음 지정할 때와 현재 리뷰를 다시 맡길 때 같은 자격을 확인한다.
+create function mandu_private.eligible_reviewer(k mandu.tasks, actor bigint, candidate bigint, advancing boolean) returns boolean
 language plpgsql stable set search_path = '' as $$
 declare
   r text := mandu_private.role_of(k.project_id,candidate);
@@ -27,8 +27,12 @@ begin
      or not exists(select from mandu.users u where u.id=candidate and u.disabled_at is null
        and (u.kind='human' or exists(select from mandu.users m where m.id=u.managed_by and m.disabled_at is null)))
      or (r='agent' and mandu_private.worked_on(k,candidate)) then return false; end if;
-  k.step_position:=k.step_position+1;
-  k.submitted_by:=actor;
+  if advancing then
+    k.step_position:=k.step_position+1;
+    k.submitted_by:=actor;
+  elsif candidate is not distinct from k.submitted_by then
+    return false;
+  end if;
   return mandu_private.move_block_without_reviewer(r,k,candidate) is null;
 end $$;
 
@@ -42,6 +46,58 @@ language sql stable set search_path = '' as $$
     and mandu_private.move_block(mandu_private.role_of(k.project_id,actor),k,actor) is null
 $$;
 
+-- 리뷰할 사람을 정할 권한과 판단 권한은 별개다. 작업을 만든 것만으로는 지정할 수 없다.
+create function mandu_private.can_set_reviewer(k mandu.tasks, actor bigint) returns boolean
+language sql stable set search_path = '' as $$
+  select k.status in ('active','review') and k.held_at is null
+    and exists(select from mandu.projects p where p.id=k.project_id and p.state='active')
+    and exists(select from mandu.task_steps s where s.task_id=k.id and s.position=k.step_position
+      and s.shape='gate' and s.key<>'approve')
+    and case mandu_private.role_of(k.project_id,actor)
+      when 'owner' then true when 'admin' then true
+      when 'member' then actor=k.owner_id when 'agent' then actor=k.owner_id else false end
+$$;
+
+-- 호출한 쪽이 업무를 잠그고 권한과 자격을 확인한다. 현재 차례만 갱신하고 단계는 유지한다.
+create function mandu_private.replace_reviewer(k mandu.tasks, candidate bigint, automatic boolean) returns bigint
+language plpgsql volatile set search_path = '' as $$
+declare
+  previous bigint;
+begin
+  select reviewer_id into previous from mandu.task_reviewers where task_id=k.id and position=k.step_position;
+  if previous is not distinct from candidate then return k.version; end if;
+  if candidate is null then
+    delete from mandu.task_reviewers where task_id=k.id and position=k.step_position;
+  else
+    insert into mandu.task_reviewers(task_id,position,reviewer_id) values(k.id,k.step_position,candidate)
+      on conflict(task_id,position) do update set reviewer_id=excluded.reviewer_id;
+  end if;
+  update mandu.tasks set version=version+1,updated_at=now() where id=k.id returning * into k;
+  insert into mandu.task_changes(task_id,version,changed_by,changes)
+    values(k.id,k.version,mandu.current_user_id(),jsonb_build_object('reviewer',jsonb_build_object(
+      'from',(select display_name from mandu.users where id=previous),
+      'to',(select display_name from mandu.users where id=candidate))));
+  update mandu.notifications set closed_at=now() where task_id=k.id and closed_at is null
+    and kind in ('review','agentReview','reviewerLeft');
+  if automatic then
+    -- AI 업무 책임자의 알림을 만드는 동안 알림을 받을 관리자가 바뀌지 않게 한다.
+    perform 1 from mandu.users where id=k.owner_id and kind='agent' for share;
+    perform mandu_private.notify_task(k.id,'reviewerLeft',k.version,1);
+  end if;
+  if k.held_at is not null then
+    -- 보류 중 자동 해제도 수신자를 정하되 실제 열람과 개수는 보류를 푼 뒤에만 허용한다.
+    k.held_at:=null;
+    insert into mandu.notifications(recipient,task_id,kind,event_id,event_version)
+      select u.id,k.id,'review',k.version,1
+      from mandu.memberships m join mandu.users u on u.id=m.user_id
+      where m.project_id=k.project_id and m.state='active' and u.kind='human' and u.disabled_at is null
+        and mandu_private.notification_for(u.id,k,'review',k.version,1);
+  else
+    perform mandu_private.notify_task(k.id,case when mandu_private.is_agent(candidate) then 'agentReview' else 'review' end,k.version,1);
+  end if;
+  return k.version;
+end $$;
+
 -- 검수와 단계 이동은 기존 입구에서 그대로 처리한다. 새 지정은 같은 트랜잭션 안에서
 -- 다음 순번에만 보이므로 현재 단계의 권한에 영향을 주지 않고 이동이 거절되면 함께 취소된다.
 revoke execute on function mandu.apply_task_change(uuid,bigint,jsonb,jsonb) from mandu_app;
@@ -52,6 +108,8 @@ declare
   actor bigint := mandu_private.require_user();
   k mandu.tasks;
   candidate bigint;
+  manager bigint;
+  advancing boolean := changes ? 'step';
 begin
   if not (changes ? 'reviewerId') then
     return mandu_private.apply_task_change(target,expected,changes,verification);
@@ -61,17 +119,31 @@ begin
     where t.public_id=target and p.state='active' and mandu_private.role_of(p.id,actor) is not null for share of p;
   if not found then perform mandu_private.deny(); end if;
   k:=mandu_private.lock_task(target,actor);
-  if k.version is distinct from expected then raise exception using errcode='MD409'; end if;
-  if mandu_private.next_review(k,actor) is not true then perform mandu_private.deny(); end if;
-  if changes->>'step' is distinct from 'next' or changes ?| array['ownerId','status'] then
-    perform mandu_private.reject('task.reviewer_invalid');
+  perform 1 from mandu.users where id=actor for share;
+  if mandu_private.is_agent(actor) then
+    perform 1 from mandu.agent_devices where id=mandu_private.require_device(actor) for share;
+    perform mandu_private.require_device(actor);
   end if;
-  select u.id into candidate from mandu.users u join mandu.memberships m on m.user_id=u.id
+  perform mandu_private.require_user();
+  if k.version is distinct from expected then raise exception using errcode='MD409'; end if;
+  if advancing then
+    if mandu_private.next_review(k,actor) is not true then perform mandu_private.deny(); end if;
+    if changes->>'step' is distinct from 'next' or changes ?| array['ownerId','status'] then
+      perform mandu_private.reject('task.reviewer_invalid');
+    end if;
+  else
+    if mandu_private.can_set_reviewer(k,actor) is not true then perform mandu_private.deny(); end if;
+    if changes-'reviewerId'<>'{}'::jsonb then perform mandu_private.reject('task.reviewer_invalid'); end if;
+    if changes->'reviewerId'='null'::jsonb then return mandu_private.replace_reviewer(k,null,false); end if;
+  end if;
+  select u.id,u.managed_by into candidate,manager from mandu.users u join mandu.memberships m on m.user_id=u.id
     where u.public_id=(changes->>'reviewerId')::uuid and m.project_id=k.project_id and m.state='active'
     for share of u,m;
-  if not found or mandu_private.eligible_reviewer(k,actor,candidate) is not true then
+  if manager is not null then perform 1 from mandu.users where id=manager for share; end if;
+  if candidate is null or mandu_private.eligible_reviewer(k,actor,candidate,advancing) is not true then
     perform mandu_private.reject('task.reviewer_invalid');
   end if;
+  if not advancing then return mandu_private.replace_reviewer(k,candidate,false); end if;
   insert into mandu.task_reviewers(task_id,position,reviewer_id) values(k.id,k.step_position+1,candidate);
   return mandu_private.apply_task_change(target,expected,changes-'reviewerId',verification);
 end $$;
@@ -94,13 +166,16 @@ declare
   detail jsonb := mandu_private.task_detail(p_task);
   k mandu.tasks;
 begin
-  if (detail->>'canAdvance')::boolean then
-    select * into k from mandu.tasks where public_id=p_task;
-    if mandu_private.next_review(k,actor) then
-      return detail || jsonb_build_object('reviewerOptions',array(
-        select u.public_id from mandu.memberships m join mandu.users u on u.id=m.user_id
-        where m.project_id=k.project_id and m.state='active' and mandu_private.eligible_reviewer(k,actor,u.id)));
-    end if;
+  select * into k from mandu.tasks where public_id=p_task;
+  if (detail->>'canAdvance')::boolean and mandu_private.next_review(k,actor) then
+    detail:=detail || jsonb_build_object('reviewerOptions',array(
+      select u.public_id from mandu.memberships m join mandu.users u on u.id=m.user_id
+      where m.project_id=k.project_id and m.state='active' and mandu_private.eligible_reviewer(k,actor,u.id,true)));
+  end if;
+  if mandu_private.can_set_reviewer(k,actor) then
+    detail:=detail || jsonb_build_object('currentReviewerOptions',array(
+      select u.public_id from mandu.memberships m join mandu.users u on u.id=m.user_id
+      where m.project_id=k.project_id and m.state='active' and mandu_private.eligible_reviewer(k,actor,u.id,false)));
   end if;
   return detail;
 end $$;
@@ -161,38 +236,61 @@ create trigger tasks_review_turn after update of step_position,status,owner_id o
   when (old.step_position is distinct from new.step_position or old.status is distinct from new.status
     or old.owner_id is distinct from new.owner_id) execute function mandu_private.end_review_turn();
 
--- 탈퇴와 제외는 같은 경로다. 업무를 잠근 뒤에도 해당 차례이면 지정 해제와 새 알림을 함께 기록한다.
+-- 참여 자격을 잃은 프로젝트만 해제한다. 계정이 정지되면 그 사람이 책임지는 AI도 판단할 수 없다.
 create function mandu_private.release_reviewer() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   k mandu.tasks;
+  project bigint;
+  account bigint;
 begin
-  for k in select t.* from mandu.tasks t join mandu.task_reviewers r on r.task_id=t.id
-    where t.project_id=new.project_id and r.reviewer_id=new.user_id order by t.id for update of t nowait
+  if tg_table_name='memberships' then
+    project:=new.project_id;
+    account:=new.user_id;
+  else
+    account:=new.id;
+  end if;
+  for k in select t.* from mandu.tasks t join mandu.task_reviewers r
+    on r.task_id=t.id and r.position=t.step_position
+    where (project is null or t.project_id=project)
+      and (r.reviewer_id=account or (project is null and r.reviewer_id in
+        (select id from mandu.users where managed_by=account)))
+    order by t.id for update of t nowait
   loop
-    delete from mandu.task_reviewers where task_id=k.id and position=k.step_position and reviewer_id=new.user_id;
-    if not found then continue; end if;
-    update mandu.tasks set version=version+1,updated_at=now() where id=k.id;
-    insert into mandu.task_changes(task_id,version,changed_by,changes)
-      values(k.id,k.version+1,mandu.current_user_id(),jsonb_build_object('reviewer',jsonb_build_object(
-        'from',(select display_name from mandu.users where id=new.user_id),'to',null)));
-    update mandu.notifications set closed_at=now() where task_id=k.id and kind in ('review','agentReview') and closed_at is null;
-    perform mandu_private.notify_task(k.id,'reviewerLeft',k.version+1,1);
-    -- 보류 중에도 수신자는 정하되 읽기와 개수는 기존 조건대로 보류를 푼 뒤에만 허용한다.
-    k.held_at:=null;
-    insert into mandu.notifications(recipient,task_id,kind,event_id,event_version)
-      select u.id,k.id,'review',k.version+1,1
-      from mandu.memberships m join mandu.users u on u.id=m.user_id
-      where m.project_id=k.project_id and m.state='active' and u.kind='human' and u.disabled_at is null
-        and mandu_private.notification_for(u.id,k,'review',k.version+1,1);
+    -- 여러 업무를 해제하는 사이에 이미 교체된 리뷰어는 건드리지 않는다.
+    if exists(select from mandu.task_reviewers r join mandu.users u on u.id=r.reviewer_id
+      where r.task_id=k.id and r.position=k.step_position
+        and (u.id=account or (project is null and u.managed_by=account))) then
+      perform mandu_private.replace_reviewer(k,null,true);
+    end if;
   end loop;
   return new;
 exception when lock_not_available then
   -- 검수는 업무를 먼저 잠근다. 서로 기다리지 않고 구성원 변경 전체를 취소한다.
   raise exception using errcode='MD409';
 end $$;
-create trigger memberships_release_reviewer after update of state on mandu.memberships for each row
-  when (old.state='active' and new.state<>'active') execute function mandu_private.release_reviewer();
+create trigger memberships_release_reviewer after update of state,role on mandu.memberships for each row
+  when (old.state='active' and (new.state<>'active' or (old.role<>'viewer' and new.role='viewer')))
+  execute function mandu_private.release_reviewer();
+create trigger users_release_reviewer after update of disabled_at on mandu.users for each row
+  when (old.disabled_at is null and new.disabled_at is not null) execute function mandu_private.release_reviewer();
+
+-- 034와 같이 열린 알림의 수신자와 공개 번호를 바꾼다. 열람 시 프로젝트 참여 여부를 다시 검사한다.
+create function mandu_private.transfer_review_notifications() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  update mandu.notifications n
+     set recipient=new.managed_by, public_id=gen_random_uuid(), read_at=null, created_at=now()
+    from mandu.tasks k
+   where k.id=n.task_id and n.recipient=old.managed_by and n.closed_at is null
+     and ((n.kind='reviewerLeft' and k.owner_id=new.id)
+       or (n.kind='agentReview' and exists(select from mandu.task_reviewers r
+         where r.task_id=k.id and r.position=k.step_position and r.reviewer_id=new.id)));
+  return new;
+end $$;
+create trigger users_transfer_review_notifications after update of managed_by on mandu.users
+  for each row when (old.managed_by is distinct from new.managed_by and new.managed_by is not null)
+  execute function mandu_private.transfer_review_notifications();
 
 -- 019의 내 업무 목록에 지금 리뷰를 맡은 업무를 포함한다.
 create or replace function mandu.project_task_page(p_project uuid, p_mine boolean, p_status text, p_query text, p_limit int, p_offset int) returns jsonb

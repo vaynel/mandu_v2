@@ -93,6 +93,7 @@ export function inspectionsView(fence: Fence, state: z.infer<typeof inspections>
 const detail = z.object({
   ...cardShape,
   canAddSubtask: z.boolean().optional(),
+  currentReviewerOptions: z.array(z.string()).optional(),
   projectId: z.string(),
   goal: z.string(),
   criteria: z.string(),
@@ -664,6 +665,7 @@ function actionsOf(task: Detail, myId: string | null): Array<{ tool: string; why
     if (task.pulls.items.length) actions.push({ tool: 'mandu_unlink_pr', why: 'PR 연결 해제' });
   }
   if (task.canAttach) actions.push({ tool: 'mandu_attach_image', why: '그림을 붙일 수 있음' });
+  if (task.currentReviewerOptions) actions.push({ tool: 'mandu_set_reviewer', why: '내가 맡은 업무의 리뷰할 사람을 바꾸거나 지정을 풀 수 있음' });
   if (task.canAdvance && !blockedByDecision(task)) {
     actions.push(atGate(task) ? { tool: 'mandu_review_task', why: '남의 업무의 판단 단계를 통과시키거나 되돌릴 수 있음' } : { tool: 'mandu_advance_task', why: '다음 단계로 넘길 수 있음' });
   }

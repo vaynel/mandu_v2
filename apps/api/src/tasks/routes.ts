@@ -58,7 +58,7 @@ const cardProperties = {
 } as const;
 
 // 이전 버전에서 저장된 쓰기 응답을 재전송할 때에는 도달 위치나 리뷰 지정 정보가 없다.
-const requiredTaskFields = (properties: object) => Object.keys(properties).filter((key) => !['flowLocked', 'reviewer', 'reviewerOptions'].includes(key));
+const requiredTaskFields = (properties: object) => Object.keys(properties).filter((key) => !['flowLocked', 'reviewer', 'reviewerOptions', 'currentReviewerOptions'].includes(key));
 
 export const cardSchema = { type: 'object', additionalProperties: false, required: requiredTaskFields(cardProperties), properties: cardProperties } as const;
 
@@ -72,6 +72,7 @@ const linkedSchema = {
 
 const detailProperties = {
   ...cardProperties,
+  currentReviewerOptions: { type: 'array', items: { type: 'string' } },
   reviewerOptions: { type: 'array', items: { type: 'string' } },
   projectId: { type: 'string' },
   goal: { type: 'string' },
@@ -313,7 +314,7 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRouteDe
               additionalProperties: false,
               minProperties: 1,
               // status로는 시작(active)과 시작 취소(todo)만 하고, 그 뒤의 이동은 단계를 넘기거나(next) 되돌려서(back) 한다.
-              properties: { ...fields, inspection: inspectionInput, solo: soloInput, exceptionReason: opinionSchema, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, reviewerId: { type: 'string', pattern: UUID }, before: nullable({ type: 'string', pattern: UUID }) },
+              properties: { ...fields, inspection: inspectionInput, solo: soloInput, exceptionReason: opinionSchema, status: { enum: ['todo', 'active'] }, step: { enum: ['next', 'back'] }, reviewerId: nullable({ type: 'string', pattern: UUID }), before: nullable({ type: 'string', pattern: UUID }) },
             },
           },
         },

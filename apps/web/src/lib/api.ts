@@ -235,6 +235,7 @@ export interface TaskFile {
 
 export interface TaskDetail extends TaskCard {
   reviewerOptions?: string[];
+  currentReviewerOptions?: string[];
   projectId: string;
   goal: string;
   criteria: string;
@@ -510,7 +511,7 @@ export interface TaskChanges {
   status?: 'todo' | 'active';
   /** 다음 단계로 넘기거나(next) 판단 단계에서 되돌린다(back). */
   step?: 'next' | 'back';
-  reviewerId?: string;
+  reviewerId?: string | null;
   before?: string | null;
 }
 

@@ -124,7 +124,7 @@
 | `mandu_whoami` | 구현 | 없음 | 토큰의 AI 팀원 계정과 책임지는 사람, 이 도구가 붙어 있는 서버의 이름. GET `/worker/v1/me` |
 | `mandu_list_projects` | 구현 | 없음 | 내가 구성원인 프로젝트의 id, 이름, 상태. GET `/worker/v1/projects` |
 | `mandu_list_members` | 구현 | `project_id` | 구성원마다 계정 id, 이름, 사람인지 AI 팀원인지, 역할, 나인지. 업무를 할당할 대상을 고르는 용도이며 AI를 책임지는 사람과 이메일은 제외. GET `/worker/v1/projects/{project}/members` |
-| `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 책임자인 업무와 지금 리뷰할 사람으로 지정된 업무. GET `/worker/v1/projects/{project}/tasks` |
+| `mandu_list_tasks` | 구현 | `project_id`, `scope`(mine, all), `status`, `query`, `limit`, `offset` | 업무 카드(제목, 상태, 지금 단계, 책임자, 마감, 버전)와 `total`, `has_more`, `next_offset`. 기본은 내가 책임자인 업무와 지금 리뷰할 사람으로 지정된 업무. 할당받고 시작하지 않은 업무도 할 일(`todo`)로 포함. GET `/worker/v1/projects/{project}/tasks` |
 | `mandu_get_context` | 구현 | `task_id`, `include`(history, requests, links), `history_limit`, `full`(goal, criteria, result 가운데 하나) | 작업 규칙과 공통 규칙의 전체 내용(`include`와 상관없이 언제나, `full`일 때만 제외하고 제외했다고 알림), 결정 기록, 참고 문서의 제목, 목표, 완료 조건, 이어진 대화의 상태와 가장 최근의 진행 상황, 작업 결과, 흐름과 지금 단계, 보류 사유, 붙은 그림, 연결된 PR의 상태, 이동 주소와 커밋 확인 시각, 최근 검수와 무효 사유(제목과 검수 의견은 자료로 구분), 결정 요청(요청한 AI, 내 요청인지)과 답변, 스스로 정한 사항, 수정 요청, 최근 이력, 버전, 내가 할 수 있는 동작. 답변은 `include`와 상관없이 포함. GET `/worker/v1/tasks/{task}`. Wiki의 [필수 자료](03-LLM-Wiki-기능-명세서.md#53-업무-맥락의-조립), 맥락 버전과 저장 지점은 예정 |
 | `mandu_list_waiting` | 구현 | `limit` | 내 차례인 것(추가 설명을 요청받은 결정 요청, 리뷰와 승인할 요청)을 먼저, 이어서 결정 요청에 온 답변(끝나지 않은 업무는 기간 제한 없음), 답을 기다리는 내 요청(문서 변경 요청과 원문이 바뀌었는지 포함)과 넘긴 리뷰, 최근 7일에 온 답(문서 변경 요청의 승인과 반려 사유 포함). GET `/worker/v1/waiting` |
 | `mandu_create_task` | 구현 | `project_id`, `title`, `goal`, `criteria`, `priority`, `start`, `due`, `parent_id`, `owner_id`, `assign_to_me`, `review_required` | 할 일 상태의 새 업무 id, 버전과 책임자. `owner_id`를 주면 그 구성원이, 주지 않으면 토큰의 계정이 책임자. `assign_to_me`가 false이고 `owner_id`가 없으면 책임자 없음. `assign_to_me`를 true로 적고 다른 구성원을 주면 거절. POST `/worker/v1/projects/{project}/tasks` |
@@ -138,6 +138,7 @@
 | `mandu_advance_task` | 구현 | `task_id`, `version`, 선택 항목 `reviewer_id` | 옮겨 간 단계와 지정한 구성원. 자기 업무를 리뷰로 넘길 때 `mandu_list_members`에서 찾은 계정 id로 [리뷰할 사람 지정](10-프로젝트와-업무-관리-기능-명세서.md#321-리뷰할-사람-지정). 생략하면 미지정 리뷰. 판단 단계에 있는 업무는 거절. PATCH(`step: next`) |
 | `mandu_list_inspections` | 구현 | `task_id`, `offset` | 현재 검수 항목과 참고할 확인 방법, 버전, 최신순으로 검수 한 건과 다음 위치. 검수자, 등록자 여부, PR별 전체 커밋, 당시 조건과 항목별 결과, 의견, 판단과 무효 사유 |
 | `mandu_record_inspection` | 구현 | `task_id`, `version`, [검수 내용](09-데이터-모델과-API-설계서.md#4212-독립-검수의-저장과-확인) `inspection` | 등록과 관리만 한 AI도 기록 가능. 검수는 현재 단계에서 저장하고 새 업무 버전 반환 |
+| `mandu_set_reviewer` | 구현 | `task_id`, `version`, `reviewer_id`(계정 id 또는 `null`) | 자기가 책임자인 업무의 현재 [리뷰할 사람](10-프로젝트와-업무-관리-기능-명세서.md#321-리뷰할-사람-지정)을 변경. `null`이면 지정 해제. 단계는 유지. PATCH(`reviewerId`) |
 | `mandu_review_task` | 구현 | `task_id`, `version`, `decision`(pass, return), 통과할 때만 선택하는 `inspection` | 남의 일반 리뷰와 문서 리뷰의 통과나 되돌림. 통과와 검수 기록을 한 번에 요청 가능. 판단 단계가 아니면 거절. AI는 사유로 검수를 건너뛸 수 없음. PATCH(`step: next`, `step: back`) |
 | `mandu_request_change` | 구현 | `task_id`, `changes`(제목, 목표, 완료 조건, 책임자, 우선순위, 일정), `note` | 올린 수정 요청의 id. POST `/worker/v1/tasks/{task}/change-requests` |
 | `mandu_cancel_request` | 구현 | `request_id` | 거둔 요청의 상태. POST `/worker/v1/change-requests/{request}/cancel` |

@@ -59,6 +59,7 @@ export const TOOL_NAMES = [
   'mandu_link_pr',
   'mandu_unlink_pr',
   'mandu_advance_task',
+  'mandu_set_reviewer',
   'mandu_review_task',
   'mandu_request_change',
   'mandu_cancel_request',
@@ -600,6 +601,23 @@ export function createServer(client: ManduClient): McpServer {
         throw new LocalError('이 업무는 판단 단계에 있습니다. 판단 단계는 이 도구로 넘기지 않습니다. 남의 업무의 리뷰를 판단하려면 mandu_review_task를 쓰고, 자기 업무면 다른 구성원의 판단을 기다리세요.');
       }
       return result(writtenView('다음 단계로 넘겼습니다.', await patch(args.task_id, args.version, { step: 'next', ...(args.reviewer_id && { reviewerId: args.reviewer_id }) }, signal)));
+    }),
+  );
+
+  server.registerTool(
+    'mandu_set_reviewer',
+    {
+      title: '리뷰할 사람 변경',
+      description: '내가 책임자인 업무의 현재 리뷰를 맡을 구성원을 바꾸거나 지정을 풉니다. 업무 단계는 그대로입니다. 본인과 업무를 넘긴 사람, 만들거나 작업한 AI는 지정할 수 없습니다.',
+      inputSchema: z.strictObject({
+        task_id: id('업무 id'), version,
+        reviewer_id: id('구성원 계정 id').nullable().describe('새로 맡을 구성원의 계정 id(mandu_list_members). 지정을 풀 때만 null'),
+      }),
+      annotations: overwrite,
+    },
+    guard('write', async (args, signal) => {
+      const task = await patch(args.task_id, args.version, { reviewerId: args.reviewer_id }, signal);
+      return result(writtenView(task.reviewer ? '리뷰할 사람을 지정했습니다.' : '리뷰할 사람 지정을 풀었습니다.', task));
     }),
   );
 
