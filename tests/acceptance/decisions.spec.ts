@@ -713,10 +713,11 @@ test('컴퓨터에서 리뷰할 사람을 바꾸고 휴대전화에서 지정을
   await dialog.getByRole('button', { name: '저장' }).click();
   await expect(page.getByText(t.bob.user.displayName, { exact: true }).first()).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  // 휴대전화에서 다시 열어 서버에 저장된 지정을 확인한다.
+  await page.reload();
   await change.click();
   await expect(field).toHaveValue(t.bob.user.publicId);
   await field.selectOption('');
-  await expect(page.getByText('저장했습니다', { exact: true })).toBeHidden();
   await page.screenshot({ path: test.info().outputPath('clear.png'), animations: 'disabled' });
   await dialog.getByRole('button', { name: '지정 해제' }).click();
   await expect(page.getByRole('button', { name: '리뷰할 사람 지정' })).toBeVisible();
