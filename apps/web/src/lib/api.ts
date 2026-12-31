@@ -655,6 +655,7 @@ export interface PersonaSettings {
   version: number;
   canEdit: boolean;
   canConfigure: boolean;
+  members: Array<Person & { role: Role }>;
   restricted: boolean;
   editors: Person[];
   history: PersonaRevision[];
